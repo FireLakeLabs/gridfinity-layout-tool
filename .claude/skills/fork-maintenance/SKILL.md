@@ -1,0 +1,58 @@
+---
+name: fork-maintenance
+description: 'This repo is the FireLakeLabs fork of andymai/gridfinity-layout-tool. Load when syncing from upstream, resolving a sync conflict, opening or merging a PR (which repo it targets, which merge method), or when something expects the release workflow, the Vercel deploy scripts or the deployment smoke workflows, which this fork removed.'
+---
+
+# Fork maintenance
+
+## Facts
+
+- `origin` is the fork, and all work lands there. `upstream` is the original project and is fetch-only: its push URL is disabled on purpose.
+- Never open a PR, an issue or a comment on upstream. `gh` targets a fork's parent unless told otherwise, so a fresh clone needs `gh repo set-default FireLakeLabs/gridfinity-layout-tool` before its first `gh pr create`.
+- A ruleset protects main: a PR is required, with the checks named in the **release-and-ci** skill, and force pushes are blocked.
+- Feature PRs squash-merge. An upstream sync merges with a **merge commit**. A squash would drop upstream's commits from the fork's history, and every later sync would then conflict on changes it already contains.
+- Nothing is hosted. Development is local; AWS hosting is planned and not started.
+
+## What the fork removed, and what it kept
+
+Removed, because they only served upstream's Vercel deployment:
+
+```
+.github/workflows/release.yml
+.github/workflows/smoke-preview.yml
+.github/workflows/smoke-postpromote.yml
+.claude/skills/manual-deploy/
+scripts/release-window.sh
+scripts/release-window.test.ts
+scripts/vercel-build.sh
+scripts/vercel-ignore.sh
+scripts/vercel-install.sh
+.vercelignore
+```
+
+The three build command keys were also dropped from `vercel.json`.
+
+Kept on purpose, although Vercel-shaped, because the app or its tests depend on them. Replacing them is the AWS port, not a cleanup:
+
+- `vercel.json`: redirects, headers and rewrites. `scripts/check-docker-parity.test.ts` holds the Docker nginx config to it.
+- `api/`: the server. It is written against Vercel's function runtime and Blob store.
+- The `@vercel/*` packages and `VercelAnalytics.tsx`. Dropping them rewrites the lockfile, which upstream changes constantly.
+
+## Recipe: sync from upstream
+
+```bash
+git fetch upstream
+git switch -c chore/sync-upstream origin/main
+git merge upstream/main
+```
+
+Resolve conflicts by kind:
+
+- **"deleted by us"** on a removed path above: keep it deleted with `git rm`.
+- `scripts/doc-budget.json`: take upstream's side, delete the entry for the removed skill, then run `pnpm run check:doc-drift`.
+- `pnpm-lock.yaml`: take upstream's side, then `pnpm install`.
+- `.github/CODEOWNERS`, `release-and-ci/SKILL.md`, `content-and-seo/SKILL.md`: keep the fork's side and port anything new that still applies.
+
+After the merge, read `git diff origin/main -- .github/workflows`. A workflow upstream added runs here too: delete it if it needs Vercel, upstream's GitHub App or another secret the fork lacks, and add it to the removed list above.
+
+Then `pnpm install --frozen-lockfile`, `pnpm run build:en-locale`, `pnpm run quality` and the tests. Title the PR `chore: sync upstream` and merge it with "Create a merge commit".
