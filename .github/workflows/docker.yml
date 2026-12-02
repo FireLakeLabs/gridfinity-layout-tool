@@ -123,7 +123,7 @@ jobs:
             GIT_COMMIT_TIME=${{ steps.meta.outputs.time }}
             VERSION=${{ steps.meta.outputs.version }}
           cache-from: type=registry,ref=${{ env.CACHE_REF }}
-          cache-to: ${{ github.event_name != 'pull_request' && format('type=registry,ref={0},mode=max', env.CACHE_REF) || '' }}
+          cache-to: ${{ github.event_name != 'pull_request' && github.repository == 'andymai/gridfinity-layout-tool' && format('type=registry,ref={0},mode=max', env.CACHE_REF) || '' }}
 
       # Same hardening as docker-compose.yml. The probe interval is shortened
       # here so the health wait does not race the first 30 s probe.
