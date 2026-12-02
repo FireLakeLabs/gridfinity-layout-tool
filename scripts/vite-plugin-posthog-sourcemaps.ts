@@ -6,8 +6,7 @@
  * It uploads only from Vercel's production deploy with POSTHOG_API_KEY and
  * POSTHOG_PROJECT_ID set; otherwise the plugin does nothing. A preview or a
  * local build would publish symbol sets for bundles that production never
- * serves, and `scripts/vercel-build.sh` uploads the worker maps under the same
- * rule.
+ * serves.
  */
 import posthog from '@posthog/rollup-plugin';
 import type { Plugin, PluginOption } from 'vite';

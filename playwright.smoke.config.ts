@@ -1,9 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * Smoke-only Playwright config — runs against a deployed URL (Vercel preview or
- * production). Used by `.github/workflows/smoke-preview.yml` and
- * `smoke-postpromote.yml`. The broader suite still uses `playwright.config.ts`.
+ * Smoke-only Playwright config — runs against a deployed URL. No workflow runs
+ * it on this fork. The broader suite still uses `playwright.config.ts`.
  *
  * No webServer block: the target URL must already be reachable. Set
  * `PLAYWRIGHT_TEST_BASE_URL` to point at the deployment.
