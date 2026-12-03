@@ -5,7 +5,7 @@ import { useTranslation } from '@/i18n';
 import { trackEvent } from '@/shared/analytics/posthog';
 import { PRINTER_BED_PRESETS, findPrinterBedPreset } from '@/shared/printSettings';
 
-export type PrinterPresetSurface = 'baseplate' | 'sidebar' | 'defaults' | 'mobile';
+export type PrinterPresetSurface = 'baseplate' | 'sidebar' | 'defaults' | 'mobile' | 'book';
 
 export interface PrinterPresetSelectProps {
   /** Print bed width in mm */

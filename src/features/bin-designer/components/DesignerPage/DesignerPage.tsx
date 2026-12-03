@@ -20,6 +20,7 @@ import { useCreateFromBin } from '@/features/bin-designer/hooks/useCreateFromBin
 import { useAutoSave } from '@/features/bin-designer/hooks/useAutoSave';
 import { useImportedDesignAutoSave } from '@/features/bin-designer/hooks/useImportedDesignAutoSave';
 import { useWorkshopAutoSave } from '@/features/bin-designer/hooks/useWorkshopAutoSave';
+import { useBookAutoSave } from '@/features/bin-designer/hooks/useBookAutoSave';
 import { useToolRackMigration } from '@/features/bin-designer/hooks/useToolRackMigration';
 import { useThumbnailCapture } from '@/features/bin-designer/hooks/useThumbnailCapture';
 import { useDesignerUrlSync } from '@/features/bin-designer/hooks/useDesignerUrlSync';
@@ -72,6 +73,7 @@ export function DesignerPage({ AskAiButton, askAiDock }: AskAiSlots = {}) {
   // Auto-save for imported-mesh designs (footprint edits + one-time thumbnail)
   useImportedDesignAutoSave();
   useWorkshopAutoSave();
+  useBookAutoSave();
   useToolRackMigration();
 
   // Capture thumbnail after first mesh generation (for designs created from bins)

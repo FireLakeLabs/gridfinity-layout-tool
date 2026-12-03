@@ -31,16 +31,17 @@ const envelope: ItemEnvelope = {
 };
 
 describe('item descriptor registry', () => {
-  it('registers bin, toolRack, importedMesh, and assembly', () => {
+  it('registers bin, toolRack, importedMesh, assembly and book', () => {
     expect(hasItemDescriptor('bin')).toBe(true);
     expect(hasItemDescriptor('toolRack')).toBe(true);
     expect(hasItemDescriptor('importedMesh')).toBe(true);
     expect(hasItemDescriptor('assembly')).toBe(true);
+    expect(hasItemDescriptor('book')).toBe(true);
     expect(
       listItemDescriptors()
         .map((d) => d.kind)
         .sort()
-    ).toEqual(['assembly', 'bin', 'importedMesh', 'toolRack']);
+    ).toEqual(['assembly', 'bin', 'book', 'importedMesh', 'toolRack']);
   });
 
   it('throws on an unregistered kind', () => {

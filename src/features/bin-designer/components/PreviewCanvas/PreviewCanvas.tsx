@@ -99,6 +99,7 @@ import {
   WebGLContextLossGuard,
 } from '@/shared/webgl';
 import { WorkshopCanvas } from '../Workshop/WorkshopCanvas';
+import { BookCanvas } from '../Book/BookCanvas';
 import { ColorToolOverlay } from './ColorToolOverlay';
 import { MeasureOverlay } from './MeasureOverlay';
 import type { ColorZone } from '@/features/bin-designer/types/featureColors';
@@ -203,6 +204,7 @@ function formatStackPitch(pitchMm: number): string {
 export function PreviewCanvas(props: PreviewCanvasProps = {}) {
   const itemKind = useDisplayedDesigner((s) => s.itemKind);
   if (itemKind === 'assembly') return <WorkshopCanvas />;
+  if (itemKind === 'book') return <BookCanvas />;
   return <BinPreviewCanvas {...props} />;
 }
 

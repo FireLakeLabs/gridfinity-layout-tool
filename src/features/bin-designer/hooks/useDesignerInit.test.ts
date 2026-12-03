@@ -96,6 +96,42 @@ describe('useDesignerInit', () => {
     });
   });
 
+  it('saves a new book as a book, not as the bin row that stands in for other kinds', async () => {
+    useDesignerStore.setState({ currentDesignId: 'existing-design' });
+    const bookRow: SavedDesign = {
+      id: designId('book-design-1'),
+      name: 'Untitled Book Box',
+      kind: 'book',
+      thumbnail: null,
+      exportFileNameConfig: null,
+      createdAt: '2026-01-27T00:00:00.000Z',
+      updatedAt: '2026-01-27T00:00:00.000Z',
+    };
+    vi.mocked(DesignerStorage.saveDesign).mockResolvedValue(ok(bookRow));
+    vi.mocked(DesignerStorage.setActiveDesignId).mockImplementation(() => {});
+
+    const { rerender } = renderHook(() => useDesignerInit());
+    act(() => {
+      useDesignerStore.getState().newDesign('book');
+    });
+    rerender();
+
+    await waitFor(() => {
+      expect(useDesignerStore.getState().currentDesignId).toBe('book-design-1');
+    });
+    const { envelope, structure } = useDesignerStore.getState();
+    expect(DesignerStorage.saveDesign).toHaveBeenCalledWith({
+      name: 'Untitled Book Box',
+      kind: 'book',
+      envelope,
+      structure,
+      thumbnail: null,
+      exportFileNameConfig: null,
+    });
+    expect(DesignerStorage.createNewDesign).not.toHaveBeenCalled();
+    expect(DesignerStorage.setActiveDesignId).toHaveBeenCalledWith('book-design-1');
+  });
+
   it('should handle initialization error gracefully', async () => {
     vi.mocked(DesignerStorage.initializeDesigner).mockResolvedValue(
       err(storageUnavailable('indexedDB', new Error('storage error')))

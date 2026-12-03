@@ -2,6 +2,7 @@ import type { MouseEvent as ReactMouseEvent } from 'react';
 import type { ItemKind } from '@/shared/types/item';
 import { useTranslation } from '@/i18n';
 import { Button, IconButton, XIcon } from '@/design-system';
+import { useFeatureFlag } from '@/shared/hooks/useFeatureFlag';
 
 interface DesignListHeaderProps {
   showSelectButton: boolean;
@@ -26,6 +27,7 @@ export function DesignListHeader({
   onClose,
 }: DesignListHeaderProps) {
   const t = useTranslation();
+  const bookBoxes = useFeatureFlag('book_box');
 
   return (
     <div className="flex items-center justify-between border-b border-stroke-subtle px-5 py-4">
@@ -54,6 +56,15 @@ export function DesignListHeader({
         >
           {t('binDesigner.newWorkshop')}
         </Button>
+        {bookBoxes && (
+          <Button
+            variant="secondary"
+            onClick={() => onNewDesign('book')}
+            className="rounded-md px-3 py-1.5 text-sm font-medium"
+          >
+            {t('bookBox.new')}
+          </Button>
+        )}
         <Button
           variant="primary"
           onClick={() => onNewDesign()}

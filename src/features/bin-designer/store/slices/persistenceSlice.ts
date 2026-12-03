@@ -154,9 +154,14 @@ export function createPersistenceSlice(set: Set) {
           state.ui.halfGridMode = paramsNeedHalfGridMode(state.params);
         } else {
           // Non-bin kind: live editable state is envelope + structure.
-          state.structure = getItemDescriptor(safeKind).defaults();
-          state.envelope = createDefaultEnvelope(DEFAULT_BIN_PARAMS.featureColors);
-          state.designName = 'Untitled';
+          const descriptor = getItemDescriptor(safeKind);
+          const structure = descriptor.defaults();
+          const envelope = createDefaultEnvelope(DEFAULT_BIN_PARAMS.featureColors);
+          state.structure = structure;
+          state.envelope = descriptor.syncEnvelope?.(structure, envelope) ?? envelope;
+          state.designName = descriptor.defaultName ?? 'Untitled';
+          // A book's row is saved before its first mesh, so the row has no picture yet.
+          state.needsThumbnailUpdate = safeKind === 'book';
           state.ui.halfGridMode = false;
         }
         setPendingMeshCache(null);

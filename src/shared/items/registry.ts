@@ -25,6 +25,10 @@ export interface ItemTypeDescriptor<S extends ItemStructure = ItemStructure> {
   readonly descriptionKey: string;
   /** Default export filename stem (no extension). */
   readonly exportFileName: (envelope: ItemEnvelope, structure: S) => string;
+  /** What a new design of this kind is called. */
+  readonly defaultName?: string;
+  /** For a kind whose structure fixes its own footprint: the envelope that structure implies. */
+  readonly syncEnvelope?: (structure: S, envelope: ItemEnvelope) => ItemEnvelope;
 }
 
 const descriptors = new Map<ItemKind, ItemTypeDescriptor>();

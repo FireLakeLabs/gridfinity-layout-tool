@@ -5,6 +5,7 @@
  */
 import { assemblyGeneratorModule } from './assemblyItem';
 import { binGeneratorModule } from './binItem';
+import { bookGeneratorModule } from './bookItem';
 import { registerItemGenerator } from './generatorRegistry';
 import { importedMeshGeneratorModule } from './importedMeshItem';
 import { toolRackGeneratorModule } from './toolRackItem';
@@ -13,3 +14,4 @@ registerItemGenerator(binGeneratorModule);
 registerItemGenerator(toolRackGeneratorModule);
 registerItemGenerator(importedMeshGeneratorModule);
 registerItemGenerator(assemblyGeneratorModule);
+registerItemGenerator(bookGeneratorModule);

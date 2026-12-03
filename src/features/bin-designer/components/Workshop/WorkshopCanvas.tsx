@@ -46,7 +46,7 @@ import { WorkshopContextMenu, type WorkshopMenuState } from './WorkshopContextMe
 const noop = (): void => undefined;
 
 /** Registers this canvas with the thumbnail pipeline (see PreviewContextSync). */
-function WorkshopContextSync() {
+export function WorkshopContextSync() {
   const { gl, scene, camera } = useThree();
   useEffect(() => {
     if (camera instanceof PerspectiveCamera) {
@@ -60,7 +60,7 @@ function WorkshopContextSync() {
  * Corner view cube. Lives in GizmoHelper's portal scene, so the thumbnail
  * and GLB pipelines (which traverse the main scene) never see it.
  */
-function WorkshopViewCube() {
+export function WorkshopViewCube() {
   const colors = useThreeColors();
   const t = useTranslation();
   // Box material order is +x,-x,+y,-y,+z,-z — in this Z-up scene that is

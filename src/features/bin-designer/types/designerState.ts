@@ -4,6 +4,7 @@ import type { MeasurePoint } from '@/features/bin-designer/utils/measure3d';
 import type { CellMask } from '@/shared/utils/cellMask';
 import type { LabelPlateIconId } from '@/shared/constants/labelPlates';
 import type { ItemEnvelope, ItemKind, ItemStructure } from '@/shared/types/item';
+import type { BookStructure } from '@/shared/types/book';
 import type {
   AssemblyBase,
   AssemblyPartNode,
@@ -176,6 +177,8 @@ export interface DesignerState {
   // Non-bin item actions (no-ops when itemKind is 'bin')
   updateStructure: (partial: Partial<ItemStructure>) => void;
   updateEnvelope: (partial: Partial<ItemEnvelope>) => void;
+  /** Edit a book box as one undoable step. A no-op unless `structure.kind` is 'book'. */
+  updateBook: (partial: Partial<BookStructure>) => void;
 
   // Workshop assembly actions (no-ops unless structure.kind is 'assembly')
   addAssemblyPart: (

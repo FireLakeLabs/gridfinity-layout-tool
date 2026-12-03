@@ -55,6 +55,7 @@ import { AttributionFooter } from '@/shared/components/AttributionFooter';
 import { ToolRackParameterPanel } from '../panel/ToolRackSection/ToolRackParameterPanel';
 import { ImportedMeshPanel } from '../panel/ImportedMeshSection/ImportedMeshPanel';
 import { WorkshopPanel } from '../Workshop/WorkshopPanel/WorkshopPanel';
+import { BookPanel } from '../Book/BookPanel/BookPanel';
 
 export interface ParameterPanelProps {
   /** docked = desktop frame (resizable, collapsible); plain = fill the parent. */
@@ -68,6 +69,7 @@ export function ParameterPanel({ frame = 'plain' }: ParameterPanelProps) {
   if (itemKind === 'importedMesh')
     return <SinglePagePanel frame={frame} panel={<ImportedMeshPanel />} />;
   if (itemKind === 'assembly') return <SinglePagePanel frame={frame} panel={<WorkshopPanel />} />;
+  if (itemKind === 'book') return <SinglePagePanel frame={frame} panel={<BookPanel />} />;
   return <BinParameterPanel frame={frame} />;
 }
 

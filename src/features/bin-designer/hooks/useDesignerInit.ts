@@ -25,8 +25,10 @@ import {
   initializeDesigner,
   createNewDesign,
   getActiveDesignId,
+  saveDesign,
   setActiveDesignId,
 } from '@/features/bin-designer/storage/DesignerStorage';
+import type { Result, StorageError } from '@/core/result';
 import { useDesignerStore } from '../store';
 import { useDesignerRouting } from '@/shared/hooks/useDesignerRouting';
 import {
@@ -39,7 +41,7 @@ import {
   registryKnifeRestFields,
 } from '../store/customBinRegistry';
 import { isBinDesign } from '../utils/designKind';
-import type { BinParams, SavedDesign } from '../types';
+import type { BinParams, DesignerState, SavedDesign } from '../types';
 
 /**
  * Check if URL has createFrom=bin params (handled by useCreateFromBin).
@@ -47,6 +49,26 @@ import type { BinParams, SavedDesign } from '../types';
 function hasCreateFromBinParams(): boolean {
   const urlParams = new URLSearchParams(window.location.search);
   return urlParams.get('createFrom') === 'bin';
+}
+
+/**
+ * A book's row is a book from the start: a bin row standing in for it would
+ * list as "Untitled Bin" and enter the layout's bin palette.
+ */
+function createDesignForEditor(
+  state: Pick<DesignerState, 'itemKind' | 'envelope' | 'structure' | 'designName'>
+): Promise<Result<SavedDesign, StorageError>> {
+  if (state.itemKind === 'book' && state.envelope && state.structure) {
+    return saveDesign({
+      name: state.designName,
+      kind: 'book',
+      envelope: state.envelope,
+      structure: state.structure,
+      thumbnail: null,
+      exportFileNameConfig: null,
+    });
+  }
+  return createNewDesign();
 }
 
 export interface DesignerInit {
@@ -155,7 +177,7 @@ export function useDesignerInit(): DesignerInit {
       } else if (unopenedSession.current !== state.designSession) {
         // newDesign() was called - create a fresh design. With the session of
         // the failed restore, a URL change ran this, and that bin stays as is.
-        const result = await createNewDesign();
+        const result = await createDesignForEditor(state);
         if (isOk(result)) {
           const design = result.value;
           // Only set the ID, params are already reset by newDesign()

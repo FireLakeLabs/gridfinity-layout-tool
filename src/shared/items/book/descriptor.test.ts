@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { createDefaultEnvelope } from '@/shared/items/defaultEnvelope';
+import { BOOK_HEIGHT_UNITS_RANGE, DEFAULT_BOOK_STRUCTURE } from '@/shared/types/book';
+import type { FeatureColorConfig } from '@/shared/types/bin';
+import { bookFileStem } from '@/shared/utils/bookBodies';
+import { bookDescriptor, bookItemStructure, bookSchema } from './descriptor';
+
+const envelope = createDefaultEnvelope({ enabled: false } as FeatureColorConfig);
+
+describe('bookDescriptor', () => {
+  it('starts a new book as the first book, and its defaults pass the schema', () => {
+    const structure = bookDescriptor.defaults();
+    expect(structure).toEqual({ kind: 'book', schemaVersion: 1, ...DEFAULT_BOOK_STRUCTURE });
+    expect(bookSchema.safeParse(structure).success).toBe(true);
+    expect(bookDescriptor.defaults()).not.toBe(structure);
+  });
+
+  it('rejects a book outside the range the mechanism covers', () => {
+    const valid = bookDescriptor.defaults();
+    expect(bookSchema.safeParse({ ...valid, columns: 0 }).success).toBe(false);
+    expect(bookSchema.safeParse({ ...valid, rows: 2.5 }).success).toBe(false);
+    expect(
+      bookSchema.safeParse({ ...valid, heightUnits: BOOK_HEIGHT_UNITS_RANGE.min - 1 }).success
+    ).toBe(false);
+    expect(bookSchema.safeParse({ ...valid, magnetId: '5x5' }).success).toBe(false);
+  });
+
+  it('keeps the valid fields of a damaged record and clamps the rest', () => {
+    const migrated = bookDescriptor.migrate(
+      { kind: 'bin', columns: 3, rows: 99, heightUnits: 'tall', magnetId: 'gone' },
+      envelope
+    );
+    expect(migrated).toEqual({
+      kind: 'book',
+      schemaVersion: 1,
+      columns: 3,
+      rows: 7,
+      heightUnits: DEFAULT_BOOK_STRUCTURE.heightUnits,
+      magnetId: DEFAULT_BOOK_STRUCTURE.magnetId,
+    });
+    expect(bookSchema.safeParse(migrated).success).toBe(true);
+    expect(bookDescriptor.migrate(null, envelope)).toEqual(bookDescriptor.defaults());
+  });
+
+  it('drops fields a book does not have', () => {
+    const migrated = bookDescriptor.migrate(
+      { ...bookDescriptor.defaults(), bedMm: { x: 1, y: 1 } },
+      envelope
+    );
+    expect(migrated).toEqual(bookDescriptor.defaults());
+  });
+
+  it('names the export after the book and sizes the envelope to its cells', () => {
+    const structure = bookItemStructure({ columns: 3, rows: 4, heightUnits: 5 });
+    expect(bookFileStem(structure)).toBe('book_box_3x4_5u');
+    expect(bookDescriptor.exportFileName(envelope, structure)).toBe('book_box_3x4_5u');
+    const synced = bookDescriptor.syncEnvelope?.(structure, envelope);
+    expect(synced).toEqual({ ...envelope, width: 3, depth: 4 });
+  });
+});
