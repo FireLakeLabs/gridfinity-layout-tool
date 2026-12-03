@@ -1,4 +1,4 @@
-import type { Shape3D } from 'brepjs';
+import type { BookBody, BookPiece } from './bookTypes';
 
 export type BookFitKitKind = 'mechanical' | 'color';
 
@@ -9,20 +9,5 @@ export interface BookFitKitOptions {
   readonly layerMm?: number;
 }
 
-export interface BookFitBody {
-  readonly name: string;
-  /** One-based toolhead. */
-  readonly toolhead: number;
-  readonly solid: Shape3D;
-}
-
-/** Bodies that print as one piece. The caller owns the solids. */
-export interface BookFitPiece {
-  readonly name: string;
-  readonly bodies: readonly BookFitBody[];
-  /**
-   * Toolheads in the order the first layer must print them, for a piece with
-   * inlaid detail: the detail first, the body around it last.
-   */
-  readonly firstLayerOrder?: readonly number[];
-}
+export type BookFitBody = BookBody;
+export type BookFitPiece = BookPiece;

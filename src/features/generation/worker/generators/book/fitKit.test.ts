@@ -19,7 +19,8 @@ import {
   surfaceStats,
   volumeMm3,
 } from '../__kernel-tests__/solidProbes';
-import { buildBookFitKit, disposeBookFitKit, exportBookFitKit } from './fitKit';
+import { disposeBookPieces } from './bookMesh';
+import { buildBookFitKit, exportBookFitKit } from './fitKit';
 import type { BookFitBody, BookFitPiece } from './fitKitTypes';
 import { boxBetween } from './solids';
 
@@ -74,7 +75,7 @@ describe('book fit kit', () => {
       kit = buildBookFitKit('mechanical');
     }, 120000);
     afterAll(() => {
-      disposeBookFitKit(kit);
+      disposeBookPieces(kit);
     });
 
     it('holds a hinge for every clearance, one key, the grooves and the bores', () => {
@@ -203,7 +204,7 @@ describe('book fit kit', () => {
       [strip] = buildBookFitKit('color');
     }, 120000);
     afterAll(() => {
-      disposeBookFitKit([strip]);
+      disposeBookPieces([strip]);
     });
 
     it('is one piece on four toolheads, the cover first', () => {
@@ -257,7 +258,7 @@ describe('book fit kit', () => {
         }
         expect(bodiesVolume(thin)).toBeCloseTo(slabVolume(thin), 2);
       } finally {
-        disposeBookFitKit([thin]);
+        disposeBookPieces([thin]);
       }
     });
 
