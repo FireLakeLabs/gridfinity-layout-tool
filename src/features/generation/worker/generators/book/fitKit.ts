@@ -10,17 +10,7 @@
  * the sizes a cover can carry, and bars that show toolhead misalignment.
  */
 
-import {
-  clone,
-  cut,
-  cutAll,
-  cylinder,
-  getBounds,
-  mesh,
-  translate,
-  unwrap,
-  withScope,
-} from 'brepjs';
+import { clone, cut, cutAll, cylinder, translate, unwrap, withScope } from 'brepjs';
 import type { DisposalScope, Shape3D, ValidSolid } from 'brepjs';
 import {
   BOOK_COVER_THICKNESS_MM,
@@ -32,11 +22,11 @@ import {
   BOOK_MAGNET_POCKET_EXTRA_DEPTH_MM,
   BOOK_MAGNET_SIZES,
 } from '@/shared/constants/bookFit';
-import type { ThreeMFPart, ThreeMFPiece } from '../../../export/threemfMultiPart';
+import type { ThreeMFPiece } from '../../../export/threemfMultiPart';
 import { JBM_ADVANCE_PER_GLYPH, minPrintableLabelFontMm } from '../couponHelpers';
 import { COPLANAR_MARGIN } from '../generatorConstants';
 import { sketch } from '../meshUtils';
-import { EXPORT_ANGULAR_TOLERANCE_RAD, EXPORT_TOLERANCE } from '../utils/tolerances';
+import { bookPieceExtent, disposeBookPieces, meshBookPieces } from './bookMesh';
 import { buildColorStrip } from './colorStrip';
 import { buildHingedLeaf, coneHingeLengthMm } from './coneHinge';
 import type { ConeHingeSpec, HingeLeafSpec, HingeSide } from './coneHinge';
@@ -46,7 +36,7 @@ import {
   dovetailTipWidthMm,
 } from './dovetailJoint';
 import { buildTextPrism } from './labels';
-import type { BookFitBody, BookFitKitKind, BookFitKitOptions, BookFitPiece } from './fitKitTypes';
+import type { BookFitKitKind, BookFitKitOptions, BookFitPiece } from './fitKitTypes';
 import type { BookText } from './labels';
 import { boxBetween, polygon } from './solids';
 import type { Point2 } from './solids';
@@ -282,30 +272,13 @@ function buildMagnetBlock(fontMm: number): BookFitPiece {
   });
 }
 
-interface Extent {
-  readonly xMin: number;
-  readonly xMax: number;
-  readonly yMin: number;
-  readonly yMax: number;
-}
-
-function pieceExtent(piece: BookFitPiece): Extent {
-  const all = piece.bodies.map((body) => getBounds(body.solid));
-  return {
-    xMin: Math.min(...all.map((b) => b.xMin)),
-    xMax: Math.max(...all.map((b) => b.xMax)),
-    yMin: Math.min(...all.map((b) => b.yMin)),
-    yMax: Math.max(...all.map((b) => b.yMax)),
-  };
-}
-
 /** Lay the pieces out left to right in rows, replacing each solid with its moved copy. */
 function arrangeInRows(pieces: readonly BookFitPiece[]): BookFitPiece[] {
   let x = 0;
   let y = 0;
   let rowDepth = 0;
   return pieces.map((piece) => {
-    const extent = pieceExtent(piece);
+    const extent = bookPieceExtent(piece);
     const width = extent.xMax - extent.xMin;
     const depth = extent.yMax - extent.yMin;
     if (x > 0 && x + width > PLATE_ROW_WIDTH) {
@@ -345,53 +318,6 @@ export function buildBookFitKit(
   ]);
 }
 
-export function disposeBookFitKit(pieces: readonly BookFitPiece[]): void {
-  for (const piece of pieces) for (const body of piece.bodies) body.solid.delete();
-}
-
-/** Whether the 3MF writer, which welds vertices at six decimals, would make these one vertex. */
-function welds(p: readonly number[], q: readonly number[]): boolean {
-  return p.every((value, axis) => value.toFixed(6) === q[axis].toFixed(6));
-}
-
-/** Triangle soup at the export tolerances, without the slivers welding would collapse. */
-function meshBody(body: BookFitBody): ThreeMFPart {
-  const tessellated = mesh(body.solid, {
-    tolerance: EXPORT_TOLERANCE,
-    angularTolerance: EXPORT_ANGULAR_TOLERANCE_RAD,
-  });
-  const points = tessellated.vertices;
-  const { triangles } = tessellated;
-  const vertices: number[] = [];
-  const normals: number[] = [];
-  for (let t = 0; t < triangles.length; t += 3) {
-    const corners = [triangles[t], triangles[t + 1], triangles[t + 2]].map((i) => [
-      Math.fround(points[i * 3]),
-      Math.fround(points[i * 3 + 1]),
-      Math.fround(points[i * 3 + 2]),
-    ]);
-    const [a, b, c] = corners;
-    // Only a triangle with two corners on one welded vertex goes. One with
-    // three distinct corners in a line fills a T-junction, and dropping it
-    // would open the surface.
-    if (welds(a, b) || welds(b, c) || welds(a, c)) continue;
-    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-    const length = Math.hypot(n[0], n[1], n[2]) || 1;
-    for (const corner of corners) {
-      vertices.push(corner[0], corner[1], corner[2]);
-      normals.push(n[0] / length, n[1] / length, n[2] / length);
-    }
-  }
-  return {
-    name: body.name,
-    extruder: body.toolhead,
-    vertices: new Float32Array(vertices),
-    normals: new Float32Array(normals),
-  };
-}
-
 export interface BookFitKitExport {
   readonly fileName: string;
   /** One plate's worth, ready for `build3MFMultiPartBuffer`. */
@@ -417,10 +343,10 @@ export function exportBookFitKit(
   try {
     return {
       fileName: kind === 'color' ? 'book_fit_kit_color' : 'book_fit_kit_mechanical',
-      pieces: pieces.map((piece) => ({ name: piece.name, parts: piece.bodies.map(meshBody) })),
+      pieces: meshBookPieces(pieces),
       firstLayerOrder: sharedFirstLayerOrder(pieces),
     };
   } finally {
-    disposeBookFitKit(pieces);
+    disposeBookPieces(pieces);
   }
 }

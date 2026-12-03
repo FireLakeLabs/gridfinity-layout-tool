@@ -70,13 +70,23 @@ export interface BookFitProfile {
   readonly dovetailClearanceMm: number;
   /** Added to the magnet's diameter. */
   readonly magnetBoreExtraMm: number;
+  /** Between the lid's inner panel and each wall it drops inside. */
+  readonly lidClearanceMm: number;
+  /** Between the lid's inner panel and the top of the tallest bin. */
+  readonly padGapMm: number;
 }
 
-/** The Snapmaker U1 in PLA on its standard 0.4 mm profile. */
+/**
+ * The Snapmaker U1 in PLA on its standard 0.4 mm profile. The first three were
+ * read off a printed Fit Kit. The lid's two have no coupon and are estimates
+ * until a whole book has been printed.
+ */
 export const DEFAULT_BOOK_FIT_PROFILE: BookFitProfile = {
   hingeClearanceMm: 0.2,
   dovetailClearanceMm: 0.15,
   magnetBoreExtraMm: 0.2,
+  lidClearanceMm: 0.3,
+  padGapMm: 0.5,
 };
 
 /**
