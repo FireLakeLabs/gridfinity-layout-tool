@@ -2,9 +2,9 @@
  * Book Fit Kit: small prints that find a printer's own numbers before a whole
  * book is printed with them.
  *
- * The mechanical kit is one color: a ladder of hinges, a ladder of dovetail
- * grooves with one key, and a ladder of magnet bores. Whichever coupon moves
- * freely without rattling names the clearance to use.
+ * The mechanical kit is one color: a ladder of pinned hinges, each two leaves
+ * and a length of filament, and a ladder of magnet bores. Whichever coupon
+ * moves freely without rattling names the clearance to use.
  *
  * The color strip is four toolheads: inlaid text and lines on the bed face, at
  * the sizes a cover can carry, and bars that show toolhead misalignment.
@@ -14,32 +14,26 @@ import { clone, cut, cutAll, cylinder, translate, unwrap, withScope } from 'brep
 import type { DisposalScope, Shape3D, ValidSolid } from 'brepjs';
 import {
   BOOK_COVER_THICKNESS_MM,
-  BOOK_DOVETAIL_DEPTH_MM,
-  BOOK_FIT_DOVETAIL_LADDER_MM,
-  BOOK_FIT_HINGE_LADDER_MM,
   BOOK_FIT_MAGNET_BORE_LADDER_MM,
+  BOOK_FIT_PIN_BORE_LADDER_MM,
   BOOK_HINGE_LEAF_EDGE_MM,
+  BOOK_HINGE_PIN_DIAMETER_MM,
   BOOK_MAGNET_POCKET_EXTRA_DEPTH_MM,
   BOOK_MAGNET_SIZES,
+  DEFAULT_BOOK_FIT_PROFILE,
 } from '@/shared/constants/bookFit';
+import { BOOK_COVER_CORNER_RADIUS_MM } from '@/shared/constants/bookShell';
 import type { ThreeMFPiece } from '../../../export/threemfMultiPart';
 import { JBM_ADVANCE_PER_GLYPH, minPrintableLabelFontMm } from '../couponHelpers';
 import { COPLANAR_MARGIN } from '../generatorConstants';
-import { sketch } from '../meshUtils';
 import { bookPieceExtent, disposeBookPieces, meshBookPieces } from './bookMesh';
 import { buildColorStrip } from './colorStrip';
-import { buildHingedLeaf, coneHingeLengthMm } from './coneHinge';
-import type { ConeHingeSpec, HingeLeafSpec, HingeSide } from './coneHinge';
-import {
-  buildDovetailGrooveCutter,
-  dovetailRailSection,
-  dovetailTipWidthMm,
-} from './dovetailJoint';
 import { buildTextPrism } from './labels';
 import type { BookFitKitKind, BookFitKitOptions, BookFitPiece } from './fitKitTypes';
 import type { BookText } from './labels';
-import { boxBetween, polygon } from './solids';
-import type { Point2 } from './solids';
+import { buildHingedPlate, pinHingeLengthMm } from './pinHinge';
+import type { KnuckleOwner, PinHingeSpec } from './pinHinge';
+import { boxBetween } from './solids';
 
 const M = COPLANAR_MARGIN;
 const T = BOOK_COVER_THICKNESS_MM;
@@ -49,27 +43,9 @@ const LABEL_PAD = 1.5;
 /** Bottom-to-top, the way a spine title reads. */
 const UPRIGHT = -90;
 
-const HINGE_KNUCKLES: readonly number[] = [6, 8, 6];
-const HINGE_END_INSET = 2;
+/** Long enough for the pin's seat, and for the pin to drag as it does in a book. */
+const HINGE_KNUCKLES: readonly number[] = [12, 12, 12];
 const HINGE_LEAF_WIDTH = 16;
-
-const DOVETAIL_PLATE_LENGTH = 30;
-const DOVETAIL_PITCH = 15;
-/**
- * A groove's label sits close on its right, with a wider land before the next
- * groove, so nobody reads a label against the groove on its other side.
- */
-const DOVETAIL_LABEL_OFFSET = 6;
-const DOVETAIL_FIRST_X = 5;
-const DOVETAIL_KEY_WIDTH = 14;
-const DOVETAIL_KEY_DEPTH = 6;
-const DOVETAIL_KEY_LENGTH = 24;
-/**
- * The key's rail starts this deep at the bed and grows to full depth at 45°. A
- * full-depth rail from the first layer would carry that layer's squash round
- * its whole undercut, and the key would not enter a groove that fits it.
- */
-const DOVETAIL_KEY_RAIL_FOOT = 0.4;
 
 const MAGNET_FLOOR = 1.2;
 const MAGNET_ROW_PITCH = 10;
@@ -110,116 +86,40 @@ function owned(solid: Shape3D): Shape3D {
   return unwrap(clone(solid));
 }
 
-function buildHingeCoupon(clearanceMm: number, fontMm: number): BookFitPiece {
+/** The two leaves of one hinge, which a length of filament joins as it joins a book. */
+function buildHingeCoupon(boreExtraMm: number, fontMm: number): BookFitPiece[] {
   return withScope((scope) => {
-    const hinge: ConeHingeSpec = {
-      yStart: HINGE_END_INSET,
+    const hinge: PinHingeSpec = {
+      yStart: 0,
       knuckleLengths: HINGE_KNUCKLES,
-      clearanceMm,
+      gapMm: DEFAULT_BOOK_FIT_PROFILE.knuckleGapMm,
+      boreDiameterMm: BOOK_HINGE_PIN_DIAMETER_MM + boreExtraMm,
     };
-    const yHi = 2 * HINGE_END_INSET + coneHingeLengthMm(hinge);
-    const leaf = (side: HingeSide): HingeLeafSpec => ({
-      side,
-      thicknessMm: T,
-      widthFromAxisMm: HINGE_LEAF_WIDTH,
-      yLo: 0,
-      yHi,
-    });
-    const spine = buildHingedLeaf(scope, [hinge], leaf('spine'));
-    const blank = buildHingedLeaf(scope, [hinge], leaf('lid'));
-    const label = engraved(
-      scope,
-      clearanceMm.toFixed(2),
-      fontMm,
-      (BOOK_HINGE_LEAF_EDGE_MM + HINGE_LEAF_WIDTH) / 2,
-      yHi / 2,
-      T,
-      UPRIGHT
-    );
-    const lid = scope.register(unwrap(cut(blank as ValidSolid, label as ValidSolid)));
-    const tag = clearanceMm.toFixed(2);
-    return {
-      name: `Hinge ${tag}`,
-      bodies: [
-        { name: `Hinge ${tag} lid leaf`, toolhead: 1, solid: owned(lid) },
-        { name: `Hinge ${tag} spine leaf`, toolhead: 1, solid: owned(spine) },
-      ],
-    };
-  });
-}
-
-function buildDovetailPlate(fontMm: number): BookFitPiece {
-  return withScope((scope) => {
-    const count = BOOK_FIT_DOVETAIL_LADDER_MM.length;
-    const width =
-      DOVETAIL_FIRST_X +
-      (count - 1) * DOVETAIL_PITCH +
-      DOVETAIL_LABEL_OFFSET +
-      fontMm / 2 +
-      LABEL_PAD;
-    const slab = scope.register(boxBetween([0, 0, 0], [width, DOVETAIL_PLATE_LENGTH, T]));
-    const cutters: Shape3D[] = [];
-    BOOK_FIT_DOVETAIL_LADDER_MM.forEach((clearanceMm, i) => {
-      const centerX = DOVETAIL_FIRST_X + i * DOVETAIL_PITCH;
-      cutters.push(
-        buildDovetailGrooveCutter(scope, {
-          centerX,
-          topZ: T,
-          yLo: 0,
-          yHi: DOVETAIL_PLATE_LENGTH,
-          clearanceMm,
-        })
+    const yHi = pinHingeLengthMm(hinge);
+    const tag = boreExtraMm.toFixed(2);
+    const leaf = (owner: KnuckleOwner): BookFitPiece => {
+      const blank = buildHingedPlate(scope, {
+        thicknessMm: T,
+        yLo: 0,
+        yHi,
+        left: { axisX: 0, owner, hinge, pinEntry: 1 },
+        right: { x: HINGE_LEAF_WIDTH, cornerRadiusMm: BOOK_COVER_CORNER_RADIUS_MM },
+        roundInnerLeafEdge: true,
+      });
+      const label = engraved(
+        scope,
+        tag,
+        fontMm,
+        (BOOK_HINGE_LEAF_EDGE_MM + HINGE_LEAF_WIDTH) / 2,
+        yHi / 2,
+        T,
+        UPRIGHT
       );
-      cutters.push(
-        engraved(
-          scope,
-          clearanceMm.toFixed(2),
-          fontMm,
-          centerX + DOVETAIL_LABEL_OFFSET,
-          DOVETAIL_PLATE_LENGTH / 2,
-          T,
-          UPRIGHT
-        )
-      );
-    });
-    const plate = scope.register(unwrap(cutAll(slab as ValidSolid, cutters as ValidSolid[])));
-    return {
-      name: 'Dovetail grooves',
-      bodies: [{ name: 'Dovetail grooves', toolhead: 1, solid: owned(plate) }],
+      const solid = scope.register(unwrap(cut(blank as ValidSolid, label as ValidSolid)));
+      const name = `Hinge ${tag} ${owner} leaf`;
+      return { name, bodies: [{ name, toolhead: 1, solid: owned(solid) }] };
     };
-  });
-}
-
-/**
- * The rail that tries every groove. It prints standing on end, the way the
- * book's body prints, so its section is exact; the plan profile below is that
- * section with a block behind it to hold.
- */
-function buildDovetailKey(): BookFitPiece {
-  return withScope((scope) => {
-    const half = DOVETAIL_KEY_WIDTH / 2;
-    const outline: Point2[] = [
-      [-half, DOVETAIL_KEY_DEPTH],
-      [-half, 0],
-      ...dovetailRailSection().map(([across, out]): Point2 => [across, -out]),
-      [half, 0],
-      [half, DOVETAIL_KEY_DEPTH],
-    ];
-    const blank = scope.register(sketch(polygon(outline), 'XY', 0).extrude(DOVETAIL_KEY_LENGTH));
-    const foot = DOVETAIL_KEY_RAIL_FOOT;
-    const reach = BOOK_DOVETAIL_DEPTH_MM + M;
-    const ramp = polygon([
-      [M - foot, -M],
-      [-reach, -M],
-      [-reach, reach - foot],
-    ]);
-    const span = dovetailTipWidthMm() / 2 + M;
-    const cutter = scope.register(sketch(ramp, 'YZ', -span).extrude(2 * span));
-    const key = scope.register(unwrap(cut(blank as ValidSolid, cutter as ValidSolid)));
-    return {
-      name: 'Dovetail key',
-      bodies: [{ name: 'Dovetail key', toolhead: 1, solid: owned(key) }],
-    };
+    return [leaf('cover'), leaf('spine')];
   });
 }
 
@@ -311,9 +211,7 @@ export function buildBookFitKit(
   if (kind === 'color') return [buildColorStrip(options)];
   const fontMm = labelFontMm(options);
   return arrangeInRows([
-    ...BOOK_FIT_HINGE_LADDER_MM.map((clearanceMm) => buildHingeCoupon(clearanceMm, fontMm)),
-    buildDovetailKey(),
-    buildDovetailPlate(fontMm),
+    ...BOOK_FIT_PIN_BORE_LADDER_MM.flatMap((extraMm) => buildHingeCoupon(extraMm, fontMm)),
     buildMagnetBlock(fontMm),
   ]);
 }

@@ -25,6 +25,12 @@ interface MeshArrays {
   readonly edgeVertices: Float32Array | null;
   /** Optional face groups for multi-material rendering. Each group maps a range of indices to a material index. */
   readonly faceGroups?: readonly MeshFaceGroup[];
+  /**
+   * Shade with `normals` as given, one per vertex. Creased normals smooth every
+   * edge shallower than the crease angle, which shades a large flat face as if
+   * it bulged wherever a shallow round meets it.
+   */
+  readonly exactNormals?: boolean;
 }
 
 interface MeshGeometryResult {
@@ -44,6 +50,8 @@ interface MeshGeometryResult {
 export function useMeshGeometry(arrays: MeshArrays): MeshGeometryResult {
   const { vertices, normals, indices, edgeVertices, faceGroups } = arrays;
   const hasPrecomputedNormals = normals !== null && normals.length > 0;
+  const givenNormals =
+    arrays.exactNormals && normals && normals.length === vertices?.length ? normals : null;
 
   const geometry = useMemo(() => {
     if (!vertices || vertices.length === 0) return null;
@@ -55,7 +63,9 @@ export function useMeshGeometry(arrays: MeshArrays): MeshGeometryResult {
       geo.setIndex(new THREE.BufferAttribute(indices, 1));
     }
 
-    if (hasPrecomputedNormals) {
+    if (givenNormals) {
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(givenNormals, 3));
+    } else if (hasPrecomputedNormals) {
       // Use crease-angle splitting: smooth normals on gentle curves but sharp
       // normals at BREP edges where face normals diverge (e.g. lip chamfer).
       // toCreasedNormals converts to non-indexed internally.
@@ -76,7 +86,7 @@ export function useMeshGeometry(arrays: MeshArrays): MeshGeometryResult {
     }
 
     return geo;
-  }, [vertices, indices, hasPrecomputedNormals, faceGroups]);
+  }, [vertices, indices, hasPrecomputedNormals, givenNormals, faceGroups]);
 
   const edgesGeometry = useMemo(() => {
     // Precomputed edges from BREP win — they're authored from analytic curves

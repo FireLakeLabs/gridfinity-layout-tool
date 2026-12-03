@@ -43,53 +43,83 @@ function expectCentredAndInside(
   expect(yMax - yMin).toBeLessThanOrEqual(bed.y - 2 * BOOK_PLATE_EDGE_MARGIN_MM);
 }
 
+function expectApart(plan: ReturnType<typeof resolveBookPlan>, plate: BookPlate): void {
+  const rects = plate.placements.map((placement) => placedRect(plan, placement));
+  for (let i = 0; i < rects.length; i++) {
+    for (let j = i + 1; j < rects.length; j++) expect(overlap(rects[i], rects[j])).toBe(false);
+  }
+}
+
 describe('planBookPlates', () => {
-  it('puts the first book on one Snapmaker U1 plate without turning a piece', () => {
+  it('puts the first book on one Snapmaker U1 plate in a row, without turning a piece', () => {
     const plan = resolveBookPlan();
     const layout = planBookPlates(plan, U1_BED);
     expect(layout.fits).toBe(true);
     expect(layout.plates).toHaveLength(1);
     const [plate] = layout.plates;
-    expect(plate.placements.map((p) => p.piece)).toEqual(['lidAndSpine', 'base']);
-    expect(plate.placements.map((p) => p.quarterTurns)).toEqual([0, 0]);
-    expect(plate.sizeMm.x).toBeCloseTo(236.9, 6);
+    expect(plate.placements.map((p) => p.piece)).toEqual(['base', 'spine', 'lid']);
+    expect(plate.placements.map((p) => p.quarterTurns)).toEqual([0, 0, 0]);
+    expect(plate.sizeMm.x).toBeCloseTo(255.7, 6);
     expect(plate.sizeMm.y).toBeCloseTo(135.3, 6);
     expectCentredAndInside(plan, plate, U1_BED);
-    const [lid, base] = plate.placements.map((placement) => placedRect(plan, placement));
-    expect(base.xMin - lid.xMax).toBeCloseTo(BOOK_PLATE_GAP_MM, 9);
+    const [base, spine, lid] = plate.placements.map((placement) => placedRect(plan, placement));
+    expect(spine.xMin - base.xMax).toBeCloseTo(BOOK_PLATE_GAP_MM, 9);
+    expect(lid.xMin - spine.xMax).toBeCloseTo(BOOK_PLATE_GAP_MM, 9);
   });
 
-  it('turns a piece when that is what lets both share a plate', () => {
-    // At 9U the spine is tall enough that the two no longer fit side by side.
-    const plan = resolveBookPlan({ columns: 2, rows: 3, heightUnits: 9 });
-    const layout = planBookPlates(plan, U1_BED);
+  it('lays the spine across the two covers when a row is too long for the bed', () => {
+    const plan = resolveBookPlan();
+    const bed = { x: 256, y: 256 };
+    const layout = planBookPlates(plan, bed);
     expect(layout.plates).toHaveLength(1);
     const [plate] = layout.plates;
-    expect(plate.placements.map((p) => p.quarterTurns)).toEqual([1, 0]);
-    expectCentredAndInside(plan, plate, U1_BED);
-    const [first, second] = plate.placements.map((placement) => placedRect(plan, placement));
-    expect(overlap(first, second)).toBe(false);
+    const turns = new Map(plate.placements.map((p) => [p.piece, p.quarterTurns]));
+    expect(turns.get('base')).toBe(0);
+    expect(turns.get('lid')).toBe(0);
+    expect(turns.get('spine')).toBe(1);
+    expect(plate.sizeMm.x).toBeCloseTo(207.6, 6);
+    expect(plate.sizeMm.y).toBeCloseTo(183.4, 6);
+    expectCentredAndInside(plan, plate, bed);
+    expectApart(plan, plate);
   });
 
-  it('gives each piece its own plate when they cannot share one', () => {
+  it('spreads over two plates when one cannot hold all three pieces', () => {
     const plan = resolveBookPlan({ columns: 3, rows: 4, heightUnits: 5 });
     const layout = planBookPlates(plan, U1_BED);
     expect(layout.fits).toBe(true);
-    expect(layout.plates).toHaveLength(2);
-    expect(layout.plates.map((plate) => plate.placements[0].piece)).toEqual([
-      'lidAndSpine',
-      'base',
+    expect(layout.plates.map((plate) => plate.placements.map((p) => p.piece))).toEqual([
+      ['base'],
+      ['spine', 'lid'],
     ]);
-    for (const plate of layout.plates) expectCentredAndInside(plan, plate, U1_BED);
+    for (const plate of layout.plates) {
+      expectCentredAndInside(plan, plate, U1_BED);
+      expectApart(plan, plate);
+    }
   });
 
   it('turns a piece that only fits its plate the other way round', () => {
     const plan = resolveBookPlan({ columns: 2, rows: 5, heightUnits: 3 });
-    const bed = { x: 240, y: 150 };
+    const bed = { x: 240, y: 160 };
     const layout = planBookPlates(plan, bed);
     expect(layout.fits).toBe(true);
     expect(layout.plates).toHaveLength(2);
-    expect(layout.plates.every((plate) => plate.placements[0].quarterTurns === 1)).toBe(true);
+    for (const plate of layout.plates) {
+      expect(plate.placements.every((placement) => placement.quarterTurns === 1)).toBe(true);
+      expectCentredAndInside(plan, plate, bed);
+      expectApart(plan, plate);
+    }
+  });
+
+  it('gives each piece a plate of its own when no two can share one', () => {
+    const plan = resolveBookPlan({ columns: 2, rows: 5, heightUnits: 3 });
+    const bed = { x: 240, y: 150 };
+    const layout = planBookPlates(plan, bed);
+    expect(layout.fits).toBe(true);
+    expect(layout.plates.map((plate) => plate.placements.map((p) => p.piece))).toEqual([
+      ['base'],
+      ['spine'],
+      ['lid'],
+    ]);
     for (const plate of layout.plates) expectCentredAndInside(plan, plate, bed);
   });
 
@@ -97,17 +127,20 @@ describe('planBookPlates', () => {
     const plan = resolveBookPlan({ columns: 6, rows: 7, heightUnits: 4 });
     const layout = planBookPlates(plan, U1_BED);
     expect(layout.fits).toBe(false);
-    expect(layout.plates).toHaveLength(2);
+    expect(layout.plates).toHaveLength(3);
   });
 
-  it('never overlaps two pieces on a shared plate, whatever the book', () => {
+  it('places every piece once and never overlaps two, whatever the book', () => {
     for (let columns = 1; columns <= 4; columns++) {
       for (let rows = 1; rows <= 5; rows++) {
         const plan = resolveBookPlan({ columns, rows, heightUnits: 4 });
         for (const bed of [U1_BED, { x: 180, y: 180 }, { x: 350, y: 320 }]) {
-          for (const plate of planBookPlates(plan, bed).plates) {
-            const rects = plate.placements.map((placement) => placedRect(plan, placement));
-            if (rects.length === 2) expect(overlap(rects[0], rects[1])).toBe(false);
+          const layout = planBookPlates(plan, bed);
+          const pieces = layout.plates.flatMap((plate) => plate.placements.map((p) => p.piece));
+          expect([...pieces].sort()).toEqual(['base', 'lid', 'spine']);
+          for (const plate of layout.plates) {
+            expectApart(plan, plate);
+            if (layout.fits) expectCentredAndInside(plan, plate, bed);
           }
         }
       }

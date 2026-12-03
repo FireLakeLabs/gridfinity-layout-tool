@@ -77,4 +77,54 @@ describe('useMeshGeometry', () => {
       }
     });
   });
+
+  describe('exact normals', () => {
+    // Two faces meeting along the Y axis at a 15° crease, each with its own
+    // corners and its own normal, the way a kernel meshes two faces.
+    function makeShallowCrease(): {
+      vertices: Float32Array;
+      normals: Float32Array;
+      indices: Uint32Array;
+      edgeVertices: null;
+    } {
+      const tilt = (15 * Math.PI) / 180;
+      const cos = Math.cos(tilt);
+      const sin = Math.sin(tilt);
+      // prettier-ignore
+      const vertices = new Float32Array([
+        -1, 0, 0,   0, 0, 0,   0, 1, 0,
+        0, 0, 0,   cos, 0, -sin,   0, 1, 0,
+      ]);
+      // prettier-ignore
+      const normals = new Float32Array([
+        0, 0, 1,   0, 0, 1,   0, 0, 1,
+        sin, 0, cos,   sin, 0, cos,   sin, 0, cos,
+      ]);
+      return {
+        vertices,
+        normals,
+        indices: new Uint32Array([0, 1, 2, 3, 4, 5]),
+        edgeVertices: null,
+      };
+    }
+
+    it('shades with the normals given, where creasing would smooth a shallow edge', () => {
+      const arrays = makeShallowCrease();
+      const exact = renderHook(() => useMeshGeometry({ ...arrays, exactNormals: true })).result
+        .current.geometry;
+      expect(exact).not.toBeNull();
+      expect(Array.from(exact!.attributes['normal'].array)).toEqual(Array.from(arrays.normals));
+
+      const creased = renderHook(() => useMeshGeometry(arrays)).result.current.geometry;
+      // The flat face's corner on the shared edge leans toward its neighbour.
+      expect(creased!.attributes['normal'].getX(1)).toBeGreaterThan(0.05);
+    });
+
+    it('creases as usual when the normals do not cover the vertices', () => {
+      const arrays = makeShallowCrease();
+      const short = { ...arrays, normals: arrays.normals.subarray(0, 9), exactNormals: true };
+      const geometry = renderHook(() => useMeshGeometry(short)).result.current.geometry;
+      expect(geometry!.attributes['normal'].getX(1)).toBeGreaterThan(0.05);
+    });
+  });
 });

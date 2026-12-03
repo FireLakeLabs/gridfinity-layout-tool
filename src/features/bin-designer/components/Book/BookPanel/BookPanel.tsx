@@ -73,7 +73,7 @@ export function BookPanel() {
     ? t('bookBox.print.tooLarge', { width: bed.x, depth: bed.y })
     : layout.plates.length === 1
       ? t('bookBox.print.onePlate')
-      : t('bookBox.print.twoPlates');
+      : t('bookBox.print.plates', { plates: layout.plates.length });
 
   return (
     <div className="flex h-full flex-col" data-testid="book-panel">
@@ -228,7 +228,7 @@ export function BookPanel() {
             <ol className="list-decimal space-y-1 pl-4 text-label leading-relaxed text-content-secondary">
               <li>{t('bookBox.assembly.print')}</li>
               <li>{t('bookBox.assembly.magnets')}</li>
-              <li>{t('bookBox.assembly.spine')}</li>
+              <li>{t('bookBox.assembly.pins', { length: Math.ceil(plan.hinge.pinLengthMm) })}</li>
             </ol>
           </PanelSection>
         </StickyGroupHeader>

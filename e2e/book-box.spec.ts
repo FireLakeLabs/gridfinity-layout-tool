@@ -63,7 +63,7 @@ test.describe('Book box', () => {
     // the new size, so this also proves that mesh lands and is accepted.
     const download = page.waitForEvent('download', { timeout: 180_000 });
     await page.getByRole('button', { name: '3MF', exact: true }).click();
-    // One 3MF when both pieces share the bed, a zip of two when they do not.
+    // One 3MF when the pieces share a plate, a zip of one a plate when they do not.
     expect((await download).suggestedFilename()).toMatch(/^book_box_3x3_4u(\.3mf|_plates\.zip)$/);
     await expect(
       page.getByRole('status').filter({ hasText: 'Building the exact shape' })

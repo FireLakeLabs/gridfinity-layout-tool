@@ -1,11 +1,12 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { getBounds } from 'brepjs';
+import { cylinder, getBounds } from 'brepjs';
 import { strFromU8, unzipSync } from 'fflate';
 import {
-  BOOK_FIT_DOVETAIL_LADDER_MM,
-  BOOK_FIT_HINGE_LADDER_MM,
   BOOK_FIT_MAGNET_BORE_LADDER_MM,
+  BOOK_FIT_PIN_BORE_LADDER_MM,
+  BOOK_HINGE_AXIS_Z_MM,
+  BOOK_HINGE_PIN_DIAMETER_MM,
   BOOK_MAGNET_POCKET_EXTRA_DEPTH_MM,
   BOOK_MAGNET_SIZES,
   bookInlayDepthMm,
@@ -78,11 +79,12 @@ describe('book fit kit', () => {
       disposeBookPieces(kit);
     });
 
-    it('holds a hinge for every clearance, one key, the grooves and the bores', () => {
+    it('holds the two leaves of a hinge for every pin bore, and the magnet bores', () => {
       expect(kit.map((p) => p.name)).toEqual([
-        ...BOOK_FIT_HINGE_LADDER_MM.map((c) => `Hinge ${c.toFixed(2)}`),
-        'Dovetail key',
-        'Dovetail grooves',
+        ...BOOK_FIT_PIN_BORE_LADDER_MM.flatMap((extra) => [
+          `Hinge ${extra.toFixed(2)} cover leaf`,
+          `Hinge ${extra.toFixed(2)} spine leaf`,
+        ]),
         'Magnet bores',
       ]);
       expect(kit.flatMap((p) => p.bodies).every((body) => body.toolhead === 1)).toBe(true);
@@ -119,57 +121,42 @@ describe('book fit kit', () => {
       ).toBeLessThan(150);
     });
 
-    it('prints each hinge as two leaves that do not touch, the lid carrying its clearance', () => {
-      for (const clearanceMm of BOOK_FIT_HINGE_LADDER_MM) {
-        const tag = clearanceMm.toFixed(2);
-        const hinge = piece(`Hinge ${tag}`);
-        expect(hinge?.bodies.map((b) => b.name)).toEqual([
-          `Hinge ${tag} lid leaf`,
-          `Hinge ${tag} spine leaf`,
-        ]);
-        if (!hinge) continue;
-        const [lid, spine] = hinge.bodies;
-        expect(sharedVolumeMm3(spine.solid, lid.solid), tag).toBeLessThan(TOUCH_MM3);
-        // A slice just under the top face, over the part of the leaf the label
-        // is on. Engraving is the only thing that can take material out of it.
-        const b = getBounds(lid.solid);
-        const skin = boxBetween([b.xMax - 11, b.yMin + 3, 3.5], [b.xMax - 1.5, b.yMax - 3, 3.9]);
-        try {
-          expect(volumeMm3(skin) - sharedVolumeMm3(lid.solid, skin), tag).toBeGreaterThan(1);
-        } finally {
-          skin.delete();
+    it('bores each hinge for its pin, and marks both leaves with the bore they carry', () => {
+      for (const extraMm of BOOK_FIT_PIN_BORE_LADDER_MM) {
+        const tag = extraMm.toFixed(2);
+        const bore = BOOK_HINGE_PIN_DIAMETER_MM + extraMm;
+        for (const owner of ['cover', 'spine'] as const) {
+          const leaf = onlyBody(piece(`Hinge ${tag} ${owner} leaf`)).solid;
+          const b = getBounds(leaf);
+          // A slice just under the top face, over the part of the leaf the label
+          // is on. Engraving is the only thing that can take material out of it.
+          const skin = boxBetween([b.xMax - 11, b.yMin + 3, 3.5], [b.xMax - 1.5, b.yMax - 3, 3.9]);
+          // A knuckle's flat stands the axis height from the axis.
+          const rod = (diameterMm: number, from: number, to: number): number => {
+            const solid = cylinder(diameterMm / 2, to - from, {
+              at: [b.xMin + BOOK_HINGE_AXIS_Z_MM, from, BOOK_HINGE_AXIS_Z_MM],
+              axis: [0, 1, 0],
+            });
+            try {
+              return sharedVolumeMm3(leaf, solid);
+            } finally {
+              solid.delete();
+            }
+          };
+          try {
+            expect(volumeMm3(skin) - sharedVolumeMm3(leaf, skin), tag).toBeGreaterThan(1);
+          } finally {
+            skin.delete();
+          }
+          // The middle third is the spine's knuckle and a plain bore in either leaf.
+          const third = (b.yMax - b.yMin) / 3;
+          const span = [b.yMin + third + 1, b.yMax - third - 1] as const;
+          expect(rod(bore - 0.04, ...span), `${tag} ${owner}`).toBeLessThan(TOUCH_MM3);
+          if (owner === 'spine') {
+            expect(rod(bore + 0.3, ...span), tag).toBeGreaterThan(0.5);
+          }
         }
       }
-    });
-
-    it('cuts a wider groove for each dovetail clearance', () => {
-      const plate = onlyBody(piece('Dovetail grooves')).solid;
-      const bounds = getBounds(plate);
-      const blank = (bounds.xMax - bounds.xMin) * (bounds.yMax - bounds.yMin) * bounds.zMax;
-      const length = bounds.yMax - bounds.yMin;
-      const tan = Math.tan(Math.PI / 3);
-      const sin = Math.sin(Math.PI / 3);
-      const grooves = BOOK_FIT_DOVETAIL_LADDER_MM.reduce((sum, c) => {
-        const depth = 2 + c;
-        const mouth = 4 + (2 * c) / sin;
-        return sum + (mouth + depth / tan) * depth * length;
-      }, 0);
-      const labels = blank - volumeMm3(plate) - grooves;
-      expect(labels).toBeGreaterThan(5);
-      expect(labels).toBeLessThan(80);
-    });
-
-    it('stands the key on end with its rail starting shallow at the bed', () => {
-      const key = onlyBody(piece('Dovetail key')).solid;
-      const bounds = getBounds(key);
-      expect(bounds.xMax - bounds.xMin).toBeCloseTo(14, 6);
-      expect(bounds.yMax - bounds.yMin).toBeCloseTo(8, 6);
-      expect(bounds.zMax).toBeCloseTo(24, 6);
-      // Block 14 × 6, rail section 2 × (4 + 6.309) / 2, less the 45° ramp cut from the rail's foot.
-      const full = (14 * 6 + (2 * (4 + 4 + 4 / Math.tan(Math.PI / 3))) / 2) * 24;
-      const cut = full - volumeMm3(key);
-      expect(cut).toBeGreaterThan(3);
-      expect(cut).toBeLessThan(8);
     });
 
     it('bores a pocket for every magnet at every size step', () => {
@@ -275,7 +262,7 @@ describe('book fit kit', () => {
     }, 60000);
 
     it.each([
-      ['mechanical', 'book_fit_kit_mechanical', 8, [1], undefined],
+      ['mechanical', 'book_fit_kit_mechanical', 11, [1], undefined],
       ['color', 'book_fit_kit_color', 1, [1, 2, 3, 4], [2, 3, 4, 1]],
     ] as const)(
       'writes the %s kit as one plate of pieces',

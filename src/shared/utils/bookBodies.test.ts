@@ -32,9 +32,7 @@ describe('book bodies', () => {
       expect(pieceOf.get(body.group) ?? body.piece).toBe(body.piece);
       pieceOf.set(body.group, body.piece);
     }
-    // The lid and the spine print as one piece joined by the hinge, and still swing apart.
-    expect(pieceOf.get('lid')).toBe(pieceOf.get('spine'));
-    expect(pieceOf.get('base')).not.toBe(pieceOf.get('lid'));
+    expect(new Set(pieceOf.values()).size).toBe(BOOK_PIECE_IDS.length);
   });
 
   it('gives every body a toolhead a slicer can address', () => {

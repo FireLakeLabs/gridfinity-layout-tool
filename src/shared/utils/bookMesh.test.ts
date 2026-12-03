@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BOOK_HINGE_AXIS_Z_MM } from '@/shared/constants/bookFit';
 import { listBookBodies } from './bookBodies';
 import { BOOK_FACE_TAG_BASE, bookTriangleSoup, joinBookParts, splitBookMesh } from './bookMesh';
 import type { BookPartMesh } from './bookMesh';
@@ -104,8 +105,15 @@ describe('buildBookProxyMesh', () => {
       plan.pageBlock.yMax,
       z.wallTop,
     ]);
-    close(frontCover, [0, -cover.yMax, 0, plan.lidLeafMm, -cover.yMin, plan.coverThicknessMm]);
-    close(spine, [-plan.spineLeafMm, -cover.yMax, 0, 0, -cover.yMin, plan.coverThicknessMm]);
+    close(frontCover, [
+      -BOOK_HINGE_AXIS_Z_MM,
+      -cover.yMax,
+      0,
+      plan.coverLeafMm,
+      -cover.yMin,
+      plan.coverThicknessMm,
+    ]);
+    close(spine, [-plan.spineSpanMm, -cover.yMax, 0, 0, -cover.yMin, plan.coverThicknessMm]);
     expect(lidPanel[2]).toBeCloseTo(plan.coverThicknessMm, 4);
     expect(lidPanel[5]).toBeCloseTo(plan.coverThicknessMm + z.wallTop - z.panelBottom, 4);
   });

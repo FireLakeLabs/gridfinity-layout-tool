@@ -24,23 +24,23 @@ export const BOOK_HINGE_KNUCKLE_RADIUS_MM = 3;
  */
 export const BOOK_HINGE_BED_FLAT_MM = 0.6;
 export const BOOK_HINGE_AXIS_Z_MM = BOOK_HINGE_KNUCKLE_RADIUS_MM - BOOK_HINGE_BED_FLAT_MM;
-/** The pin is a 45° frustum, so it and its socket print without support on a horizontal axis. */
-export const BOOK_HINGE_PIN_BASE_RADIUS_MM = 1.5;
-export const BOOK_HINGE_PIN_TIP_RADIUS_MM = 0.4;
 /** Room between a turning knuckle and the other leaf's edge. Not a bearing surface. */
 export const BOOK_HINGE_SWING_GAP_MM = 0.5;
 /** Each leaf's edge stands this far from the axis; only its own knuckles reach across. */
 export const BOOK_HINGE_LEAF_EDGE_MM = BOOK_HINGE_KNUCKLE_RADIUS_MM + BOOK_HINGE_SWING_GAP_MM;
-/**
- * 45° relief on the bed edge of every knuckle face. The first layer is squashed
- * wider than modelled, and two faces a hinge clearance apart would weld there.
- */
-export const BOOK_HINGE_FOOT_RELIEF_MM = 0.5;
 
-/** A sliding dovetail whose flanks stand 60° from the joint face, which prints unsupported in both parts. */
-export const BOOK_DOVETAIL_DEPTH_MM = 2;
-export const BOOK_DOVETAIL_NECK_WIDTH_MM = 4;
-export const BOOK_DOVETAIL_FLANK_DEG = 60;
+/** A hinge pin is a length of 1.75 mm filament. */
+export const BOOK_HINGE_PIN_DIAMETER_MM = 1.75;
+/**
+ * The pin's seat. Over this length at the tail the bore narrows to the end
+ * diameter, and the pin wedges wherever the printed bore meets it, so the seat
+ * needs no fit of its own. The narrow end comes out through the knuckle's
+ * face, where a wire pushes the pin back out.
+ */
+export const BOOK_HINGE_PIN_SEAT_LENGTH_MM = 8;
+export const BOOK_HINGE_PIN_SEAT_END_DIAMETER_MM = 1.2;
+/** A funnel at the bore's mouth, so the pin finds it and a cut end sits below the face. */
+export const BOOK_HINGE_PIN_LEAD_IN_MM = 0.5;
 
 export interface BookMagnetSize {
   readonly id: string;
@@ -58,16 +58,17 @@ export const BOOK_MAGNET_SIZES: readonly BookMagnetSize[] = [
 /** A magnet pocket is this much deeper than its magnet, so the magnet sits just under the face. */
 export const BOOK_MAGNET_POCKET_EXTRA_DEPTH_MM = 0.2;
 
-/** Clearances the Book Fit Kit prints side by side, loosest last. */
-export const BOOK_FIT_HINGE_LADDER_MM: readonly number[] = [0.2, 0.25, 0.3, 0.35, 0.4];
-export const BOOK_FIT_DOVETAIL_LADDER_MM: readonly number[] = [0.1, 0.15, 0.2, 0.25, 0.3];
+/** Added to the pin's diameter. The Book Fit Kit prints these side by side, loosest last. */
+export const BOOK_FIT_PIN_BORE_LADDER_MM: readonly number[] = [0.15, 0.25, 0.35, 0.45, 0.55];
 /** Added to the magnet's diameter. */
 export const BOOK_FIT_MAGNET_BORE_LADDER_MM: readonly number[] = [-0.1, 0, 0.1, 0.2];
 
 /** One printer's mating clearances, read off its Book Fit Kit. */
 export interface BookFitProfile {
-  readonly hingeClearanceMm: number;
-  readonly dovetailClearanceMm: number;
+  /** Between the facing ends of two knuckles. */
+  readonly knuckleGapMm: number;
+  /** Added to the pin's diameter in every bore the pin slides through. */
+  readonly pinBoreExtraMm: number;
   /** Added to the magnet's diameter. */
   readonly magnetBoreExtraMm: number;
   /** Between the lid's inner panel and each wall it drops inside. */
@@ -77,13 +78,13 @@ export interface BookFitProfile {
 }
 
 /**
- * The Snapmaker U1 in PLA on its standard 0.4 mm profile. The first three were
- * read off a printed Fit Kit. The lid's two have no coupon and are estimates
- * until a whole book has been printed.
+ * The Snapmaker U1 in PLA on its standard 0.4 mm profile. The magnet bore was
+ * read off a printed Fit Kit. The others have no printed coupon yet and are
+ * estimates until a whole book has been printed.
  */
 export const DEFAULT_BOOK_FIT_PROFILE: BookFitProfile = {
-  hingeClearanceMm: 0.2,
-  dovetailClearanceMm: 0.15,
+  knuckleGapMm: 0.2,
+  pinBoreExtraMm: 0.35,
   magnetBoreExtraMm: 0.2,
   lidClearanceMm: 0.3,
   padGapMm: 0.5,

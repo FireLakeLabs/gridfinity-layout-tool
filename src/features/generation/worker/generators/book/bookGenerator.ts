@@ -40,7 +40,8 @@ export function generateBook(
 
 /**
  * STL: a zip with one file for each printed piece, its bodies fused, in the
- * pose it prints in. STEP: both pieces side by side in one file.
+ * pose it prints in. STEP: the pieces side by side in one file, as an open
+ * book lies.
  */
 export async function exportBook(
   structure: BookItemStructure,
@@ -53,14 +54,17 @@ export async function exportBook(
   const box = buildBookBox(plan);
   const fused: Shape3D[] = [];
   try {
-    for (const id of BOOK_PIECE_IDS) fused.push(fuseBookPiece(box[id]));
+    for (const id of BOOK_PIECE_IDS) fused.push(fuseBookPiece(box.pieces[id]));
     if (format === 'step') {
       const footprints = bookPrintFootprints(plan);
-      // The base stands clear of the lid and spine, past the fore-edge.
-      const shift = footprints.lidAndSpine.xMax + BOOK_PLATE_GAP_MM - footprints.base.xMin;
-      const base = translate(fused[0], [shift, 0, 0]);
-      fused[0].delete();
-      fused[0] = base;
+      let cursor = 0;
+      BOOK_PIECE_IDS.forEach((id, index) => {
+        const footprint = footprints[id];
+        const placed = translate(fused[index], [cursor - footprint.xMin, 0, 0]);
+        fused[index].delete();
+        fused[index] = placed;
+        cursor += footprint.xMax - footprint.xMin + BOOK_PLATE_GAP_MM;
+      });
       const blob = unwrap(exportSTEP(compound(fused)));
       return { data: await blob.arrayBuffer(), fileName: `${stem}.step` };
     }

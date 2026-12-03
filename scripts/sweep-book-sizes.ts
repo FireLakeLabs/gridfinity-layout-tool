@@ -1,0 +1,132 @@
+/**
+ * Build the solids of every book box size and name each one the kernel leaves
+ * open, non-manifold or invalid. Two cutters that meet tangent pass at most
+ * sizes and fail at a few, which the handful of sizes in a test does not show.
+ *
+ *   pnpm exec tsx --tsconfig tsconfig.app.json scripts/sweep-book-sizes.ts [spine | <magnetId>]...
+ *
+ * With no group it runs them all, one after another. The groups share nothing,
+ * so a process each uses more cores. Run it from the repo root: the kernel's
+ * WASM is read relative to the working directory.
+ */
+
+import { isValid, withScope } from 'brepjs';
+import type { DisposalScope, Shape3D } from 'brepjs';
+import { initOcctWasmKernel } from '@/features/generation/worker/generators/__kernel-tests__/kernelInit';
+import {
+  exportMeshStats,
+  volumeMm3,
+} from '@/features/generation/worker/generators/__kernel-tests__/solidProbes';
+import { buildBookBase } from '@/features/generation/worker/generators/book/bookBase';
+import { buildBookLid, buildBookSpine } from '@/features/generation/worker/generators/book/bookLid';
+import { BOOK_MAGNET_SIZES } from '@/shared/constants/bookFit';
+import { BOOK_COLUMNS_RANGE, BOOK_HEIGHT_UNITS_RANGE, BOOK_ROWS_RANGE } from '@/shared/types/book';
+import { resolveBookPlan } from '@/shared/utils/bookPlan';
+
+const SPINE_GROUP = 'spine';
+const VOLUME_TOLERANCE = 1e-3;
+
+type Named = readonly [name: string, solid: Shape3D];
+
+function steps(range: { readonly min: number; readonly max: number }): number[] {
+  return Array.from({ length: range.max - range.min + 1 }, (_, index) => range.min + index);
+}
+
+function fault(solid: Shape3D): string | null {
+  const stats = exportMeshStats(solid);
+  const exact = volumeMm3(solid);
+  const valid = isValid(solid);
+  const closed =
+    stats.boundaryEdges === 0 &&
+    stats.nonManifoldEdges === 0 &&
+    stats.misorientedEdges === 0 &&
+    !stats.hasNonFinite;
+  const sameVolume = Math.abs(stats.signedVolumeMm3 - exact) <= VOLUME_TOLERANCE * exact;
+  if (closed && sameVolume && valid) return null;
+  return (
+    `open ${stats.boundaryEdges}, non-manifold ${stats.nonManifoldEdges}, ` +
+    `flipped ${stats.misorientedEdges}, valid ${valid}, ` +
+    `volume ${exact.toFixed(2)} against a mesh of ${stats.signedVolumeMm3.toFixed(2)}`
+  );
+}
+
+class Sweep {
+  solids = 0;
+  bad = 0;
+
+  run(label: string, build: (scope: DisposalScope) => readonly Named[]): void {
+    try {
+      withScope((scope) => {
+        for (const [name, solid] of build(scope)) {
+          this.solids++;
+          const found = fault(solid);
+          if (found === null) continue;
+          this.bad++;
+          process.stdout.write(`BAD ${name} ${label}: ${found}\n`);
+        }
+      });
+    } catch (error) {
+      this.bad++;
+      process.stdout.write(`THROW ${label}: ${String(error)}\n`);
+    }
+  }
+}
+
+/** A spine's shape follows the rows and the height alone. */
+function sweepSpines(sweep: Sweep): void {
+  for (const rows of steps(BOOK_ROWS_RANGE)) {
+    for (const heightUnits of steps(BOOK_HEIGHT_UNITS_RANGE)) {
+      const plan = resolveBookPlan({ rows, heightUnits });
+      sweep.run(`${rows} rows, ${heightUnits}U`, (scope) => [
+        ['spine', buildBookSpine(scope, plan)],
+      ]);
+    }
+  }
+}
+
+/**
+ * Height only stretches the page block's walls, so each footprint is built at
+ * one height, and the heights are spread over the footprints.
+ */
+function sweepCovers(sweep: Sweep, magnetId: string): void {
+  const heights = steps(BOOK_HEIGHT_UNITS_RANGE);
+  for (const columns of steps(BOOK_COLUMNS_RANGE)) {
+    for (const rows of steps(BOOK_ROWS_RANGE)) {
+      const heightUnits = heights[(columns + rows) % heights.length];
+      const plan = resolveBookPlan({ columns, rows, heightUnits, magnetId });
+      sweep.run(`${columns}x${rows}x${heightUnits}U, ${magnetId} magnets`, (scope) => {
+        const lid = buildBookLid(scope, plan);
+        const base = buildBookBase(scope, plan);
+        return [
+          ['front cover', lid.cover],
+          ['lid panel', lid.panel],
+          ['back cover', base.cover],
+          ['page block', base.pageBlock],
+        ];
+      });
+    }
+  }
+}
+
+async function main(): Promise<void> {
+  const magnetIds = BOOK_MAGNET_SIZES.map((magnet) => magnet.id);
+  const known = [SPINE_GROUP, ...magnetIds];
+  const asked = process.argv.slice(2);
+  const unknown = asked.filter((group) => !known.includes(group));
+  if (unknown.length > 0) {
+    throw new Error(`No such group: ${unknown.join(', ')}. Choose from ${known.join(', ')}.`);
+  }
+  const groups = asked.length > 0 ? asked : known;
+  await initOcctWasmKernel();
+  let bad = 0;
+  for (const group of groups) {
+    const sweep = new Sweep();
+    if (group === SPINE_GROUP) sweepSpines(sweep);
+    else sweepCovers(sweep, group);
+    bad += sweep.bad;
+    process.stdout.write(`${group}: ${sweep.solids} solids, ${sweep.bad} bad\n`);
+  }
+  if (bad > 0) process.exitCode = 1;
+}
+
+await main();

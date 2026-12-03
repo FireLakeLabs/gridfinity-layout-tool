@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  BOOK_DOVETAIL_DEPTH_MM,
-  BOOK_DOVETAIL_FLANK_DEG,
-  BOOK_DOVETAIL_NECK_WIDTH_MM,
+  BOOK_HINGE_AXIS_Z_MM,
+  BOOK_HINGE_KNUCKLE_RADIUS_MM,
   BOOK_HINGE_LEAF_EDGE_MM,
+  BOOK_HINGE_PIN_DIAMETER_MM,
+  BOOK_HINGE_PIN_SEAT_LENGTH_MM,
   BOOK_MAGNET_SIZES,
   DEFAULT_BOOK_FIT_PROFILE,
 } from '@/shared/constants/bookFit';
@@ -12,9 +13,6 @@ import {
   BOOK_MAGNET_INNER_SKIN_MM,
   BOOK_MAGNET_OUTER_SKIN_MM,
   BOOK_PAPER_WALL_MM,
-  BOOK_SNAP_ARM_WIDTH_MM,
-  BOOK_SNAP_MAX_STRAIN,
-  BOOK_SNAP_SLIT_MM,
 } from '@/shared/constants/bookShell';
 import {
   BOOK_COLUMNS_RANGE,
@@ -43,14 +41,15 @@ describe('resolveBookPlan', () => {
   it('sizes the first book: 2x3 cells, 4U', () => {
     const plan = resolveBookPlan();
     expect(plan.structure).toEqual(DEFAULT_BOOK_STRUCTURE);
-    expect(plan.closedSizeMm.x).toBeCloseTo(98.9, 6);
+    expect(plan.closedSizeMm.x).toBeCloseTo(100.8, 6);
     expect(plan.closedSizeMm.y).toBeCloseTo(135.3, 6);
     expect(plan.closedSizeMm.z).toBeCloseTo(42.1, 6);
     expect(plan.cells).toHaveLength(6);
     expect(plan.cells[0]).toEqual({ x: -21, y: -42 });
     expect(plan.hinge.knuckleLengths).toHaveLength(7);
-    expect(plan.rails.ys).toHaveLength(3);
-    expect(plan.snaps.ys).toHaveLength(2);
+    expect(plan.hinge.boreDiameterMm).toBeCloseTo(2.1, 9);
+    expect(plan.hinge.pinLengthMm).toBeCloseTo(135.3, 6);
+    expect(plan.spineSpanMm).toBeCloseTo(37.3, 6);
     expect(plan.magnets.centers).toHaveLength(2);
   });
 
@@ -87,12 +86,14 @@ describe('resolveBookPlan', () => {
   it('takes its clearances from the fit profile', () => {
     const loose = resolveBookPlan(DEFAULT_BOOK_STRUCTURE, {
       ...DEFAULT_BOOK_FIT_PROFILE,
-      hingeClearanceMm: 0.3,
+      knuckleGapMm: 0.3,
+      pinBoreExtraMm: 0.5,
       lidClearanceMm: 0.5,
       padGapMm: 1,
     });
     const tight = resolveBookPlan();
-    expect(loose.hinge.clearanceMm).toBe(0.3);
+    expect(loose.hinge.knuckleGapMm).toBe(0.3);
+    expect(loose.hinge.boreDiameterMm).toBeCloseTo(BOOK_HINGE_PIN_DIAMETER_MM + 0.5, 9);
     expect(loose.panel.xMin - loose.interior.xMin).toBeCloseTo(0.5, 9);
     expect(loose.closedSizeMm.z - tight.closedSizeMm.z).toBeCloseTo(0.5, 9);
   });
@@ -113,12 +114,19 @@ describe('resolveBookPlan', () => {
     expect(normalizeBookStructure({})).toEqual(DEFAULT_BOOK_STRUCTURE);
   });
 
-  it('lays the first book out on one Snapmaker U1 plate', () => {
-    const { base, lidAndSpine } = bookPrintFootprints(resolveBookPlan());
-    const width = lidAndSpine.xMax - lidAndSpine.xMin + 6 + (base.xMax - base.xMin);
-    expect(width).toBeLessThan(270 - 20);
-    expect(lidAndSpine.yMax - lidAndSpine.yMin).toBeCloseTo(135.3, 6);
-    expect(lidAndSpine.xMin).toBeLessThan(-BOOK_HINGE_LEAF_EDGE_MM);
+  it('prints the first book as three pieces that share one Snapmaker U1 plate', () => {
+    const plan = resolveBookPlan();
+    const { base, spine, lid } = bookPrintFootprints(plan);
+    const widths = [base, spine, lid].map((rect) => rect.xMax - rect.xMin);
+    expect(widths[0] + widths[1] + widths[2] + 2 * 6).toBeLessThan(270 - 10);
+    for (const rect of [base, spine, lid]) {
+      expect(rect.yMax - rect.yMin).toBeCloseTo(plan.closedSizeMm.y, 9);
+    }
+    // Each cover is as wide as the book, and the spine as wide as the book is thick.
+    expect(widths[0]).toBeCloseTo(plan.closedSizeMm.x, 9);
+    expect(widths[2]).toBeCloseTo(plan.closedSizeMm.x, 9);
+    expect(widths[1]).toBeCloseTo(plan.closedSizeMm.z, 9);
+    expect(lid.xMin).toBeCloseTo(-BOOK_HINGE_AXIS_Z_MM, 9);
   });
 });
 
@@ -143,38 +151,32 @@ describe.each(everyStructure())(
       expect(interior.xMin - pageBlock.xMin).toBeCloseTo(BOOK_PAPER_WALL_MM, 9);
     });
 
-    it('fills the hinge span with an odd run of equal knuckles', () => {
-      const { knuckleLengths, clearanceMm, yStart } = plan.hinge;
+    it('runs an odd count of equal knuckles the whole length of the covers', () => {
+      const { knuckleLengths, knuckleGapMm, yStart } = plan.hinge;
       expect(knuckleLengths.length % 2).toBe(1);
       expect(knuckleLengths.length).toBeGreaterThanOrEqual(3);
-      // A spine knuckle has a cone socket in each face and solid between them.
-      expect(Math.min(...knuckleLengths)).toBeGreaterThan(3.7);
+      expect(Math.max(...knuckleLengths) - Math.min(...knuckleLengths)).toBeLessThan(1e-9);
+      // A cover's last knuckle holds the pin's seat with a plain bore before it.
+      expect(Math.min(...knuckleLengths)).toBeGreaterThan(BOOK_HINGE_PIN_SEAT_LENGTH_MM + 2);
       const length =
-        knuckleLengths.reduce((sum, k) => sum + k, 0) + (knuckleLengths.length - 1) * clearanceMm;
-      expect(yStart + length).toBeCloseTo(-yStart, 9);
-      expect(yStart).toBeGreaterThan(-plan.cover.yMax);
+        knuckleLengths.reduce((sum, k) => sum + k, 0) + (knuckleLengths.length - 1) * knuckleGapMm;
+      expect(yStart).toBe(plan.cover.yMin);
+      expect(yStart + length).toBeCloseTo(plan.cover.yMax, 9);
+      expect(plan.hinge.pinLengthMm).toBeCloseTo(length, 9);
     });
 
-    it('keeps rails and snap arms apart along the spine wall', () => {
-      const { rails, snaps, pageBlock } = plan;
-      expect(rails.ys.length).toBe(snaps.ys.length + 1);
-      const flank = (BOOK_DOVETAIL_FLANK_DEG * Math.PI) / 180;
-      const railHalf = BOOK_DOVETAIL_NECK_WIDTH_MM / 2 + BOOK_DOVETAIL_DEPTH_MM / Math.tan(flank);
-      const armHalf = BOOK_SNAP_ARM_WIDTH_MM / 2 + BOOK_SNAP_SLIT_MM;
-      for (const rail of rails.ys) {
-        expect(rail - railHalf).toBeGreaterThan(pageBlock.yMin + BOOK_PAPER_WALL_MM);
-        expect(rail + railHalf).toBeLessThan(pageBlock.yMax - BOOK_PAPER_WALL_MM);
-        for (const snap of snaps.ys) {
-          expect(Math.abs(rail - snap) - railHalf - armHalf).toBeGreaterThan(1);
-        }
-      }
-      expect(rails.topZ - rails.bottomZ).toBeGreaterThan(15);
-    });
-
-    it('bends a snap arm no further than PLA takes across its layers', () => {
-      expect(plan.snaps.strain).toBeLessThan(BOOK_SNAP_MAX_STRAIN);
-      expect(plan.snaps.rootZ).toBeGreaterThan(plan.z.gridTop);
-      expect(plan.snaps.catchZ).toBeLessThan(plan.rails.topZ + 4);
+    it('stands the spine flush with both covers and clear of the page block', () => {
+      const { hinge, cover, pageBlock, z } = plan;
+      // An axis this far in puts the spine's outer face in the plane of the covers' spine edge.
+      expect(hinge.axisX - cover.xMin).toBeCloseTo(BOOK_HINGE_AXIS_Z_MM, 9);
+      expect(hinge.backAxisZ).toBeCloseTo(BOOK_HINGE_AXIS_Z_MM, 9);
+      expect(z.top - hinge.frontAxisZ).toBeCloseTo(BOOK_HINGE_AXIS_Z_MM, 9);
+      expect(plan.spineSpanMm).toBeCloseTo(hinge.frontAxisZ - hinge.backAxisZ, 9);
+      expect(plan.coverLeafMm).toBeCloseTo(cover.xMax - hinge.axisX, 9);
+      // The wall starts where the back cover's leaf does, past the turning knuckles.
+      expect(pageBlock.xMin - hinge.axisX).toBeCloseTo(BOOK_HINGE_LEAF_EDGE_MM, 9);
+      expect(pageBlock.xMin - hinge.axisX).toBeGreaterThan(BOOK_HINGE_KNUCKLE_RADIUS_MM);
+      expect(pageBlock.xMin).toBeGreaterThan(cover.xMin + plan.coverThicknessMm);
     });
 
     it('leaves a skin either side of each magnet bore', () => {
@@ -191,10 +193,10 @@ describe.each(everyStructure())(
     });
 
     it('swings the lid panel past the fore-edge wall inside its clearance', () => {
-      // The panel's far lower edge turns about the hinge axis, and reaches
+      // The panel's far lower edge turns about the lid's hinge axis, and reaches
       // furthest from it as it passes the axis's own height.
       const reach = plan.panel.xMax - plan.hinge.axisX;
-      const drop = plan.hinge.axisZ - plan.z.panelBottom;
+      const drop = plan.hinge.frontAxisZ - plan.z.panelBottom;
       const swept = Math.hypot(reach, drop);
       expect(swept).toBeLessThan(plan.interior.xMax - plan.hinge.axisX - 0.1);
     });
