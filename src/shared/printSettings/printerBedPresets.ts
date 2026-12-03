@@ -51,6 +51,7 @@ export const PRINTER_BED_PRESETS: readonly PrinterBedPreset[] = [
   { id: 'anycubic-kobra-s1', brand: 'Anycubic', model: 'Kobra S1', widthMm: 250, depthMm: 250 },
   { id: 'qidi-q1-pro', brand: 'Qidi', model: 'Q1 Pro', widthMm: 245, depthMm: 245 },
   { id: 'qidi-plus4', brand: 'Qidi', model: 'Plus4', widthMm: 305, depthMm: 305 },
+  { id: 'snapmaker-u1', brand: 'Snapmaker', model: 'U1', widthMm: 270, depthMm: 270 },
 ];
 
 export function findPrinterBedPreset(id: string): PrinterBedPreset | undefined {

@@ -26,6 +26,9 @@ import type {
   TextStyleOverride,
 } from '@/features/bin-designer/types';
 import type { ItemEnvelope, ItemStructure } from '@/shared/types/item';
+import { BOOK_STRUCTURE_KEYS } from '@/shared/types/book';
+import type { BookStructure } from '@/shared/types/book';
+import { bookItemStructure } from '@/shared/items/book/descriptor';
 import {
   makeUniformLipCells,
   mergeLipConfig,
@@ -81,6 +84,21 @@ export function createScopedUpdaters(set: Set) {
         if (state.itemKind === 'bin' || !state.envelope) return;
         Object.assign(state.envelope, partial);
         state.generation.epoch += 1;
+      });
+    },
+
+    updateBook: (partial: Partial<BookStructure>) => {
+      set((state) => {
+        const { structure, envelope } = state;
+        if (structure?.kind !== 'book' || !envelope) return;
+        const next = bookItemStructure({ ...structure, ...partial });
+        const unchanged = BOOK_STRUCTURE_KEYS.every((key) => next[key] === structure[key]);
+        if (unchanged) return;
+        pushHistoryEntry(state);
+        state.structure = next;
+        // A book's cells are its footprint, so the envelope follows the structure.
+        envelope.width = next.columns;
+        envelope.depth = next.rows;
       });
     },
 

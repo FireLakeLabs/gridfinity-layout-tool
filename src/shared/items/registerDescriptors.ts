@@ -6,6 +6,7 @@
  */
 import { assemblyDescriptor } from '@/shared/items/assembly/descriptor';
 import { binDescriptor } from '@/shared/items/bin/descriptor';
+import { bookDescriptor } from '@/shared/items/book/descriptor';
 import { importedMeshDescriptor } from '@/shared/items/importedMesh/descriptor';
 import { registerItemDescriptor } from '@/shared/items/registry';
 import { toolRackDescriptor } from '@/shared/items/toolRack/descriptor';
@@ -19,6 +20,7 @@ export function registerItemDescriptors(): void {
   registerItemDescriptor(toolRackDescriptor);
   registerItemDescriptor(importedMeshDescriptor);
   registerItemDescriptor(assemblyDescriptor);
+  registerItemDescriptor(bookDescriptor);
 }
 
 registerItemDescriptors();

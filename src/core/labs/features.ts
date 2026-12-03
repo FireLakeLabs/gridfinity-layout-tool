@@ -34,6 +34,15 @@ export const FEATURE_FLAGS = [
     risk: 'low',
   },
   {
+    id: 'book_box',
+    name: 'Book Boxes',
+    description:
+      'Design a hinged case shaped like a hardback book that holds Gridfinity bins, and export it ready to print. Adds a New book box button to the saved designs list.',
+    risk: 'medium',
+    warning:
+      'Unfinished. The hinge, catch and magnet fits are still being tuned against test prints, and book boxes stay on this device: they do not sync, share or place in a layout yet.',
+  },
+  {
     // Shows only while the server's app door is open for the reader too (`useAskAiStore`).
     id: 'ask_ai',
     nameKey: 'labs.askAi.name',

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { unzipSync } from 'fflate';
 import { cylinder, getBounds, mesh, translate } from 'brepjs';
 import type { Shape3D } from 'brepjs';
 import type { MeshData } from '@/features/generation/bridge/types';
@@ -11,16 +12,35 @@ import {
 } from '@/shared/constants/bookFit';
 import { BOOK_LID_PANEL_DEPTH_MM, BOOK_SNAP_BARB_HEIGHT_MM } from '@/shared/constants/bookShell';
 import { GRIDFINITY_SPEC } from '@/shared/printSettings/gridfinityGeometry';
+import { bookItemStructure } from '@/shared/items/book/descriptor';
+import { BOOK_BODY_NAMES as BOOK_BODY, listBookBodies } from '@/shared/utils/bookBodies';
+import { splitBookMesh } from '@/shared/utils/bookMesh';
+import { applyBookMove, lidInBookMove, spineInBookMove } from '@/shared/utils/bookMoves';
+import type { BookMove } from '@/shared/utils/bookMoves';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
 import type { BookPlan } from '@/shared/utils/bookPlan';
 import { seatDepth } from '../__kernel-tests__/binSeating';
 import { boundingBox } from '../__kernel-tests__/meshAssertions';
-import { exportMeshStats, sharedVolumeMm3, volumeMm3 } from '../__kernel-tests__/solidProbes';
+import {
+  exportMeshStats,
+  sharedVolumeMm3,
+  surfaceStats,
+  volumeMm3,
+} from '../__kernel-tests__/solidProbes';
 import { getGenerateBin, initBrepjs } from '../__kernel-tests__/wasmInit';
 import { EXPORT_ANGULAR_TOLERANCE_RAD, EXPORT_TOLERANCE } from '../utils/tolerances';
 import { bookSnapPocketHeightMm } from './bookBase';
-import { BOOK_BODY, buildBookBox, disposeBookBox, lidInBook, spineInBook } from './bookBox';
+import {
+  buildBookBox,
+  disposeBookBox,
+  fuseBookPiece,
+  lidInBook,
+  meshBookBox,
+  spineInBook,
+} from './bookBox';
 import type { BookBox } from './bookBox';
+import { exportBook, generateBook } from './bookGenerator';
+import { meshBookSolid } from './bookMesh';
 import type { BookPiece } from './bookTypes';
 
 const TOUCH_MM3 = 1e-3;
@@ -60,6 +80,25 @@ function surfaceOf(solids: readonly Shape3D[]): MeshData {
     edgeVertices: new Float32Array(0),
     triangleCount: indices.length / 3,
   };
+}
+
+/** A mesh's bounds after a move, as the preview would place it. */
+function movedBounds(vertices: Float32Array, move: BookMove): number[] {
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < vertices.length; i += 3) {
+    const p = applyBookMove(move, [vertices[i], vertices[i + 1], vertices[i + 2]]);
+    for (const axis of [0, 1, 2]) {
+      lo[axis] = Math.min(lo[axis], p[axis]);
+      hi[axis] = Math.max(hi[axis], p[axis]);
+    }
+  }
+  return [...lo, ...hi];
+}
+
+function kernelBounds(solid: Shape3D): number[] {
+  const b = getBounds(solid);
+  return [b.xMin, b.yMin, b.zMin, b.xMax, b.yMax, b.zMax];
 }
 
 beforeAll(async () => {
@@ -324,6 +363,117 @@ describe('book box, 2x3 cells and 4U', () => {
     },
     120000
   );
+});
+
+describe('book box in the designer', () => {
+  const plan = resolveBookPlan();
+  const bodyCount = listBookBodies(plan.structure).length;
+
+  it('travels as one mesh that splits back into closed bodies', () => {
+    const joined = meshBookBox(plan);
+    expect(joined.faceGroups).toHaveLength(bodyCount);
+    const parts = splitBookMesh(joined, bodyCount);
+    expect(parts).toHaveLength(bodyCount);
+    const box = buildBookBox(plan);
+    try {
+      parts?.forEach((part, index) => {
+        const { name, solid } = box.bodies[index];
+        const stats = surfaceStats(part.vertices, part.indices);
+        expect(stats, name).toMatchObject({
+          boundaryEdges: 0,
+          nonManifoldEdges: 0,
+          misorientedEdges: 0,
+          hasNonFinite: false,
+        });
+        const exact = volumeMm3(solid);
+        expect(Math.abs(stats.signedVolumeMm3 - exact) / exact, name).toBeLessThan(1e-3);
+      });
+    } finally {
+      disposeBookBox(box);
+    }
+  }, 120000);
+
+  it('poses a mesh where the kernel poses the solid', () => {
+    const box = buildBookBox(plan);
+    const frontCover = body(box.lidAndSpine, BOOK_BODY.frontCover);
+    const spine = body(box.lidAndSpine, BOOK_BODY.spine);
+    try {
+      const cases: (readonly [Shape3D, Shape3D, BookMove])[] = [
+        [spine, spineInBook(plan, spine), spineInBookMove(plan)],
+        ...[0, 90, 135].map(
+          (deg) => [frontCover, lidInBook(plan, frontCover, deg), lidInBookMove(plan, deg)] as const
+        ),
+      ];
+      for (const [printed, posed, move] of cases) {
+        try {
+          const expected = kernelBounds(posed);
+          movedBounds(meshBookSolid(printed).vertices, move).forEach((value, i) => {
+            // The kernel pads curved bounds by microns, and a chord cuts a corner arc short.
+            expect(value).toBeCloseTo(expected[i], 1);
+          });
+        } finally {
+          posed.delete();
+        }
+      }
+    } finally {
+      disposeBookBox(box);
+    }
+  }, 120000);
+
+  it('fuses each piece without losing or doubling plastic', () => {
+    const box = buildBookBox(plan);
+    try {
+      for (const piece of [box.base, box.lidAndSpine]) {
+        const fused = fuseBookPiece(piece);
+        try {
+          const sum = piece.bodies.reduce((total, b) => total + volumeMm3(b.solid), 0);
+          expect(Math.abs(volumeMm3(fused) - sum) / sum, piece.name).toBeLessThan(1e-6);
+          expect(exportMeshStats(fused), piece.name).toMatchObject({
+            boundaryEdges: 0,
+            nonManifoldEdges: 0,
+            misorientedEdges: 0,
+          });
+        } finally {
+          fused.delete();
+        }
+      }
+    } finally {
+      disposeBookBox(box);
+    }
+  }, 120000);
+
+  it('generates the mesh the preview draws', () => {
+    const stages: string[] = [];
+    const meshData = generateBook(bookItemStructure(plan.structure), (stage) => stages.push(stage));
+    expect(stages).toContain('base');
+    expect(meshData.triangleCount).toBeGreaterThan(1000);
+    expect(meshData.indices).toHaveLength(meshData.triangleCount * 3);
+    expect(meshData.faceGroups).toHaveLength(bodyCount);
+    expect(meshData.vertices.every((value) => Number.isFinite(value))).toBe(true);
+    expect(meshData.normals).toHaveLength(meshData.vertices.length);
+  }, 120000);
+
+  it('exports an STL for each printed piece, and both in one STEP', async () => {
+    const structure = bookItemStructure(plan.structure);
+    const stl = await exportBook(structure, 'stl');
+    expect(stl.fileName).toBe('book_box_2x3_4u_stl.zip');
+    const files = unzipSync(new Uint8Array(stl.data));
+    expect(Object.keys(files).sort()).toEqual([
+      'book_box_2x3_4u_base.stl',
+      'book_box_2x3_4u_lid_and_spine.stl',
+    ]);
+    for (const data of Object.values(files)) {
+      const triangles = new DataView(data.buffer, data.byteOffset).getUint32(80, true);
+      expect(triangles).toBeGreaterThan(1000);
+      expect(data.byteLength).toBe(84 + triangles * 50);
+    }
+
+    const step = await exportBook(structure, 'step');
+    expect(step.fileName).toBe('book_box_2x3_4u.step');
+    const text = new TextDecoder().decode(step.data.slice(0, 64));
+    expect(text).toContain('ISO-10303-21');
+    expect(step.data.byteLength).toBeGreaterThan(10000);
+  }, 240000);
 });
 
 describe.each([

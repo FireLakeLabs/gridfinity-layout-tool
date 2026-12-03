@@ -11,9 +11,10 @@
  */
 import type { AssemblyStructure } from '@/shared/types/assembly';
 import type { BinParams, FeatureColorConfig } from '@/shared/types/bin';
+import type { BookItemStructure } from '@/shared/types/book';
 import type { MeshAssetEntry } from '@/shared/generation/meshAsset';
 
-export type ItemKind = 'bin' | 'toolRack' | 'importedMesh' | 'assembly';
+export type ItemKind = 'bin' | 'toolRack' | 'importedMesh' | 'assembly' | 'book';
 
 /**
  * The baseplate-mating subset shared by every kind. For bins this is a
@@ -109,7 +110,8 @@ export type ItemStructure =
   | BinStructure
   | ToolRackStructure
   | ImportedMeshStructure
-  | AssemblyStructure;
+  | AssemblyStructure
+  | BookItemStructure;
 
 export interface GridfinityItem {
   readonly envelope: ItemEnvelope;

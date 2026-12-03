@@ -1,6 +1,6 @@
 ---
 title: Labs
-description: 'Try early features in Settings > Labs: bin contents search, Ask AI in the app, a sliding tray, a second 3D engine and a speed overlay.'
+description: 'Try early features in Settings > Labs: bin contents search, Ask AI in the app, a sliding tray, book boxes, a second 3D engine and a speed overlay.'
 questions:
   - 'Can I search all 30 of my drawers for the one with my hex keys?'
   - 'My wall pattern export runs out of memory. Try the second 3D engine?'
@@ -13,6 +13,7 @@ sources:
   - src/features/ask-ai/store/askAiStore.ts
   - src/features/bin-inspector/components/Inspector/BinItemsEditor/
   - src/features/bin-designer/components/panel/SlideTraySection/
+  - src/features/bin-designer/components/Book/
   - src/features/bin-designer/components/PerfOverlay/PerfOverlay.tsx
   - src/core/constants.ts
 ---
@@ -79,6 +80,18 @@ When the feature is on, the bin designer shows a <Ui k="binDesigner.slideTray.ti
 
 ::: warning
 Print a test before you print a full tray. The shape of the rail and the tray can still change, and the printed fit is still unproven. A design that you save with a tray may not open the same way in a later version.
+:::
+
+## Book boxes
+
+This feature adds a new kind of design to the bin designer: a hinged case shaped like a hardback book, with a Gridfinity grid inside for your bins.
+
+When the feature is on, <Ui k="binDesigner.savedDesigns" /> in the bin designer shows a <Ui k="bookBox.new" /> button. You set how many bins the book holds and how tall they are, pick the magnets that hold it shut, and export the pieces for your slicer.
+
+[Book boxes](../designer/book-boxes) explains the settings, the print bed check and the export.
+
+::: warning
+Book boxes are not finished. The fit of the hinge, the catch and the magnets can still change. A book box stays on this device: it doesn't sync, you can't share it, and you can't place it in a layout.
 :::
 
 ## Alternative 3D engine

@@ -49,7 +49,8 @@ export interface DesignFootprint {
 }
 
 /** Display footprint (grid units) for any kind; height is 0 for non-bin items
- *  without a claimed height (imported meshes claim one via `heightUnits`). */
+ *  without a claimed height (imported meshes claim one via `heightUnits`, and a
+ *  book's is the tallest bin it closes over). */
 export function designFootprint(design: SavedDesign): DesignFootprint {
   if (design.params) {
     return { width: design.params.width, depth: design.params.depth, height: design.params.height };
@@ -69,7 +70,9 @@ export function designFootprint(design: SavedDesign): DesignFootprint {
                 d: design.envelope.depth * design.envelope.gridUnitMm,
               }
             )
-          : 0;
+          : structure?.kind === 'book'
+            ? structure.heightUnits
+            : 0;
     return { width: design.envelope.width, depth: design.envelope.depth, height };
   }
   return { width: 0, depth: 0, height: 0 };

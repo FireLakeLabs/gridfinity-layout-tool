@@ -31,6 +31,7 @@ import {
   registryKnifeRestFields,
 } from '@/features/bin-designer/store/customBinRegistry';
 import { binId, designId } from '@/core/types';
+import { getItemDescriptor, hasItemDescriptor } from '@/shared/items/registry';
 import { useTranslation } from '@/i18n';
 import type { RefObject } from 'react';
 
@@ -99,7 +100,12 @@ export function useDesignNameEditor(): DesignNameEditor {
       addToast(t('binDesigner.preview.applyOrDiscardFirst'), 'info');
       return;
     }
-    const name = editNameValue.trim() || (itemKind === 'bin' ? 'Untitled Bin' : 'Untitled');
+    const untitled =
+      itemKind === 'bin'
+        ? 'Untitled Bin'
+        : ((hasItemDescriptor(itemKind) ? getItemDescriptor(itemKind).defaultName : undefined) ??
+          'Untitled');
+    const name = editNameValue.trim() || untitled;
     setDesignName(name);
     setIsEditingName(false);
 

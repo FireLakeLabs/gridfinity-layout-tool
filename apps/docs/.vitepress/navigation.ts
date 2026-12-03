@@ -82,6 +82,7 @@ export const sidebar: DefaultTheme.SidebarItem[] = [
       { text: 'Lids', link: '/designer/lids' },
       { text: 'Colors', link: '/designer/colors' },
       { text: 'Special bins', link: '/designer/special-bins' },
+      { text: 'Book boxes', link: '/designer/book-boxes' },
       { text: 'Save and reuse designs', link: '/designer/save-and-reuse' },
     ],
   },
