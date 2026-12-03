@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BOOK_HINGE_AXIS_Z_MM } from '@/shared/constants/bookFit';
 import { listBookBodies } from './bookBodies';
 import { BOOK_FACE_TAG_BASE, splitBookMesh } from './bookMesh';
 import type { BookPartMesh } from './bookMesh';
@@ -48,18 +49,18 @@ describe('buildBookProxyMesh', () => {
     }
   });
 
-  it('stands the base on the bed and lays the lid and spine either side of the hinge', () => {
+  it('stands the base on the bed and lays the lid and the spine out from the lid’s hinge', () => {
     const bounds = Object.fromEntries(
       bodies.map((body, index) => [body.role, bookPartBounds(parts[index])])
     );
     expect(bounds.backCover.min[2]).toBeCloseTo(0, 6);
     expect(bounds.backCover.max[2]).toBeCloseTo(plan.coverThicknessMm, 6);
     expect(bounds.pageBlock.min[2]).toBeGreaterThanOrEqual(bounds.backCover.max[2] - 1e-6);
-    // In its print frame the hinge axis is x = 0: the lid leaf one side, the spine the other.
-    expect(bounds.frontCover.min[0]).toBeCloseTo(0, 6);
-    expect(bounds.frontCover.max[0]).toBeCloseTo(plan.lidLeafMm, 6);
-    expect(bounds.spine.max[0]).toBeCloseTo(0, 6);
-    expect(bounds.spine.min[0]).toBeCloseTo(-plan.spineLeafMm, 6);
+    // Each prints about the lid's hinge axis on x = 0: the lid one side, the spine the other.
+    expect(bounds.frontCover.min[0]).toBeCloseTo(-BOOK_HINGE_AXIS_Z_MM, 4);
+    expect(bounds.frontCover.max[0]).toBeCloseTo(plan.coverLeafMm, 4);
+    expect(bounds.spine.max[0]).toBeCloseTo(0, 4);
+    expect(bounds.spine.min[0]).toBeCloseTo(-plan.spineSpanMm, 4);
     expect(bounds.lidPanel.min[2]).toBeCloseTo(bounds.frontCover.max[2], 6);
   });
 

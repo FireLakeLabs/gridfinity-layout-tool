@@ -25,7 +25,7 @@ describe('BookBodyMesh', () => {
     vi.clearAllMocks();
   });
 
-  it('asks for the body to be creased and edged from its triangles alone', () => {
+  it('asks for the body to be shaded with its own normals and edged from its triangles', () => {
     useMeshGeometryMock.mockReturnValue({ geometry: null, edgesGeometry: null });
     render(<BookBodyMesh part={backCover} color="#3d5a80" />);
     expect(useMeshGeometryMock).toHaveBeenCalledWith({
@@ -33,6 +33,7 @@ describe('BookBodyMesh', () => {
       normals: backCover.normals,
       indices: backCover.indices,
       edgeVertices: null,
+      exactNormals: true,
     });
   });
 

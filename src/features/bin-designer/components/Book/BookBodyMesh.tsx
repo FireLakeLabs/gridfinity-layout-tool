@@ -17,6 +17,7 @@ export function BookBodyMesh({ part, color }: BookBodyMeshProps) {
       normals: part.normals,
       indices: part.indices,
       edgeVertices: null,
+      exactNormals: true,
     }),
     [part]
   );

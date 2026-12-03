@@ -32,9 +32,10 @@ describe('bookPlatePieces', () => {
     const plan = resolveBookPlan();
     const [plate] = planBookPlates(plan, U1_BED).plates;
     const pieces = bookPlatePieces(plan, partsOf(plan), plate);
-    expect(pieces.map((piece) => piece.name)).toEqual(['Book lid and spine', 'Book base']);
-    expect(pieces[0].parts.map((part) => part.name)).toEqual(['Front cover', 'Lid panel', 'Spine']);
-    expect(pieces[1].parts.map((part) => part.name)).toEqual(['Back cover', 'Page block']);
+    expect(pieces.map((piece) => piece.name)).toEqual(['Book base', 'Book spine', 'Book lid']);
+    expect(pieces[0].parts.map((part) => part.name)).toEqual(['Back cover', 'Page block']);
+    expect(pieces[1].parts.map((part) => part.name)).toEqual(['Spine']);
+    expect(pieces[2].parts.map((part) => part.name)).toEqual(['Front cover', 'Lid panel']);
     expect(pieces.flatMap((piece) => piece.parts).every((part) => part.extruder === 1)).toBe(true);
 
     const all = pieces.flatMap((piece) => piece.parts);
@@ -42,10 +43,9 @@ describe('bookPlatePieces', () => {
     const zs = all.map((part) => extent(part.vertices, 2));
     expect(Math.min(...xs.map((x) => x[0]))).toBeCloseTo(-plate.sizeMm.x / 2, 4);
     expect(Math.max(...xs.map((x) => x[1]))).toBeCloseTo(plate.sizeMm.x / 2, 4);
-    // Both pieces print with their outer faces on the bed.
+    // Every piece prints with its outer face on the bed.
     expect(Math.min(...zs.map((z) => z[0]))).toBe(0);
-    expect(extent(pieces[0].parts[0].vertices, 2)[0]).toBe(0);
-    expect(extent(pieces[1].parts[0].vertices, 2)[0]).toBe(0);
+    for (const piece of pieces) expect(extent(piece.parts[0].vertices, 2)[0]).toBe(0);
   });
 
   it('refuses a mesh that does not hold the book’s bodies', () => {
@@ -68,15 +68,17 @@ describe('buildBookPlateFiles', () => {
     expect(model).not.toContain('BambuStudio');
   });
 
-  it('writes a file for each plate, named after the piece on it', () => {
+  it('writes a file for each plate, named after the pieces on it', () => {
     const plan = resolveBookPlan({ columns: 3, rows: 4, heightUnits: 5 });
     const files = buildBookPlateFiles(plan, partsOf(plan), planBookPlates(plan, U1_BED));
     expect(files.map((file) => file.fileName)).toEqual([
-      'book_box_3x4_5u_lid_and_spine.3mf',
       'book_box_3x4_5u_base.3mf',
+      'book_box_3x4_5u_spine_lid.3mf',
     ]);
-    const lid = strFromU8(unzipSync(files[0].data)['3D/3dmodel.model']);
-    expect(lid.match(/<component /g)).toHaveLength(3);
+    const base = strFromU8(unzipSync(files[0].data)['3D/3dmodel.model']);
+    expect(base.match(/<component /g)).toHaveLength(2);
+    const spineAndLid = strFromU8(unzipSync(files[1].data)['3D/3dmodel.model']);
+    expect(spineAndLid.match(/<component /g)).toHaveLength(3);
   });
 });
 
@@ -87,7 +89,7 @@ describe('packBookPlateFiles', () => {
     expect(packBookPlateFiles(plan, files)).toBe(files[0]);
   });
 
-  it('zips the plates of a book that needs two', () => {
+  it('zips the plates of a book that needs more than one', () => {
     const plan = resolveBookPlan({ columns: 3, rows: 4, heightUnits: 5 });
     const files = buildBookPlateFiles(plan, partsOf(plan), planBookPlates(plan, U1_BED));
     expect(files).toHaveLength(2);

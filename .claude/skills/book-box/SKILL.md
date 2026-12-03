@@ -1,29 +1,31 @@
 ---
 name: book-box
-description: 'Book boxes: hinged, book-shaped cases that hold Gridfinity bins, generated in src/features/generation/worker/generators/book/ from src/shared/utils/bookPlan.ts. Load when touching bookPlan, bookBase, bookLid, bookBox, coneHinge, dovetailJoint, the Book Fit Kit, BookFitProfile, scripts/export-book-*.ts or src/features/bin-designer/components/Book/, or when a book part does not fit, close, swing or seat a bin, or its preview stays on plain boxes.'
+description: 'Book boxes: hinged, book-shaped cases that hold Gridfinity bins, generated in src/features/generation/worker/generators/book/ from src/shared/utils/bookPlan.ts. Load when touching bookPlan, bookBase, bookLid, bookBox, pinHinge, edgeRelief, the Book Fit Kit, BookFitProfile, scripts/export-book-*.ts or src/features/bin-designer/components/Book/, or when a book part does not fit, close, swing or seat a bin, or its preview stays on plain boxes.'
 ---
 
 # Book box
 
-The feature this fork exists for. The app calls it a "Book box". "Bookfinity" is another maker's brand: never use it as a name, and never copy a dimension, mesh or layout from that model. Every number here comes from the Gridfinity spec or from this project's own test prints.
+This fork's feature, called a "Book box" in the app. "Bookfinity" is another maker's brand: never use it as a name, and never copy a dimension, mesh or layout from that model. Every number here comes from the Gridfinity spec or from this project's own test prints.
 
 ## Shape
 
-Two printed pieces, five bodies, no supports:
+Three printed pieces at every size, five bodies, no supports. Each prints flat, outer face down:
 
-- **Base**, printed as it stands: the back cover, and the page block on it (walls, pocket grid, dovetail rails and snap arms on the spine wall, magnet bores in the fore-edge wall).
-- **Lid and spine**, printed flat and face down as one piece, joined by a print-in-place cone hinge: the front cover, its inner panel, and the spine.
+- **Base**: the back cover and the page block on it (walls, pocket grid, magnet bores).
+- **Spine**: a strip with a hinge on both long edges.
+- **Lid**: the front cover and its inner panel.
 
-The spine slides down the rails and a barb on it drops under the roof of a pocket in each snap arm. That roof is a bridge, the only flat face pointing down that an upright print can make. A 45° face there would let the spine ride back out.
+A hinge joins the spine to each cover (`pinHinge.ts`). A cover holds the end knuckles, and 1.75 mm filament is the pin: it goes in at the head and wedges in a tapered seat in the cover's last knuckle, open at the tail so a wire can push it out. The lid swings alone to 90°; past that the spine leans back with it (`bookSpineTiltDeg`).
 
 ## Rules
 
 - `resolveBookPlan` owns every dimension. A builder that derives a size of its own will disagree with a readout.
-- Two frames, both described at the top of `bookPlan.ts`: the assembled frame (base) and the hinge frame (lid and spine). `spineInBook` and `lidInBook` carry a hinge-frame solid into the book. Prefer them to a new transform.
-- Clearances belong to the printer and live in `BookFitProfile`. A fit that fails is fixed there, never in a mesh. The hinge, dovetail and magnet values were read off a printed Fit Kit; the lid's two are estimates.
+- Three frames, described at the top of `bookPlan.ts`: the assembled frame (base) and a print frame each for lid and spine. `spineInBook` and `lidInBook` carry a printed solid into the book; prefer them to a new transform.
+- Clearances belong to the printer and live in `BookFitProfile`. A failed fit is fixed there, never in a mesh. Only the magnet bore was read off a printed Fit Kit; the rest are estimates.
 - Bodies of one piece touch and never overlap, so each can take its own toolhead. Do not fuse them for a 3MF.
 - The pocket floor is the back cover. A bin's foot is taller than the pocket profile, so it lands there, and the interior height follows. `bookBox.test.ts` seats a real bin; change the stack only with that test.
 - Build a solid as primitives fused oversize and trimmed last. Two solids fused while ending on one plane is what OCCT gets wrong.
+- Edges are rounded by cutting (`edgeRelief.ts`): the kernel's fillet refuses a hinge leaf. Cutters must cross or nest, never touch: a round tangent to a face, or to another round at a corner, passes at most sizes and leaves an open mesh at a few. After changing a cutter, build every size (`scripts/sweep-book-sizes.ts`).
 
 ## In the designer
 
@@ -43,6 +45,7 @@ The `book` item kind, behind the `book_box` labs flag, kept out of the layout's 
 | Zero shared volume where parts plainly collide | `sharedVolumeMm3` reads a failed boolean as zero: add a known hit       |
 | The headless slicer turns or moves the pieces  | The CLI arranges a plain file. The desktop apps keep the layout         |
 | The lid snaps open instead of swinging         | A canvas drawn on demand reports its idle time as the next frame delta  |
+| A flat face shades as if it bulged             | Creased normals smooth the 15° edge of a round: pass `exactNormals`     |
 
 ## Checks
 
@@ -51,4 +54,5 @@ pnpm run test:run src/shared/utils/bookPlan
 pnpm exec vitest run --project generators src/features/generation/worker/generators/book/
 pnpm run test:run src/features/bin-designer/components/Book
 pnpm exec tsx --tsconfig tsconfig.app.json scripts/export-book-box.ts <out-dir>
+pnpm exec tsx --tsconfig tsconfig.app.json scripts/sweep-book-sizes.ts
 ```

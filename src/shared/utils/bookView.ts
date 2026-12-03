@@ -22,8 +22,8 @@ export interface BookBounds {
 }
 
 /**
- * The exact bodies carry hinge knuckles and rails the proxy's boxes leave out,
- * none of them reaching this far, while one step of any size moves a face by a
+ * The exact bodies carry hinge knuckles the proxy's boxes leave out, none of
+ * them reaching this far, while one step of any size moves a face by a
  * height unit or more.
  */
 const BOOK_MESH_MATCH_TOLERANCE_MM = 3;

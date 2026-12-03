@@ -5,19 +5,22 @@
  *
  * Assembled frame: the book lies closed on its back cover. Z is up from the
  * back cover's outer face. The pocket grid is centred on the origin in XY. The
- * spine is on −X, the fore-edge on +X, the head on +Y.
+ * spine is on −X, the fore-edge on +X, the head on +Y. The base is built and
+ * printed in this frame.
  *
- * Hinge frame, in which the lid and the spine are built and printed: the two
- * lie flat side by side, outer faces on the bed, with the hinge axis along Y
- * on x = 0. The lid is on +X and the spine on −X. A point of the closed lid at
- * assembled (x, y, z) prints at (x − axisX, −y, top − z). A point of the spine
- * prints at (z − axisZ, −y, x − spine.outerX).
+ * The lid and the spine are each built and printed flat, outer face on the
+ * bed, in a frame of their own with the lid's hinge axis along Y on x = 0. The
+ * lid lies on +X and the spine on −X, reaching back to the base's hinge axis.
+ * A point of the closed lid at assembled (x, y, z) prints at
+ * (x − axisX, −y, top − z). A point of the spine prints at
+ * (z − frontAxisZ, −y, x − cover.xMin).
  */
 
 import {
   BOOK_COVER_THICKNESS_MM,
   BOOK_HINGE_AXIS_Z_MM,
   BOOK_HINGE_LEAF_EDGE_MM,
+  BOOK_HINGE_PIN_DIAMETER_MM,
   BOOK_MAGNET_POCKET_EXTRA_DEPTH_MM,
   BOOK_MAGNET_SIZES,
   DEFAULT_BOOK_FIT_PROFILE,
@@ -26,7 +29,6 @@ import type { BookFitProfile, BookMagnetSize } from '@/shared/constants/bookFit'
 import {
   BOOK_COVER_CORNER_RADIUS_MM,
   BOOK_COVER_OVERHANG_MM,
-  BOOK_HINGE_END_INSET_MM,
   BOOK_HINGE_TARGET_KNUCKLE_MM,
   BOOK_INTERIOR_MARGIN_MM,
   BOOK_LID_PANEL_DEPTH_MM,
@@ -34,13 +36,6 @@ import {
   BOOK_MAGNET_INNER_SKIN_MM,
   BOOK_MAGNET_OUTER_SKIN_MM,
   BOOK_PAPER_WALL_MM,
-  BOOK_RAIL_BELOW_SPINE_EDGE_MM,
-  BOOK_RAIL_END_INSET_MM,
-  BOOK_RAIL_MAX_PITCH_MM,
-  BOOK_SNAP_BARB_HEIGHT_MM,
-  BOOK_SNAP_CATCH_BELOW_WALL_TOP_MM,
-  BOOK_SNAP_ROOT_ABOVE_GRID_MM,
-  BOOK_SPINE_FOOT_GAP_MM,
 } from '@/shared/constants/bookShell';
 import { GRIDFINITY_SPEC } from '@/shared/printSettings/gridfinityGeometry';
 import {
@@ -49,7 +44,7 @@ import {
   BOOK_ROWS_RANGE,
   DEFAULT_BOOK_STRUCTURE,
 } from '@/shared/types/book';
-import type { BookStructure } from '@/shared/types/book';
+import type { BookPieceId, BookStructure } from '@/shared/types/book';
 
 export interface BookRect {
   readonly xMin: number;
@@ -75,7 +70,7 @@ export interface BookPlan {
   readonly interior: BookRect;
   /** The walls' outer faces. The fore-edge wall is the thick one: it holds the magnets. */
   readonly pageBlock: BookRect;
-  /** Both covers' outline. The back cover fills it; the lid starts at the hinge. */
+  /** Both covers' outline, from the spine's outer face to the fore-edge. */
   readonly cover: BookRect;
   readonly coverThicknessMm: number;
   readonly cornerRadiusMm: number;
@@ -91,44 +86,33 @@ export interface BookPlan {
     readonly top: number;
   };
 
+  /**
+   * The two hinges, one joining the spine to each cover. They share a knuckle
+   * layout, and each takes a pin pushed in at the head.
+   */
   readonly hinge: {
+    /** Both axes stand over this X when the book is closed. */
     readonly axisX: number;
-    readonly axisZ: number;
-    /** In the hinge frame. */
+    readonly backAxisZ: number;
+    readonly frontAxisZ: number;
+    /** The first knuckle's face, at the tail. The knuckles run toward the head. */
     readonly yStart: number;
+    /** Even positions belong to a cover, so a cover holds both ends of each pin. */
     readonly knuckleLengths: readonly number[];
-    readonly clearanceMm: number;
+    readonly knuckleGapMm: number;
+    readonly boreDiameterMm: number;
+    readonly pinLengthMm: number;
   };
-  /** Each leaf's reach from the hinge axis, the width `buildHingedLeaf` takes. */
-  readonly lidLeafMm: number;
-  readonly spineLeafMm: number;
-  readonly spine: {
-    readonly outerX: number;
-    /** Also the page block wall's outer face, which the spine lies against. */
-    readonly innerX: number;
-    readonly bottomZ: number;
-  };
+  /** Each cover's reach from its hinge axis to the fore-edge. */
+  readonly coverLeafMm: number;
+  /** From one hinge axis to the other. */
+  readonly spineSpanMm: number;
 
   /** The outline of the lid's inner panel, inside the walls. */
   readonly panel: BookRect;
   /** Cell boundaries inside the grid, where the panel carries a rib. */
   readonly ribXs: readonly number[];
   readonly ribYs: readonly number[];
-
-  /** Dovetail rails on the page block's spine wall. */
-  readonly rails: {
-    readonly ys: readonly number[];
-    readonly bottomZ: number;
-    readonly topZ: number;
-  };
-  readonly snaps: {
-    readonly ys: readonly number[];
-    readonly rootZ: number;
-    /** The pocket's roof, which the barb's flat top stops under. */
-    readonly catchZ: number;
-    /** Strain at the arm's root while the barb passes. */
-    readonly strain: number;
-  };
 
   readonly magnets: {
     readonly size: BookMagnetSize;
@@ -167,22 +151,6 @@ function knuckleLengths(spanMm: number, clearanceMm: number): readonly number[] 
   return new Array<number>(count).fill(length);
 }
 
-/**
- * Rails and snap arms alternate along the spine wall, a rail at each end, as
- * many as keep neighbours within the rail pitch.
- */
-function spineWallSlots(yMin: number, yMax: number): { rails: number[]; snaps: number[] } {
-  const first = yMin + BOOK_RAIL_END_INSET_MM;
-  const span = yMax - yMin - 2 * BOOK_RAIL_END_INSET_MM;
-  const steps = Math.max(2, 2 * Math.ceil(span / (2 * BOOK_RAIL_MAX_PITCH_MM)));
-  const rails: number[] = [];
-  const snaps: number[] = [];
-  for (let i = 0; i <= steps; i++) {
-    (i % 2 === 0 ? rails : snaps).push(first + (i * span) / steps);
-  }
-  return { rails, snaps };
-}
-
 function innerBoundaries(count: number, cellMm: number): readonly number[] {
   const lines: number[] = [];
   for (let i = 1; i < count; i++) lines.push((i - count / 2) * cellMm);
@@ -195,7 +163,7 @@ export function resolveBookPlan(
 ): BookPlan {
   const structure = normalizeBookStructure(input);
   // Standard Gridfinity only. A custom unit would need its own floor on how
-  // small a book can be, since the rails, catch and hinge do not scale.
+  // small a book can be, since the hinge and the magnets do not scale.
   const cell = GRIDFINITY_SPEC.GRID_SIZE;
   const unit = GRIDFINITY_SPEC.HEIGHT_UNIT;
   const cover = BOOK_COVER_THICKNESS_MM;
@@ -230,8 +198,9 @@ export function resolveBookPlan(
     yMax: interior.yMax + BOOK_PAPER_WALL_MM,
   };
   const coverRect: BookRect = {
-    // The spine is as thick as a cover and stands on the back cover's edge.
-    xMin: pageBlock.xMin - cover,
+    // The back cover's slab starts a leaf edge from the hinge axis, and the
+    // page block's wall stands on that edge, clear of the turning knuckles.
+    xMin: pageBlock.xMin - BOOK_HINGE_LEAF_EDGE_MM - BOOK_HINGE_AXIS_Z_MM,
     xMax: pageBlock.xMax + BOOK_COVER_OVERHANG_MM,
     yMin: pageBlock.yMin - BOOK_COVER_OVERHANG_MM,
     yMax: pageBlock.yMax + BOOK_COVER_OVERHANG_MM,
@@ -249,14 +218,9 @@ export function resolveBookPlan(
   const top = wallTop + cover;
 
   const axisX = coverRect.xMin + BOOK_HINGE_AXIS_Z_MM;
-  const axisZ = top - BOOK_HINGE_AXIS_Z_MM;
-  const hingeSpan = coverRect.yMax - coverRect.yMin - 2 * BOOK_HINGE_END_INSET_MM;
-  const spineBottomZ = cover + BOOK_SPINE_FOOT_GAP_MM;
-
-  const slots = spineWallSlots(pageBlock.yMin, pageBlock.yMax);
-  const rootZ = gridTop + BOOK_SNAP_ROOT_ABOVE_GRID_MM;
-  const catchZ = wallTop - BOOK_SNAP_CATCH_BELOW_WALL_TOP_MM;
-  const armLength = catchZ - rootZ;
+  const backAxisZ = BOOK_HINGE_AXIS_Z_MM;
+  const frontAxisZ = top - BOOK_HINGE_AXIS_Z_MM;
+  const hingeSpan = coverRect.yMax - coverRect.yMin;
 
   const magnetX = pageBlock.xMax - BOOK_MAGNET_OUTER_SKIN_MM - bore / 2;
   const magnetY = pageBlock.yMax - BOOK_MAGNET_END_INSET_MM;
@@ -279,14 +243,16 @@ export function resolveBookPlan(
     z: { pocketFloor, gridTop, binTop, panelBottom, wallTop, top },
     hinge: {
       axisX,
-      axisZ,
-      yStart: -coverRect.yMax + BOOK_HINGE_END_INSET_MM,
-      knuckleLengths: knuckleLengths(hingeSpan, fit.hingeClearanceMm),
-      clearanceMm: fit.hingeClearanceMm,
+      backAxisZ,
+      frontAxisZ,
+      yStart: coverRect.yMin,
+      knuckleLengths: knuckleLengths(hingeSpan, fit.knuckleGapMm),
+      knuckleGapMm: fit.knuckleGapMm,
+      boreDiameterMm: BOOK_HINGE_PIN_DIAMETER_MM + fit.pinBoreExtraMm,
+      pinLengthMm: hingeSpan,
     },
-    lidLeafMm: coverRect.xMax - axisX,
-    spineLeafMm: axisZ - spineBottomZ,
-    spine: { outerX: coverRect.xMin, innerX: pageBlock.xMin, bottomZ: spineBottomZ },
+    coverLeafMm: coverRect.xMax - axisX,
+    spineSpanMm: frontAxisZ - backAxisZ,
     panel: {
       xMin: interior.xMin + fit.lidClearanceMm,
       xMax: interior.xMax - fit.lidClearanceMm,
@@ -295,17 +261,6 @@ export function resolveBookPlan(
     },
     ribXs: innerBoundaries(structure.columns, cell),
     ribYs: innerBoundaries(structure.rows, cell),
-    rails: {
-      ys: slots.rails,
-      bottomZ: cover,
-      topZ: axisZ - BOOK_HINGE_LEAF_EDGE_MM - BOOK_RAIL_BELOW_SPINE_EDGE_MM,
-    },
-    snaps: {
-      ys: slots.snaps,
-      rootZ,
-      catchZ,
-      strain: (1.5 * BOOK_PAPER_WALL_MM * BOOK_SNAP_BARB_HEIGHT_MM) / (armLength * armLength),
-    },
     magnets: {
       size: magnet,
       boreDiameterMm: bore,
@@ -318,18 +273,15 @@ export function resolveBookPlan(
   };
 }
 
-/** The two printed pieces' footprints on the bed, each about its own origin. */
-export function bookPrintFootprints(plan: BookPlan): {
-  readonly base: BookRect;
-  readonly lidAndSpine: BookRect;
-} {
+/** Each printed piece's footprint on the bed, about its own origin. */
+export function bookPrintFootprints(plan: BookPlan): { readonly [P in BookPieceId]: BookRect } {
+  const yMin = -plan.cover.yMax;
+  const yMax = -plan.cover.yMin;
+  // A knuckle reaches past its axis to the flat that lies in the next piece's outer face.
+  const reach = BOOK_HINGE_AXIS_Z_MM;
   return {
     base: plan.cover,
-    lidAndSpine: {
-      xMin: -plan.spineLeafMm,
-      xMax: plan.lidLeafMm,
-      yMin: -plan.cover.yMax,
-      yMax: -plan.cover.yMin,
-    },
+    spine: { xMin: -plan.spineSpanMm - reach, xMax: reach, yMin, yMax },
+    lid: { xMin: -reach, xMax: plan.coverLeafMm, yMin, yMax },
   };
 }

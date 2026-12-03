@@ -78,11 +78,11 @@ describe('BookPanel', () => {
 
   it('says how the pieces plate on the bed in use', () => {
     const { rerender } = render(<BookPanel />);
-    expect(screen.getByText('Both pieces fit on one plate.')).toBeInTheDocument();
+    expect(screen.getByText('All three pieces fit on one plate.')).toBeInTheDocument();
 
     useLayoutStore.getState().setPrintBedSize(180, 180);
     rerender(<BookPanel />);
-    expect(screen.getByText('Each piece needs its own plate.')).toBeInTheDocument();
+    expect(screen.getByText('The three pieces need 2 plates.')).toBeInTheDocument();
 
     useLayoutStore.getState().setPrintBedSize(100, 100);
     rerender(<BookPanel />);
@@ -126,6 +126,14 @@ describe('BookPanel', () => {
     }
     expect(
       screen.getByText('Waiting for the exact shape before writing the file…')
+    ).toBeInTheDocument();
+  });
+
+  it('says how much filament each hinge pin takes', () => {
+    render(<BookPanel />);
+    const length = Math.ceil(resolveBookPlan(book()).hinge.pinLengthMm);
+    expect(
+      screen.getByText(`Each of the two pins takes about ${length} mm.`, { exact: false })
     ).toBeInTheDocument();
   });
 

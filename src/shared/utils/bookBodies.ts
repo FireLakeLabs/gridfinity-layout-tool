@@ -17,16 +17,18 @@ export const BOOK_BODY_NAMES: { readonly [R in BookBodyRole]: string } = {
 
 export const BOOK_PIECE_NAMES: { readonly [P in BookPieceId]: string } = {
   base: 'Book base',
-  lidAndSpine: 'Book lid and spine',
+  spine: 'Book spine',
+  lid: 'Book lid',
 };
 
 /** File name suffix for a piece exported on its own. */
 export const BOOK_PIECE_FILE_SUFFIX: { readonly [P in BookPieceId]: string } = {
   base: 'base',
-  lidAndSpine: 'lid_and_spine',
+  spine: 'spine',
+  lid: 'lid',
 };
 
-export const BOOK_PIECE_IDS: readonly BookPieceId[] = ['base', 'lidAndSpine'];
+export const BOOK_PIECE_IDS: readonly BookPieceId[] = ['base', 'spine', 'lid'];
 
 /** The export file name's stem, without an extension. */
 export function bookFileStem(structure: BookStructure): string {
@@ -38,8 +40,8 @@ export function listBookBodies(_structure: BookStructure): readonly BookBodyInfo
   return [
     { role: 'backCover', piece: 'base', group: 'base', toolhead: 1 },
     { role: 'pageBlock', piece: 'base', group: 'base', toolhead: 1 },
-    { role: 'frontCover', piece: 'lidAndSpine', group: 'lid', toolhead: 1 },
-    { role: 'lidPanel', piece: 'lidAndSpine', group: 'lid', toolhead: 1 },
-    { role: 'spine', piece: 'lidAndSpine', group: 'spine', toolhead: 1 },
+    { role: 'frontCover', piece: 'lid', group: 'lid', toolhead: 1 },
+    { role: 'lidPanel', piece: 'lid', group: 'lid', toolhead: 1 },
+    { role: 'spine', piece: 'spine', group: 'spine', toolhead: 1 },
   ];
 }

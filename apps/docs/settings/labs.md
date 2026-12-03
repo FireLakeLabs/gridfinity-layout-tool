@@ -91,7 +91,7 @@ When the feature is on, <Ui k="binDesigner.savedDesigns" /> in the bin designer 
 [Book boxes](../designer/book-boxes) explains the settings, the print bed check and the export.
 
 ::: warning
-Book boxes are not finished. The fit of the hinge, the catch and the magnets can still change. A book box stays on this device: it doesn't sync, you can't share it, and you can't place it in a layout.
+Book boxes are not finished. The fit of the hinges and the magnets can still change. A book box stays on this device: it doesn't sync, you can't share it, and you can't place it in a layout.
 :::
 
 ## Alternative 3D engine

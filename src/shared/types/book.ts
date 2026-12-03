@@ -19,7 +19,6 @@ export const BOOK_STRUCTURE_KEYS = [
 
 export const BOOK_COLUMNS_RANGE = { min: 1, max: 6 } as const;
 export const BOOK_ROWS_RANGE = { min: 1, max: 7 } as const;
-/** Below 3U the spine's snap arm is too short to bend without cracking. */
 export const BOOK_HEIGHT_UNITS_RANGE = { min: 3, max: 9 } as const;
 
 export const DEFAULT_BOOK_STRUCTURE: BookStructure = {
@@ -35,11 +34,11 @@ export type BookItemStructure = BookStructure & {
   readonly schemaVersion: 1;
 };
 
-/** The two pieces a book prints as. The lid and spine are one, joined by the captive hinge. */
-export type BookPieceId = 'base' | 'lidAndSpine';
+/** The three pieces a book prints as. A filament pin joins the spine to each cover. */
+export type BookPieceId = 'base' | 'spine' | 'lid';
 
-/** Bodies that move as one: the lid turns on the hinge, the spine slides onto the base. */
-export type BookRigidGroup = 'base' | 'spine' | 'lid';
+/** Bodies that move as one. Each printed piece is one. */
+export type BookRigidGroup = BookPieceId;
 
 export type BookBodyRole = 'backCover' | 'pageBlock' | 'frontCover' | 'lidPanel' | 'spine';
 

@@ -5,6 +5,7 @@
  * alike.
  */
 
+import { BOOK_HINGE_AXIS_Z_MM } from '@/shared/constants/bookFit';
 import { BOOK_LID_PANEL_DEPTH_MM } from '@/shared/constants/bookShell';
 import type { BookBodyRole } from '@/shared/types/book';
 import { listBookBodies } from './bookBodies';
@@ -97,9 +98,11 @@ function boxesMesh(boxes: readonly Box[]): BookPartMesh {
 function proxyBoxes(plan: BookPlan): { readonly [R in BookBodyRole]: readonly Box[] } {
   const { cover, pageBlock, interior, panel, z, coverThicknessMm: slab } = plan;
   const { axisX } = plan.hinge;
-  // The hinge frame mirrors Y, so head and tail swap.
+  // The lid's and the spine's frames mirror Y, so head and tail swap.
   const yLo = -cover.yMax;
   const yHi = -cover.yMin;
+  // A cover's knuckles reach past its hinge axis to the spine's outer face.
+  const flat = -BOOK_HINGE_AXIS_Z_MM;
   return {
     backCover: [
       [
@@ -131,8 +134,8 @@ function proxyBoxes(plan: BookPlan): { readonly [R in BookBodyRole]: readonly Bo
     ],
     frontCover: [
       [
-        [0, yLo, 0],
-        [plan.lidLeafMm, yHi, slab],
+        [flat, yLo, 0],
+        [plan.coverLeafMm, yHi, slab],
       ],
     ],
     lidPanel: [
@@ -141,9 +144,10 @@ function proxyBoxes(plan: BookPlan): { readonly [R in BookBodyRole]: readonly Bo
         [panel.xMax - axisX, -panel.yMin, slab + BOOK_LID_PANEL_DEPTH_MM],
       ],
     ],
+    // Axis to axis, so that it does not lie in a cover's box where the two meet.
     spine: [
       [
-        [-plan.spineLeafMm, yLo, 0],
+        [-plan.spineSpanMm, yLo, 0],
         [0, yHi, slab],
       ],
     ],

@@ -3,8 +3,8 @@ title: Book boxes
 description: 'Design a hinged case shaped like a hardback book that holds Gridfinity bins, check how it prints on your bed, and export it for your slicer.'
 questions:
   - 'Can I make a case that looks like a book and holds my bins?'
-  - 'Will both pieces of my book box fit on one print plate?'
-  - 'How do I print the covers of my book box in another color?'
+  - 'Will the pieces of my book box fit on one print plate?'
+  - 'How do I put the hinge pins in my book box?'
 sources:
   - src/core/labs/features.ts
   - src/features/bin-designer/components/Book/
@@ -21,9 +21,9 @@ sources:
 
 # Book boxes
 
-A **book box** is a case shaped like a hardback book. It stands on a shelf with its spine out, and it opens on a hinge like a book. Inside is a Gridfinity grid, so your bins click in and stay in place.
+A **book box** is a case shaped like a hardback book. It stands on a shelf with its spine out, and it opens like a book: a hinge joins the spine to each cover. Inside is a Gridfinity grid, so your bins click in and stay in place.
 
-Book boxes are a [Labs](../settings/labs#book-boxes) feature. They are not finished, and the fit of the hinge, the catch and the magnets can still change.
+Book boxes are a [Labs](../settings/labs#book-boxes) feature. They are not finished, and the fit of the hinges and the magnets can still change.
 
 ## Start a book box
 
@@ -71,33 +71,41 @@ The bar below the 3D view poses the book:
 | <Ui k="bookBox.view.exploded" /> | <Ui k="bookBox.view.explodedTitle" /> |
 | <Ui k="bookBox.view.plate" />    | <Ui k="bookBox.view.plateTitle" />    |
 
-In the <Ui k="bookBox.view.open" /> and <Ui k="bookBox.view.exploded" /> views, the slider sets the <Ui k="bookBox.view.lidAngle" /> from 0 to 180 degrees.
+In the <Ui k="bookBox.view.open" /> and <Ui k="bookBox.view.exploded" /> views, the slider sets the <Ui k="bookBox.view.lidAngle" /> from 0 to 180 degrees. Up to 90 degrees, only the lid moves. Past 90 degrees, the spine leans back with the lid. At 180 degrees, the book lies open and flat.
 
 The buttons on the right turn the camera. Press <kbd>1</kbd> to <kbd>4</kbd> for the front, side, top and isometric views, and press <kbd>F</kbd> to fit the book in the view.
 
 ## Check the print bed
 
-A book box prints as two pieces. The **base** is the back cover with the pages and the grid. The **lid and spine** is the front cover with the spine, and the hinge between them prints in place.
+A book box prints as three pieces:
+
+- The **base** is the back cover with the pages and the grid.
+- The **spine** is a flat strip with half of a hinge on each long edge.
+- The **lid** is the front cover.
+
+Each piece prints flat with its outer face on the bed. After the print, a pin of filament joins the spine to each cover. Every size of book prints this way.
 
 Under <Ui k="bookBox.print.title" />, pick your <Ui k="printBedInput.printerLabel" /> or type the size of your <Ui k="settings.printBed" />. This is the same print bed that your layout uses. The panel then tells you how the pieces fit:
 
 - <Ui k="bookBox.print.onePlate" />
-- <Ui k="bookBox.print.twoPlates" />
+- The number of plates that the three pieces need, if one plate is too small for them.
 - A warning, if a piece is larger than the bed. Make the book smaller, or pick a larger bed.
+
+On a plate, the tool keeps the pieces as they are when it can. It turns a piece by a quarter turn only when that saves a plate.
 
 Click <Ui k="bookBox.print.showPlates" /> to see the pieces on the bed as they export. A bed that is too small for its piece shows a red outline.
 
-<Screenshot id="designer-book-boxes-plates" alt="The Print section with a 270 mm bed and the message that both pieces fit on one plate. The 3D view shows the base and the lid with its spine side by side on one print bed." spec="A new book box at 2 columns, 3 rows and 4U with the Snapmaker U1 picked as the printer. Click Show plates. Crop to the Print section and the 3D view." />
+<Screenshot id="designer-book-boxes-plates" alt="The Print section with a 270 mm bed and the message that all three pieces fit on one plate. The 3D view shows the base, the spine and the lid side by side on one print bed." spec="A new book box at 2 columns, 3 rows and 4U with the Snapmaker U1 picked as the printer. Click Show plates. Crop to the Print section and the 3D view." />
 
 ## Export the files
 
 The <Ui k="bookBox.print.title" /> section has three export buttons:
 
-| Button                             | What you get                                                                                                                     |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| <Ui k="workshop.export.threeMf" /> | One 3MF file with the pieces in place on the plate. A book that needs two plates downloads as a ZIP with one 3MF for each plate. |
-| <Ui k="workshop.export.stl" />     | A ZIP with one STL file for each piece                                                                                           |
-| <Ui k="workshop.export.step" />    | A STEP file to edit in CAD                                                                                                       |
+| Button                             | What you get                                                                                                                              |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| <Ui k="workshop.export.threeMf" /> | One 3MF file with the pieces in place on the plate. A book that needs more than one plate downloads as a ZIP with one 3MF for each plate. |
+| <Ui k="workshop.export.stl" />     | A ZIP with one STL file for each piece                                                                                                    |
+| <Ui k="workshop.export.step" />    | A STEP file to edit in CAD                                                                                                                |
 
 Use the 3MF file for a print in more than one color. In the 3MF, each piece is a set of named parts: the back cover, the page block, the front cover, the lid panel and the spine. In your slicer, give each part its own filament. All parts start on the first filament.
 
@@ -105,9 +113,18 @@ The 3MF export uses the exact shape. If you click the button while the shape is 
 
 ## Put it together
 
-1. Print both pieces as they lie on the plate, without supports.
+You need the magnets and a short length of 1.75 mm filament. Any filament of that size works as a hinge pin. The <Ui k="bookBox.assembly.title" /> section of the panel shows how long each of the two pins is.
+
+1. Print the three pieces as they lie on the plate, without supports.
 2. Press the magnets into the lid and into the wall that the lid closes on. Turn each pair so that the two magnets pull at each other.
-3. Slide the spine down onto the rails of the base until it clicks.
+3. Hold the spine against the base so that the knuckles of the two pieces fit between each other.
+4. Find the end of the hinge with the wider hole. Push the filament into that hole until it stops. The hole gets narrow at the far end, and the filament wedges there.
+5. Cut the filament off level with the cover.
+6. Join the lid to the other edge of the spine in the same way.
+
+To take the book apart, push a thin wire into the small hole at the far end of a hinge. The wire pushes the pin back out.
+
+If a pin is too tight to push in, or so loose that the hinge rattles, the hole doesn't fit your printer yet. The hole size is not a setting in the app at this time.
 
 ## Limits
 
