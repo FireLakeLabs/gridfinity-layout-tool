@@ -52,6 +52,7 @@ Resolve conflicts by kind:
 - `scripts/doc-budget.json`: take upstream's side, delete the entry for the removed skill, then run `pnpm run check:doc-drift`.
 - `pnpm-lock.yaml`: take upstream's side, then `pnpm install`.
 - `.github/CODEOWNERS`, `release-and-ci/SKILL.md`, `content-and-seo/SKILL.md`: keep the fork's side and port anything new that still applies.
+- `.github/workflows/docker.yml`: keep the fork's `cache-to` line. It exports the build cache only on upstream, because the cache lives in upstream's registry namespace and the fork's token cannot write there.
 
 After the merge, read `git diff origin/main -- .github/workflows`. A workflow upstream added runs here too: delete it if it needs Vercel, upstream's GitHub App or another secret the fork lacks, and add it to the removed list above.
 
