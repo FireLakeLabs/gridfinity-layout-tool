@@ -138,27 +138,36 @@ export function buildModelSettingsConfig(
     );
   });
 
-  const plates = buildPlateEntries(meshes);
+  const plates = buildPlateEntries(
+    meshes.flatMap((m, i) => (m.placement ? [{ objectId: i + 1, plate: m.placement.plate }] : []))
+  );
   if (entries.length === 0 && plates.length === 0) return undefined;
   return `<?xml version="1.0" encoding="UTF-8"?>\n<config>\n${entries.join('')}${plates.join('')}</config>\n`;
 }
 
-function buildPlateEntries(
-  meshes: readonly { placement?: { plate: number } }[]
+/**
+ * `firstLayerOrder` is the plate setting "First layer filament sequence": every
+ * filament from 1 up to some count, each once, in the order they print.
+ */
+export function buildPlateEntries(
+  assignments: readonly { objectId: number; plate: number }[],
+  firstLayerOrder?: readonly number[]
 ): readonly string[] {
   const byPlate = new Map<number, number[]>();
-  meshes.forEach((m, i) => {
-    if (!m.placement) return;
-    const ids = byPlate.get(m.placement.plate);
-    if (ids) ids.push(i + 1);
-    else byPlate.set(m.placement.plate, [i + 1]);
-  });
+  for (const { objectId, plate } of assignments) {
+    const ids = byPlate.get(plate);
+    if (ids) ids.push(objectId);
+    else byPlate.set(plate, [objectId]);
+  }
   if (byPlate.size === 0) return [];
 
   // Emit every plate from 0 to the highest occupied index, in order. A gap
   // would renumber the plates that follow it, silently moving parts to a
   // different plate than the one they were packed onto.
   const maxPlate = Math.max(...byPlate.keys());
+  const sequence = firstLayerOrder
+    ? `    <metadata key="first_layer_print_sequence" value="${firstLayerOrder.join(' ')}"/>\n`
+    : '';
   const out: string[] = [];
   for (let plate = 0; plate <= maxPlate; plate++) {
     const ids = byPlate.get(plate) ?? [];
@@ -175,6 +184,7 @@ function buildPlateEntries(
       `  <plate>\n` +
         `    <metadata key="plater_id" value="${plate + 1}"/>\n` +
         `    <metadata key="plater_name" value=""/>\n` +
+        sequence +
         instances +
         `  </plate>\n`
     );
