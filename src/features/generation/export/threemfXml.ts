@@ -19,7 +19,7 @@ function isCollapsed(v1: number, v2: number, v3: number): boolean {
   return v1 === v2 || v2 === v3 || v1 === v3;
 }
 
-function openModelElement(): string {
+export function openModelElement(): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="${CORE_NS}">\n`;
 }
 
@@ -145,7 +145,7 @@ function placedTranslation(obj: { mesh: IndexedMesh; placement?: ThreeMFPlacemen
   return `${formatFloat(x)} ${formatFloat(y)} ${formatFloat(-bbox.min.z)}`;
 }
 
-function buildMetadataXml(options: ThreeMFOptions): string {
+export function buildMetadataXml(options: ThreeMFOptions): string {
   let xml = `  <metadata name="Title">${escapeXml(options.name)}</metadata>\n`;
   xml += '  <metadata name="Designer">Gridfinity Layout Tool</metadata>\n';
   xml += `  <metadata name="CreationDate">${new Date().toISOString().split('T')[0]}</metadata>\n`;
@@ -168,7 +168,7 @@ function buildMetadataXml(options: ThreeMFOptions): string {
   return xml;
 }
 
-function buildObjectXml(
+export function buildObjectXml(
   objectId: number,
   name: string,
   mesh: IndexedMesh,
@@ -211,6 +211,6 @@ function buildObjectXml(
   return xml;
 }
 
-function formatFloat(n: number): string {
+export function formatFloat(n: number): string {
   return parseFloat(n.toFixed(6)).toString();
 }
