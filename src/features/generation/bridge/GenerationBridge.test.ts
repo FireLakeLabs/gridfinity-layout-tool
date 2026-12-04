@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { GenerationBridge } from './GenerationBridge';
 import { DEFAULT_BIN_PARAMS } from '@/shared/constants/bin';
 import { unwrap } from '@/core/result';
+import { createDefaultEnvelope } from '@/shared/items/defaultEnvelope';
+import { bookItemStructure } from '@/shared/items/book/descriptor';
+import { DEFAULT_BOOK_STRUCTURE } from '@/shared/types/book';
 import { encodeMeshData } from '@/shared/generation/meshAsset';
 import type { MeshAsset, MeshAssetRef } from '@/shared/generation/meshAsset';
 import { __resetMeshStoreForTests } from '@/shared/generation/meshStore';
@@ -1703,6 +1706,40 @@ describe('GenerationBridge', () => {
       const error = await rejection;
       if (!(error instanceof Error)) throw new Error('expected generate() to reject with an Error');
       expect(error.message).toContain('timed out');
+    });
+
+    it('gives a lettered book time for its glyph booleans beyond the footprint budget', async () => {
+      const initPromise = bridge.init();
+      await vi.advanceTimersByTimeAsync(10);
+      await initPromise;
+      const worker = getWorker();
+      const structure = bookItemStructure({
+        text: { ...DEFAULT_BOOK_STRUCTURE.text, title: { text: 'Workshop', capHeightMm: 8 } },
+      });
+      const envelope = {
+        ...createDefaultEnvelope(DEFAULT_BIN_PARAMS.featureColors),
+        width: 2,
+        depth: 3,
+      };
+      const finished = bridge
+        .generateItemImmediate({ envelope, structure })
+        .catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(worker.terminated).toBe(false);
+      const request = worker.messages.find(
+        (message) => (message as { type: string }).type === 'GENERATE_ITEM'
+      ) as { payload: { requestId: string } };
+      worker.simulateResponse({
+        type: 'MESH_RESULT',
+        requestId: request.payload.requestId,
+        vertices: new Float32Array(0),
+        normals: new Float32Array(0),
+        indices: new Uint32Array(0),
+        edgeVertices: new Float32Array(0),
+        triangleCount: 0,
+        timingMs: 31_000,
+      });
+      expect(await finished).toMatchObject({ timingMs: 31_000 });
     });
 
     it('does not timeout when generation completes in time', async () => {
