@@ -199,5 +199,6 @@ The library defaults to Snapmaker Orca or OrcaSlicer Flatpak, with a staged
 copy of the plate and profiles in an isolated run directory. Its command
 option accepts an executable and leading arguments for a native install.
 No vendor presets are bundled because redistribution terms for these copies
-were unverified. To run the real slice test with stock OrcaSlicer, set
-GRIDFINITY_TEST_ORCA_PROFILES to a compatible profile directory.
+were unverified. The smoke test generates synthetic presets for either
+installed Flatpak. Set GRIDFINITY_TEST_SNAPMAKER_PROFILES or
+GRIDFINITY_TEST_ORCA_PROFILES to test with your own profiles.

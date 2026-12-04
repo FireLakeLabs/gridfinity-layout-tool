@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -76,44 +76,59 @@ it('returns the slicer diagnostic and cleans up its failed run', async () => {
   expect((await readdir(directory)).filter((entry) => entry.startsWith('slice-'))).toEqual([]);
 });
 
-const snapmaker = spawnSync(
-  'flatpak',
-  ['info', '--show-location', 'io.github.Snapmaker.Snapmaker_Orca'],
+const targets = [
   {
-    encoding: 'utf8',
-    timeout: 5000,
-  }
+    slicer: 'snapmaker',
+    app: 'io.github.Snapmaker.Snapmaker_Orca',
+    profiles: process.env.GRIDFINITY_TEST_SNAPMAKER_PROFILES,
+  },
+  {
+    slicer: 'orca',
+    app: 'com.orcaslicer.OrcaSlicer',
+    profiles: process.env.GRIDFINITY_TEST_ORCA_PROFILES,
+  },
+] as const;
+const installed = targets.filter(
+  ({ app }) => spawnSync('flatpak', ['info', app], { timeout: 5000 }).status === 0
 );
-const orca = spawnSync('flatpak', ['info', 'com.orcaslicer.OrcaSlicer'], { timeout: 5000 });
-const orcaProfiles = process.env.GRIDFINITY_TEST_ORCA_PROFILES;
 
-async function snapmakerProfiles(): Promise<void> {
-  const root = join(snapmaker.stdout.trim(), 'files/share/Snapmaker_Orca/profiles/Snapmaker');
-  for (const [kind, preset, output] of [
-    ['machine', 'Snapmaker U1 (0.4 nozzle)', 'machine.json'],
-    ['process', '0.20mm Standard @Snapmaker U1 (0.4 nozzle)', 'process.json'],
-    ['filament', 'Generic PLA @U1 0.4 nozzle', 'pla.json'],
-  ]) {
-    const presets: Record<string, unknown>[] = [];
-    let name = preset;
-    while (name) {
-      const path = join(root, kind, name + '.json');
-      const data = JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, '')) as Record<
-        string,
-        unknown
-      >;
-      presets.unshift(data);
-      name = typeof data.inherits === 'string' ? data.inherits : '';
-      if (presets.length > 10) throw new Error(`Preset inheritance cycle: ${preset}`);
-    }
-    await writeFile(
-      join(directory, output),
-      JSON.stringify(Object.assign({}, ...presets, { inherits: preset, from: 'system' }))
-    );
+async function writeTestProfiles(): Promise<void> {
+  // A synthetic machine lets the smoke test run with either Flatpak on a fresh install.
+  const printer = 'Gridfinity CLI test printer';
+  const profiles = {
+    'machine.json': {
+      name: printer,
+      type: 'machine',
+      printer_model: printer,
+      printer_technology: 'FFF',
+      printable_area: ['0x0', '270x0', '270x270', '0x270'],
+      printable_height: '270',
+      nozzle_diameter: ['0.4'],
+      gcode_flavor: 'marlin2',
+      layer_change_gcode: 'G92 E0',
+    },
+    'process.json': {
+      name: 'Gridfinity CLI test process',
+      type: 'process',
+      compatible_printers: [printer],
+      layer_height: '0.2',
+      enable_support: '0',
+    },
+    'pla.json': {
+      name: 'Gridfinity CLI test PLA',
+      type: 'filament',
+      compatible_printers: [printer],
+      filament_type: ['PLA'],
+      filament_diameter: ['1.75'],
+      filament_density: ['1.24'],
+    },
+  };
+  for (const [file, profile] of Object.entries(profiles)) {
+    await writeFile(join(directory, file), JSON.stringify({ ...profile, from: 'system' }));
   }
 }
 
-it.skipIf(snapmaker.status !== 0 && (orca.status !== 0 || !orcaProfiles))(
+it.skipIf(installed.length === 0)(
   'slices a real 1×1 Book box with an installed Flatpak slicer',
   async () => {
     const exported = spawnSync(
@@ -132,15 +147,12 @@ it.skipIf(snapmaker.status !== 0 && (orca.status !== 0 || !orcaProfiles))(
       { encoding: 'utf8', timeout: 60_000 }
     );
     expect(exported.status, exported.stderr).toBe(0);
-    if (snapmaker.status === 0) await snapmakerProfiles();
+    await writeTestProfiles();
 
-    const targets: ['snapmaker' | 'orca', string][] = [];
-    if (snapmaker.status === 0) targets.push(['snapmaker', directory]);
-    if (orca.status === 0 && orcaProfiles) targets.push(['orca', orcaProfiles]);
-    for (const [slicer, profileDirectory] of targets) {
+    for (const { slicer, profiles } of installed) {
       const result = await sliceCheck(join(directory, 'book_box_1x1_4u.3mf'), {
         slicer,
-        profileDirectory,
+        profileDirectory: profiles ?? directory,
         outputDirectory: directory,
         timeoutMs: 60_000,
       });
