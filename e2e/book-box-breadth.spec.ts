@@ -76,7 +76,13 @@ test('edits the book panel, bin plan, jacket and Bookshelf on touch screens', as
   const done = editor.getByRole('button', { name: 'Done', exact: true });
   await expectTouchSize(done);
   await done.tap();
+  await expect(editor).toBeHidden();
 
+  // Touch can leave the creation toast hovered over the toolbar.
+  const dismiss = page.getByRole('button', { name: 'Dismiss notification' });
+  await expect(async () => {
+    if (await dismiss.isVisible()) await dismiss.press('Enter', { timeout: 1000 });
+  }).toPass({ timeout: 5000 });
   await page.getByRole('tab', { name: 'Bookshelf' }).tap();
   await expect(page.getByRole('heading', { name: 'Bookshelf', level: 2 })).toBeVisible();
   const book = page.getByRole('button', { name: 'Untitled Book Box', exact: true });
