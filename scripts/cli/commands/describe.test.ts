@@ -21,3 +21,7 @@ it('describes every live schema field without changing its constraints or defaul
     expect(validateBookFile(example)).toHaveProperty('file');
   }
 });
+
+it('rejects unsupported design kinds', async () => {
+  await expect(describe(['bin'])).rejects.toThrow('Unknown design kind');
+});

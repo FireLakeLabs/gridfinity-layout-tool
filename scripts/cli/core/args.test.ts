@@ -43,6 +43,8 @@ describe('CLI dispatch', () => {
     expect(parseBed(undefined, fallback)).toEqual(fallback);
     expect(parseBed('256.5X210', fallback)).toEqual({ x: 256.5, y: 210 });
     expect(() => parseBed('0x10', fallback)).toThrow();
+    expect(() => parseBed('270', fallback)).toThrow();
+    expect(() => parseBed(`10x${'9'.repeat(400)}`, fallback)).toThrow();
   });
 });
 

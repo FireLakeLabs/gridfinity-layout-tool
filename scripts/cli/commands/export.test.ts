@@ -92,3 +92,77 @@ it('reports invalid fields and a bed that cannot fit a piece as user errors', as
     output: { ok: false, errors: [{ path: '--bed' }] },
   });
 });
+
+it('writes plated STL and STEP for the minimal design', async () => {
+  for (const format of ['stl', 'step']) {
+    const result = await exportDesign([minimal], { format, output: join(temp, format) });
+    const files = result.books[0].files;
+    expect(files).toHaveLength(1);
+    expect(files[0].path).toMatch(new RegExp(`\\.${format}$`));
+    const data = await readFile(files[0].path);
+    if (format === 'stl') {
+      expect(files[0].triangleCount).toBeGreaterThan(0);
+      expect(data.length).toBe(84 + data.readUInt32LE(80) * 50);
+    } else {
+      expect(files[0].triangleCount).toBeNull();
+      expect(data.toString('ascii', 0, 14)).toBe('ISO-10303-21;\n');
+    }
+  }
+}, 120_000);
+
+it('reports file, argument, bin placement, and printability errors', async () => {
+  const path = join(temp, 'bad.json');
+  await expect(runCli(() => validate([path], {}))).resolves.toMatchObject({ exitCode: 1 });
+  await writeFile(path, '{');
+  await expect(runCli(() => validate([path], {}))).resolves.toMatchObject({
+    exitCode: 1,
+    output: { errors: [{ path: '/' }] },
+  });
+  await expect(runCli(() => exportDesign([minimal], {}))).resolves.toMatchObject({
+    exitCode: 1,
+    output: { errors: [{ path: '--output' }] },
+  });
+  await expect(
+    runCli(() => exportDesign([minimal], { output: temp, format: 'obj' }))
+  ).resolves.toMatchObject({
+    exitCode: 1,
+    output: { errors: [{ path: '--format' }] },
+  });
+  await expect(
+    runCli(() => validate([minimal], { mesh: true, draft: true }))
+  ).resolves.toMatchObject({
+    exitCode: 1,
+    output: { errors: [{ path: '--draft' }] },
+  });
+  const { full } = (await describe(['book'])).examples;
+  await writeFile(
+    path,
+    JSON.stringify({
+      ...full,
+      structure: { ...full.structure, bins: [{ ...full.structure.bins[0], y: 3 }] },
+    })
+  );
+  await expect(runCli(() => validate([path], {}))).resolves.toMatchObject({
+    exitCode: 1,
+    output: { errors: [{ path: '/structure/bins/0' }] },
+  });
+  const { text } = full.structure;
+  await writeFile(
+    path,
+    JSON.stringify({
+      ...full,
+      structure: { ...full.structure, text: { ...text, title: { ...text.title, capHeightMm: 1 } } },
+    })
+  );
+  const resolved = await validate([path], { mesh: true });
+  expect(resolved.books[0]).toMatchObject({
+    warnings: expect.arrayContaining([
+      expect.objectContaining({ code: 'capHeight', path: '/structure/text/title' }),
+    ]),
+  });
+  expect(resolved.books[0]).not.toHaveProperty('mesh');
+  await expect(runCli(() => exportDesign([path], { output: temp }))).resolves.toMatchObject({
+    exitCode: 1,
+    output: { errors: [{ path: '/structure/text/title' }] },
+  });
+}, 120_000);
