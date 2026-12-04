@@ -8,6 +8,7 @@
  * focused on the worker lifecycle + state machine.
  */
 
+import type { BookBedSize } from '@/shared/utils/bookPlates';
 import type {
   BinParams,
   ResolvedBaseplateParams,
@@ -411,11 +412,12 @@ export function exportItem(
   ctx: BridgeExportContext,
   item: GridfinityItem,
   format: ExportFormat,
-  options?: { tolerance?: number; angularTolerance?: number }
+  options?: { tolerance?: number; angularTolerance?: number; bookBed?: BookBedSize }
 ): Promise<BaseplateExportResult> {
   return runExport<BaseplateExportResult>(ctx, 'export', EXPORT_MAX_TIMEOUT_MS, (requestId) => ({
     type: 'EXPORT_ITEM',
     payload: {
+      ...(options?.bookBed ? { bookBed: options.bookBed } : {}),
       item,
       requestId,
       format,

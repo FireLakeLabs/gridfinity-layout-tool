@@ -65,7 +65,7 @@ export async function handleGenerateItem(message: GenerateItemMessage): Promise<
 }
 
 export async function handleExportItem(message: ExportItemMessage): Promise<void> {
-  const { item, requestId, format, tolerance, angularTolerance } = message.payload;
+  const { item, requestId, format, tolerance, angularTolerance, bookBed } = message.payload;
   await runExport(
     requestId,
     'BASEPLATE_EXPORT_RESULT',
@@ -77,7 +77,8 @@ export async function handleExportItem(message: ExportItemMessage): Promise<void
         item,
         format,
         tolerance,
-        angularTolerance
+        angularTolerance,
+        bookBed
       );
       return { data: result.data, format, fileName: result.fileName };
     },

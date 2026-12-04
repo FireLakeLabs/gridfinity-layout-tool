@@ -17,6 +17,7 @@
  *   - `bridgeExports.ts`: the 8 export methods (delegated 1:1 from this class)
  */
 
+import type { BookBedSize } from '@/shared/utils/bookPlates';
 import type {
   BinParams,
   ResolvedBaseplateParams,
@@ -654,7 +655,7 @@ export class GenerationBridge {
   exportItem(
     item: GridfinityItem,
     format: ExportFormat,
-    options?: { tolerance?: number; angularTolerance?: number }
+    options?: { tolerance?: number; angularTolerance?: number; bookBed?: BookBedSize }
   ): Promise<BaseplateExportResult> {
     return exportItemImpl(this, item, format, options);
   }

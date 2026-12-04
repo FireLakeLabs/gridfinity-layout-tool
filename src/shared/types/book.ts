@@ -26,6 +26,18 @@ export interface BookTextSetting extends BookLettering {
 export const BOOK_TEXT_MAX_LENGTH = 80;
 export const BOOK_TEXT_CAP_RANGE = { min: 1, max: 24 } as const;
 
+/** A slot on the pocket grid, measured from the tail and spine edges. */
+export interface BookBin {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly depth: number;
+  readonly height: number;
+  readonly label: string;
+  readonly toolhead: BookToolhead;
+}
+
 /** A book box: a hinged case shaped like a hardback, holding Gridfinity bins. */
 export interface BookStructure {
   /** Cells from the spine to the fore-edge. */
@@ -41,6 +53,9 @@ export interface BookStructure {
   readonly toolheads: Readonly<Record<BookFixedRole, BookToolhead>>;
   readonly text: Readonly<Record<BookTextRole, BookTextSetting>>;
   readonly jacket: BookJacket;
+  readonly halfPockets: boolean;
+  readonly binMagnets: boolean;
+  readonly bins: BookBin[];
 }
 
 export const BOOK_STRUCTURE_KEYS = [
@@ -53,6 +68,9 @@ export const BOOK_STRUCTURE_KEYS = [
   'toolheads',
   'text',
   'jacket',
+  'halfPockets',
+  'binMagnets',
+  'bins',
 ] as const satisfies readonly (keyof BookStructure)[];
 
 export const BOOK_COLUMNS_RANGE = { min: 1, max: 6 } as const;
@@ -66,6 +84,9 @@ export const DEFAULT_BOOK_STRUCTURE: BookStructure = {
   magnetId: '4x3',
   fit: DEFAULT_BOOK_FIT_PROFILE,
   jacket: EMPTY_BOOK_JACKET,
+  halfPockets: false,
+  binMagnets: false,
+  bins: [],
   colors: { 1: '#3d5a80', 2: '#e9e1cd', 3: '#f7f2e8', 4: '#d9a441' },
   toolheads: {
     backCover: 1,

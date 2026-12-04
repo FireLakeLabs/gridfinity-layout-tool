@@ -1,3 +1,4 @@
+import { BookFromSelectionButton } from '@/shared/components/BookFromSelectionButton/BookFromSelectionButton';
 import { Suspense } from 'react';
 import { CONSTRAINTS, DEFAULT_CATEGORY_COLOR, STAGING_ID } from '@/core/constants';
 import { mm, mmToHeightUnits, roundHeightUnits } from '@/core/types';
@@ -440,6 +441,8 @@ export function SingleBinInspector({ inspector, variant, onClose }: SingleBinIns
           }
           className="w-full justify-center py-2 rounded-lg bg-surface-elevated/50 hover:bg-surface-hover border border-stroke-subtle"
         />
+
+        <BookFromSelectionButton layout={layout} bins={[bin]} />
 
         {/* Linked Design */}
         <Suspense fallback={null}>

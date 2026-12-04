@@ -13,6 +13,8 @@ sources:
   - src/features/generation/export/bookExport.ts
   - src/shared/types/book.ts
   - src/shared/constants/bookFit.ts
+  - src/shared/components/BookFromSelectionButton/
+  - src/shared/utils/bookBinPlates.ts
   - src/shared/utils/bookBodies.ts
   - src/shared/utils/bookPlan.ts
   - src/shared/utils/bookPlates.ts
@@ -49,6 +51,16 @@ The size of a book box is the size of the grid it holds. Under <Ui k="common.siz
 Below the fields, the panel shows the outer size of the closed book in millimeters. The covers and the grid below the bins add to the height, so the book is taller than its bins.
 
 The 3D view shows plain boxes at once when you change a size. The exact shape replaces them some seconds later. While it is not ready, the view reads <Ui k="bookBox.preview.refining" />.
+
+## Fill the book
+
+In <Ui k="bookBox.inside.title" />, use <Ui k="bookBox.inside.add" /> to make a matching bin or <Ui k="bookBox.inside.fill" /> to fill all empty pockets. New bins use the book's full interior height with a stacking lip. Select a bin to change its size, label, or toolhead. Click an empty cell to move its lower-left corner there. The open 3D view shows the bins on the pocket floor. Use <Ui k="bookBox.inside.saveCopy" /> to save a separate editable design in the bin designer.
+
+Turn on <Ui k="bookBox.inside.half" /> for 21 mm placement steps. Matching bins use a 21 mm grid so each foot takes a magnet at the pocket center. Existing bins on a 42 mm grid can seat in these pockets if they have half sockets. Whole-cell feet fit the standard 42 mm pockets. If a sizing or pocket change leaves some planned bins without a seat, move, resize, or remove them before export.
+
+<Ui k="bookBox.inside.magnets" /> adds blind pockets to the floor for 6 × 2 mm magnets. Matching bins get pockets at the same centers. Press a magnet into each floor pocket you want to use and install its mate in the bin with opposite poles facing.
+
+To start from the layout planner, select one or more bins and choose <Ui k="bookBox.selection.create" /> in the inspector. The book uses the selection's sizes and labels. Bins that cannot keep their relative positions within the book are rearranged on its grid. The book must fit a 270 × 270 mm bed and use the standard 42 mm grid and 7 mm height units.
 
 ## Pick the magnets
 
@@ -136,6 +148,8 @@ Use the 3MF file for a print in more than one color. Open it as a project in Sna
 Each plate has one first-layer order. If two inlays need opposite orders on the same plate, the panel warns you. Change a toolhead assignment to let both inlays print first.
 
 The tool-change height in the panel estimates the last height at which a plate needs a change. The slicer calculates the actual time and filament use. STL and STEP keep the relief and give you three single-material pieces. Use 3MF for visible flush artwork and lettering.
+
+For a book with bins, all three formats download one ZIP with a file per plate. Bin plates group bins by toolhead, so each bin plate prints in one color. Pick the Snapmaker U1 preset for the 270 × 270 mm layout. Open 3MF plate files individually in the slicer to carry over their toolhead assignments.
 
 The 3MF export uses the exact shape. If you click the button while the shape is not ready, the export waits for it.
 

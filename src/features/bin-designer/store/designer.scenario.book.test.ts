@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { useDesignerStore } from '@/features/bin-designer/store/designer';
 import { DEFAULT_BOOK_STRUCTURE } from '@/shared/types/book';
 import type { BookItemStructure } from '@/shared/types/book';
+import { bookGeometryKey } from '@/shared/utils/bookSettings';
 
 function book(): BookItemStructure {
   const { structure } = useDesignerStore.getState();
@@ -51,6 +52,26 @@ describe('DesignerStore - book box', () => {
     store().redo();
     expect(book()).toMatchObject({ columns: 3, heightUnits: 6 });
     expect(store().envelope).toMatchObject({ width: 3, depth: 3 });
+  });
+
+  it('undoes a bin move independently of the shell geometry', () => {
+    store().updateBook({
+      halfPockets: true,
+      binMagnets: true,
+      bins: [{ id: 'odd', x: 0, y: 0, width: 0.5, depth: 1, height: 4, label: '', toolhead: 2 }],
+    });
+    const epoch = store().generation.epoch;
+    const source = book().bins[0];
+    const key = bookGeometryKey(book());
+    store().updateBook({ bins: [{ ...source, x: 0.5 }] });
+    expect(store().generation.epoch).toBe(epoch);
+    expect(book().bins[0].x).toBe(0.5);
+    store().undo();
+    expect(book()).toMatchObject({ halfPockets: true, binMagnets: true, bins: [source] });
+    expect(bookGeometryKey(book())).toBe(key);
+    store().undo();
+    expect(book()).toMatchObject({ halfPockets: false, binMagnets: false, bins: [] });
+    expect(store().generation.epoch).toBeGreaterThan(epoch);
   });
 
   it('clamps an edit into the range the mechanism covers', () => {

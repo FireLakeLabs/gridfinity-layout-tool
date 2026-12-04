@@ -38,6 +38,8 @@ import {
   BOOK_PAPER_WALL_MM,
 } from '@/shared/constants/bookShell';
 import { GRIDFINITY_SPEC } from '@/shared/printSettings/gridfinityGeometry';
+import { magnetPositionsForCell } from '@/shared/generation/magnetPositions';
+import { HALF_BIN_SCALE } from '@/core/constants';
 import {
   BOOK_COLUMNS_RANGE,
   BOOK_HEIGHT_UNITS_RANGE,
@@ -48,6 +50,7 @@ import type { BookPieceId, BookStructure, BookTextRole } from '@/shared/types/bo
 import { resolveBookJacketPlan, BOOK_JACKET_MARGIN_MM } from './bookJacketPlan';
 import type { BookJacketPlan } from './bookJacketPlan';
 import { normalizeBookSettings } from './bookSettings';
+import { normalizeBookBins } from './bookBinSchema';
 
 export interface BookRect {
   readonly xMin: number;
@@ -79,7 +82,14 @@ export interface BookPlan {
   readonly closedSizeMm: { readonly x: number; readonly y: number; readonly z: number };
 
   readonly grid: BookRect;
+  readonly cellMm: number;
+  readonly step: number;
   readonly cells: readonly BookPoint[];
+  readonly binMagnets: {
+    readonly centers: readonly BookPoint[];
+    readonly boreDiameterMm: number;
+    readonly pocketDepthMm: number;
+  };
   /** The cavity the bins stand in. */
   readonly interior: BookRect;
   /** The walls' outer faces. The fore-edge wall is the thick one: it holds the magnets. */
@@ -154,6 +164,9 @@ export function normalizeBookStructure(structure: Partial<BookStructure>): BookS
       BOOK_HEIGHT_UNITS_RANGE
     ),
     magnetId: bookMagnetSize(structure.magnetId ?? DEFAULT_BOOK_STRUCTURE.magnetId).id,
+    halfPockets: structure.halfPockets === true,
+    binMagnets: structure.binMagnets === true,
+    bins: normalizeBookBins(structure.bins),
     ...normalizeBookSettings(structure),
   };
 }
@@ -181,6 +194,8 @@ export function resolveBookPlan(
   // Standard Gridfinity only. A custom unit would need its own floor on how
   // small a book can be, since the hinge and the magnets do not scale.
   const cell = GRIDFINITY_SPEC.GRID_SIZE;
+  const step = structure.halfPockets ? 1 / HALF_BIN_SCALE : 1;
+  const cellMm = cell * step;
   const unit = GRIDFINITY_SPEC.HEIGHT_UNIT;
   const cover = BOOK_COVER_THICKNESS_MM;
   const magnet = bookMagnetSize(structure.magnetId);
@@ -190,9 +205,9 @@ export function resolveBookPlan(
   const halfY = (structure.rows * cell) / 2;
   const grid: BookRect = { xMin: -halfX, xMax: halfX, yMin: -halfY, yMax: halfY };
   const cells: BookPoint[] = [];
-  for (let row = 0; row < structure.rows; row++) {
-    for (let column = 0; column < structure.columns; column++) {
-      cells.push({ x: -halfX + (column + 0.5) * cell, y: -halfY + (row + 0.5) * cell });
+  for (let row = 0; row < structure.rows / step; row++) {
+    for (let column = 0; column < structure.columns / step; column++) {
+      cells.push({ x: -halfX + (column + 0.5) * cellMm, y: -halfY + (row + 0.5) * cellMm });
     }
   }
 
@@ -243,6 +258,19 @@ export function resolveBookPlan(
 
   const coverLeafMm = coverRect.xMax - axisX;
   const spineSpanMm = frontAxisZ - backAxisZ;
+  // A 2 mm magnet leaves solid plastic between the blind bore and back-cover inlays.
+  const binMagnet = bookMagnetSize('6x2');
+  const binBore = binMagnet.diameterMm + fit.magnetBoreExtraMm;
+  const binMagnetCenters = structure.binMagnets
+    ? cells.flatMap(({ x, y }) =>
+        magnetPositionsForCell(
+          { centerX: x, centerY: y, widthUnits: step, depthUnits: step },
+          binBore / 2,
+          cell,
+          cell
+        ).map(([x, y]) => ({ x, y }))
+      )
+    : [];
 
   const shell = {
     structure,
@@ -262,7 +290,14 @@ export function resolveBookPlan(
       z: top,
     },
     grid,
+    cellMm,
+    step,
     cells,
+    binMagnets: {
+      centers: binMagnetCenters,
+      boreDiameterMm: binBore,
+      pocketDepthMm: binMagnet.heightMm + BOOK_MAGNET_POCKET_EXTRA_DEPTH_MM,
+    },
     interior,
     pageBlock,
     cover: coverRect,

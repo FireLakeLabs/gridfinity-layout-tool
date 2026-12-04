@@ -4,7 +4,7 @@
  * change. The lid eases to its angle; the plates and the lift cut straight
  * over.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
@@ -21,10 +21,11 @@ import { useBookViewStore } from '@/features/bin-designer/store/bookView';
 import { ISOMETRIC_DIRECTION } from '@/features/bin-designer/utils/cameraFraming';
 import { usePrefersReducedMotion } from '@/shared/hooks/usePrefersReducedMotion';
 import { listBookBodies } from '@/shared/utils/bookBodies';
-import { bookGroupMove } from '@/shared/utils/bookMoves';
+import { bookGroupMove, bookPlateCentres } from '@/shared/utils/bookMoves';
 import type { BookMove, BookView } from '@/shared/utils/bookMoves';
 import type { BookPlan } from '@/shared/utils/bookPlan';
-import { planBookPlates } from '@/shared/utils/bookPlates';
+import { planFilledBookPlates } from '@/shared/utils/bookBinPlates';
+import { lazyWithRetry, namedExport } from '@/shared/utils/lazyWithRetry';
 import type { BookBedSize } from '@/shared/utils/bookPlates';
 import { bookViewBounds } from '@/shared/utils/bookView';
 import { InvalidateBridge } from '../Workshop/WorkshopSceneBridges';
@@ -33,6 +34,10 @@ import { BookBodyMesh } from './BookBodyMesh';
 import { BookFrameBridge } from './BookFrameBridge';
 import { BOOK_RIGID_GROUPS, frameBookBounds, poseBookGroup, stepLidSwing } from './bookFraming';
 import { useBookParts } from './useBookParts';
+
+const BookBinMeshes = lazyWithRetry(() =>
+  import('./BookBinMeshes/BookBinMeshes').then(namedExport('BookBinMeshes'))
+);
 
 interface BookSceneProps {
   readonly plan: BookPlan;
@@ -88,7 +93,8 @@ export function BookScene({
   const view = useBookViewStore((s) => s.view);
   const { parts } = useBookParts(plan);
   const bodies = useMemo(() => listBookBodies(plan.structure), [plan]);
-  const layout = useMemo(() => planBookPlates(plan, bed), [plan, bed]);
+  const filled = useMemo(() => planFilledBookPlates(plan, bed), [plan, bed]);
+  const { view: layout } = filled;
   const onPlates = view.pose === 'plate';
 
   const swingDeg = useLidSwing(view.pose === 'closed' ? 0 : view.openDeg);
@@ -105,14 +111,24 @@ export function BookScene({
   }, [plan, view.pose, swingDeg, layout, bed]);
 
   // Framed on where the lid is going, not on where its swing has got to.
-  const framing = useMemo(
-    () =>
-      frameBookBounds(
-        bookViewBounds(parts, bodies, (group) => bookGroupMove(plan, group, view, layout, bed)),
-        CAMERA_FOV
-      ),
-    [parts, bodies, plan, view, layout, bed]
-  );
+  const framing = useMemo(() => {
+    const bounds = bookViewBounds(parts, bodies, (group) =>
+      bookGroupMove(plan, group, view, layout, bed)
+    );
+    if (!onPlates || filled.bins.length === 0) return frameBookBounds(bounds, CAMERA_FOV);
+    const centres = bookPlateCentres(layout, bed);
+    return frameBookBounds(
+      {
+        min: [Math.min(bounds.min[0], centres[0] - bed.x / 2), -bed.y / 2, 0],
+        max: [
+          Math.max(bounds.max[0], centres[centres.length - 1] + bed.x / 2),
+          bed.y / 2,
+          Math.max(bounds.max[2], plan.z.binTop - plan.z.pocketFloor),
+        ],
+      },
+      CAMERA_FOV
+    );
+  }, [parts, bodies, plan, view, layout, bed, onPlates, filled.bins.length]);
   const [initial] = useState(() => ({
     target: framing.center,
     position: [
@@ -152,6 +168,11 @@ export function BookScene({
           )}
         </BookGroup>
       ))}
+      {plan.structure.bins.length > 0 && (
+        <Suspense fallback={null}>
+          <BookBinMeshes plan={plan} filled={filled} bed={bed} view={view.pose} />
+        </Suspense>
+      )}
       <InvalidateBridge invalidateRef={invalidateRef} />
       <BookFrameBridge
         frameRef={frameRef}

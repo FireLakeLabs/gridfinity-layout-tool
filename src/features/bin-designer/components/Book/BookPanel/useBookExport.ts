@@ -10,7 +10,11 @@ import { useDesignerStore } from '@/features/bin-designer/store';
 import type { DesignerState } from '@/features/bin-designer/types';
 import { deliverExport } from '@/shared/exportDestination/deliverExport';
 import { primeExportFolder } from '@/shared/exportDestination/exportFolder';
-import { buildBookPlateFiles, packBookPlateFiles } from '@/shared/generation/export';
+import {
+  buildBookBinPlateFiles,
+  buildBookPlateFiles,
+  packBookPlateFiles,
+} from '@/shared/generation/export';
 import { bridgeManager } from '@/shared/generation/bridge';
 import { FORMAT_MIME_TYPES } from '@/shared/generation/exportUtils';
 import type { BookItemStructure } from '@/shared/types/book';
@@ -18,7 +22,9 @@ import { listBookBodies, listBookShellBodies } from '@/shared/utils/bookBodies';
 import { splitBookMesh } from '@/shared/utils/bookMesh';
 import type { BookPartMesh } from '@/shared/utils/bookMesh';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
-import { planBookPlates } from '@/shared/utils/bookPlates';
+import { planFilledBookPlates } from '@/shared/utils/bookBinPlates';
+import { matchingBookBin } from '@/shared/utils/bookBinParams';
+import { invalidBookBins } from '@/shared/utils/bookBins';
 import type { BookBedSize } from '@/shared/utils/bookPlates';
 import { buildBookProxyMesh } from '@/shared/utils/bookProxy';
 import { bookGeometryKey } from '@/shared/utils/bookSettings';
@@ -27,7 +33,7 @@ import { bookPartsMatch } from '@/shared/utils/bookView';
 export type BookExportFormat = '3mf' | 'stl' | 'step' | 'fitKit';
 
 /** The largest book takes a few seconds to build; this is for a worker that never answers. */
-const BOOK_MESH_WAIT_MS = 120_000;
+const BOOK_MESH_WAIT_MS = 180_000;
 
 /**
  * The worker's finished mesh of `structure`, as bodies. Waits for a build in
@@ -96,10 +102,27 @@ export function useBookExport(bed: BookBedSize): BookExport {
       setExporting(format);
       let acquired = false;
       try {
+        if (format !== 'fitKit' && invalidBookBins(structure).size) {
+          throw new Error('The book has bins outside its pocket grid');
+        }
         if (format === '3mf') {
           const plan = resolveBookPlan(structure);
+          const layout = planFilledBookPlates(plan, bed);
+          if (layout.bins.length > 0 && !layout.view.fits)
+            throw new Error('The book exceeds the print bed');
           const parts = await waitForBookParts(structure);
-          const files = buildBookPlateFiles(plan, parts, planBookPlates(plan, bed));
+          const files = buildBookPlateFiles(plan, parts, layout.shell);
+          if (layout.bins.length > 0) {
+            const bridge = await bridgeManager.acquire();
+            acquired = true;
+            files.push(
+              ...(await buildBookBinPlateFiles(
+                plan,
+                layout,
+                async (bin) => (await bridge.exportBin(matchingBookBin(plan, bin), 'stl')).data
+              ))
+            );
+          }
           const file = packBookPlateFiles(plan, files);
           const type = files.length === 1 ? FORMAT_MIME_TYPES['3mf'] : 'application/zip';
           void deliverExport(new Blob([new Uint8Array(file.data)], { type }), file.fileName);
@@ -110,8 +133,8 @@ export function useBookExport(bed: BookBedSize): BookExport {
         const result =
           format === 'fitKit'
             ? await bridge.exportBookFitKit()
-            : await bridge.exportItem({ envelope, structure }, format);
-        const type = format === 'step' ? FORMAT_MIME_TYPES.step : 'application/zip';
+            : await bridge.exportItem({ envelope, structure }, format, { bookBed: bed });
+        const type = result.fileName.endsWith('.step') ? FORMAT_MIME_TYPES.step : 'application/zip';
         void deliverExport(new Blob([result.data], { type }), result.fileName);
       } catch {
         addToast(t('workshop.export.failed'), 'error');

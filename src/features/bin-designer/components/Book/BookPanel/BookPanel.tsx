@@ -29,7 +29,8 @@ import { bookFirstLayer, bookToolChangeHeight } from '@/shared/utils/bookFirstLa
 import { bookInlayFonts, planBookInlays } from '@/shared/utils/bookInlays';
 import { BOOK_FIT_KEYS } from '@/shared/utils/bookSettings';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
-import { planBookPlates } from '@/shared/utils/bookPlates';
+import { planFilledBookPlates } from '@/shared/utils/bookBinPlates';
+import { invalidBookBins } from '@/shared/utils/bookBins';
 import { lazyWithRetry } from '@/shared/utils/lazyWithRetry';
 import { clamp } from '@/shared/utils/math';
 import { FieldLabel, Hint, Readout, StepperField } from '../../panel/shared';
@@ -42,6 +43,10 @@ const BookJacketEditor = lazyWithRetry(() =>
   import('../BookJacketEditor/BookJacketEditor').then((module) => ({
     default: module.BookJacketEditor,
   }))
+);
+
+const BookBinsEditor = lazyWithRetry(() =>
+  import('../BookBinsEditor/BookBinsEditor').then((module) => ({ default: module.BookBinsEditor }))
 );
 
 const EXPORT_FORMATS: ReadonlyArray<{ format: BookExportFormat; labelKey: string }> = [
@@ -84,7 +89,8 @@ export function BookPanel() {
 
   const book = structure?.kind === 'book' ? structure : null;
   const plan = useMemo(() => (book ? resolveBookPlan(book) : null), [book]);
-  const layout = useMemo(() => (plan ? planBookPlates(plan, bed) : null), [plan, bed]);
+  const filled = useMemo(() => (plan ? planFilledBookPlates(plan, bed) : null), [plan, bed]);
+  const invalid = useMemo(() => (book ? invalidBookBins(book) : new Set<string>()), [book]);
   const fonts = bookInlayFonts(book);
   const measurer = useTypeMeasurer(fonts);
   const fontFailed = useTypeFontsFailed(fonts);
@@ -92,7 +98,8 @@ export function BookPanel() {
     () => (plan ? planBookInlays(plan, measurer) : { inlays: [], issues: {} }),
     [plan, measurer]
   );
-  if (!book || !plan || !layout) return null;
+  if (!book || !plan || !filled) return null;
+  const { shell: layout } = filled;
 
   const issue = Object.values(lettering.issues)[0];
   const jacketIssue = (
@@ -126,11 +133,13 @@ export function BookPanel() {
   const setBed = (width: number, depth?: number): void => {
     useLayoutStore.getState().setPrintBedSize(width, depth);
   };
-  const platesMessage = !layout.fits
+  const platesMessage = !filled.view.fits
     ? t('bookBox.print.tooLarge', { width: bed.x, depth: bed.y })
-    : layout.plates.length === 1
-      ? t('bookBox.print.onePlate')
-      : t('bookBox.print.plates', { plates: layout.plates.length });
+    : filled.bins.length > 0
+      ? t('bookBox.inside.plates', { count: filled.view.plates.length })
+      : layout.plates.length === 1
+        ? t('bookBox.print.onePlate')
+        : t('bookBox.print.plates', { plates: layout.plates.length });
 
   return (
     <div className="flex h-full flex-col" data-testid="book-panel">
@@ -140,7 +149,7 @@ export function BookPanel() {
         </Button>
       </div>
 
-      <div className="relative flex-1 overflow-y-scroll scrollbar-thin">
+      <div className="relative flex-1 overflow-y-scroll scroll-pt-10 scrollbar-thin">
         <StickyGroupHeader title={t('common.size')} expanded onExpandedChange={() => {}}>
           <PanelSection>
             <div className="grid grid-cols-2 gap-3">
@@ -208,6 +217,14 @@ export function BookPanel() {
               </Readout>
               <Hint>{t('bookBox.size.holds', { columns, rows, height: heightUnits })}</Hint>
             </div>
+          </PanelSection>
+        </StickyGroupHeader>
+
+        <StickyGroupHeader title={t('bookBox.inside.title')} expanded onExpandedChange={() => {}}>
+          <PanelSection>
+            <Suspense fallback={null}>
+              <BookBinsEditor plan={plan} invalid={invalid} updateBook={updateBook} />
+            </Suspense>
           </PanelSection>
         </StickyGroupHeader>
 
@@ -293,7 +310,7 @@ export function BookPanel() {
               </SettingsRow>
             </div>
             <div className="mt-3 flex items-start justify-between gap-2">
-              {layout.fits ? (
+              {filled.view.fits ? (
                 <Hint>{platesMessage}</Hint>
               ) : (
                 <p role="alert" className="flex items-start gap-1.5 text-label text-warning">
@@ -325,7 +342,12 @@ export function BookPanel() {
                   key={format}
                   variant={format === '3mf' ? 'primary' : 'secondary'}
                   size="sm"
-                  disabled={exporting !== null || decorationsBlockExport}
+                  disabled={
+                    exporting !== null ||
+                    decorationsBlockExport ||
+                    invalid.size > 0 ||
+                    (book.bins.length > 0 && !filled.view.fits)
+                  }
                   onClick={() => void exportBook(format)}
                 >
                   {t(labelKey)}

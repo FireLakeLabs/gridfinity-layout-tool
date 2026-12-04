@@ -3,7 +3,7 @@
  * open, non-manifold or invalid. Two cutters that meet tangent pass at most
  * sizes and fail at a few, which the handful of sizes in a test does not show.
  *
- *   pnpm exec tsx --tsconfig tsconfig.app.json scripts/sweep-book-sizes.ts [spine | <magnetId>]...
+ *   pnpm exec tsx --tsconfig tsconfig.app.json scripts/sweep-book-sizes.ts [spine | <magnetId> | pockets-<columns>]...
  *
  * With no group it runs them all, one after another. The groups share nothing,
  * so a process each uses more cores. Run it from the repo root: the kernel's
@@ -29,6 +29,7 @@ import { BOOK_COLUMNS_RANGE, BOOK_HEIGHT_UNITS_RANGE, BOOK_ROWS_RANGE } from '@/
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
 
 const SPINE_GROUP = 'spine';
+const POCKET_GROUPS = steps(BOOK_COLUMNS_RANGE).map((columns) => `pockets-${columns}`);
 const VOLUME_TOLERANCE = 1e-3;
 
 const JACKET: BookJacket = {
@@ -174,9 +175,31 @@ function sweepCovers(sweep: Sweep, magnetId: string): void {
   }
 }
 
+function sweepPockets(sweep: Sweep, columns: number): void {
+  for (const rows of steps(BOOK_ROWS_RANGE)) {
+    for (const [halfPockets, binMagnets] of [
+      [false, true],
+      [true, false],
+      [true, true],
+    ]) {
+      const plan = resolveBookPlan({ columns, rows, halfPockets, binMagnets, jacket: JACKET });
+      sweep.run(
+        `${columns}x${rows}, half pockets ${halfPockets}, bin magnets ${binMagnets}`,
+        (scope) => {
+          const base = buildBookBase(scope, plan);
+          return [
+            ...decorated(scope, plan, 'backCover', base.cover),
+            ['page block', base.pageBlock],
+          ];
+        }
+      );
+    }
+  }
+}
+
 async function main(): Promise<void> {
   const magnetIds = BOOK_MAGNET_SIZES.map((magnet) => magnet.id);
-  const known = [SPINE_GROUP, ...magnetIds];
+  const known = [SPINE_GROUP, ...magnetIds, ...POCKET_GROUPS];
   const asked = process.argv.slice(2);
   const unknown = asked.filter((group) => !known.includes(group));
   if (unknown.length > 0) {
@@ -188,6 +211,8 @@ async function main(): Promise<void> {
   for (const group of groups) {
     const sweep = new Sweep();
     if (group === SPINE_GROUP) sweepSpines(sweep);
+    else if (group.startsWith('pockets-'))
+      sweepPockets(sweep, Number(group.slice('pockets-'.length)));
     else sweepCovers(sweep, group);
     bad += sweep.bad;
     process.stdout.write(`${group}: ${sweep.solids} solids, ${sweep.bad} bad\n`);

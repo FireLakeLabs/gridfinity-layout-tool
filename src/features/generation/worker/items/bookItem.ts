@@ -16,10 +16,10 @@ export const bookGeneratorModule: ItemGeneratorModule = {
     }
     return generateBook(item.structure, onProgress, signal);
   },
-  export: async (item, format, tolerance, angularTolerance) => {
+  export: async (item, format, tolerance, angularTolerance, bookBed) => {
     if (!isItemKind(item, 'book')) {
       throw new Error('book export received a non-book item');
     }
-    return exportBook(item.structure, format, tolerance, angularTolerance);
+    return exportBook(item.structure, format, tolerance, angularTolerance, bookBed);
   },
 };

@@ -72,6 +72,37 @@ test.describe('Book box', () => {
     ).toHaveCount(0);
   });
 
+  test('exports a filled half-grid book on separate plates and saves its bin plan', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(180_000);
+    await page
+      .locator('select')
+      .filter({ has: page.locator('option[value="snapmaker-u1"]') })
+      .selectOption('snapmaker-u1');
+    await page.getByRole('checkbox', { name: '21 mm half-cell pockets' }).press('Space');
+    await page.getByRole('checkbox', { name: '6 × 2 mm bin hold-down magnets' }).press('Space');
+    await page.getByRole('button', { name: 'Add matching bin' }).press('Enter');
+    await page.getByRole('combobox', { name: 'Bin toolhead' }).selectOption('4');
+    await expect(page.getByText('Book and bins use 2 print plates.')).toBeVisible();
+
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: '3MF', exact: true }).click();
+    const modelPath = testInfo.outputPath('filled-book.zip');
+    await (await download).saveAs(modelPath);
+    const entries = unzipSync(await readFile(modelPath));
+    const binPlate = unzipSync(entries['book_box_2x3_4u_bins_1.3mf']);
+    expect(strFromU8(binPlate['Metadata/model_settings.config'])).toContain(
+      'key="extruder" value="4"'
+    );
+    expect(entries['book_box_2x3_4u.3mf']).toBeDefined();
+
+    await page.reload();
+    await expect(page.getByRole('checkbox', { name: '21 mm half-cell pockets' })).toBeChecked();
+    await page.getByRole('button', { name: '1×1×4U' }).first().press('Enter');
+    await expect(page.getByRole('combobox', { name: 'Bin toolhead' })).toHaveValue('4');
+  });
+
   test('exports assigned inlays and the calibration kit', async ({ page }) => {
     test.setTimeout(180_000);
     await page

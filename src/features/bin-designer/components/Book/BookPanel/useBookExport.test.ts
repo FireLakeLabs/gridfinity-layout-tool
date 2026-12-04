@@ -201,14 +201,19 @@ describe('useBookExport', () => {
     const { result } = renderHook(() => useBookExport(U1_BED));
     await act(() => result.current.exportBook('stl'));
 
-    expect(exportItemMock).toHaveBeenCalledWith({ envelope, structure }, 'stl');
+    expect(exportItemMock).toHaveBeenCalledWith({ envelope, structure }, 'stl', {
+      bookBed: U1_BED,
+    });
     const [blob, fileName] = deliverExportMock.mock.calls[0] as [Blob, string];
     expect(fileName).toBe('book.zip');
     expect(blob.type).toBe('application/zip');
     expect(releaseMock).toHaveBeenCalledTimes(1);
 
+    exportItemMock.mockResolvedValueOnce({ data: new ArrayBuffer(8), fileName: 'book.step' });
     await act(() => result.current.exportBook('step'));
-    expect(exportItemMock).toHaveBeenLastCalledWith({ envelope, structure }, 'step');
+    expect(exportItemMock).toHaveBeenLastCalledWith({ envelope, structure }, 'step', {
+      bookBed: U1_BED,
+    });
     expect((deliverExportMock.mock.calls[1] as [Blob, string])[0].type).toBe(
       FORMAT_MIME_TYPES.step
     );

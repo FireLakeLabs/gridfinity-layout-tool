@@ -15,6 +15,7 @@ import {
 import type { BookItemStructure, BookStructure } from '@/shared/types/book';
 import type { ItemEnvelope } from '@/shared/types/item';
 import { bookFileStem } from '@/shared/utils/bookBodies';
+import { bookBinsSchema, normalizeBookBins } from '@/shared/utils/bookBinSchema';
 import { normalizeBookStructure } from '@/shared/utils/bookPlan';
 import {
   BOOK_BODY_ROLES,
@@ -57,6 +58,9 @@ export const bookSchema: z.ZodType<BookItemStructure> = z.object({
   toolheads: z.record(z.enum(BOOK_BODY_ROLES), toolheadSchema).default(defaults.toolheads),
   text: z.record(z.enum(BOOK_TEXT_ROLES), textSettingSchema).default(defaults.text),
   jacket: bookJacketSchema.default(defaults.jacket),
+  halfPockets: z.boolean().default(false),
+  binMagnets: z.boolean().default(false),
+  bins: bookBinsSchema,
 });
 
 function fitField(key: keyof BookStructure['fit']) {
@@ -80,6 +84,9 @@ function migrateBook(raw: unknown): BookItemStructure {
     rows: numberOr(obj.rows, DEFAULT_BOOK_STRUCTURE.rows),
     heightUnits: numberOr(obj.heightUnits, DEFAULT_BOOK_STRUCTURE.heightUnits),
     magnetId: typeof obj.magnetId === 'string' ? obj.magnetId : DEFAULT_BOOK_STRUCTURE.magnetId,
+    halfPockets: obj.halfPockets === true,
+    binMagnets: obj.binMagnets === true,
+    bins: normalizeBookBins(obj.bins),
     ...normalizeBookSettings(obj),
   });
 }

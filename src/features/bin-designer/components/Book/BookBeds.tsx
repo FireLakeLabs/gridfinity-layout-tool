@@ -38,7 +38,10 @@ export function BookBeds({ layout, bed }: BookBedsProps) {
       {layout.plates.map((plate, index) => {
         const fits = bookPlateFitsBed(plate, bed);
         return (
-          <group key={plate.placements[0].piece} position={[centres[index], 0, -BED_DROP_MM]}>
+          <group
+            key={plate.placements[0]?.piece ?? centres[index]}
+            position={[centres[index], 0, -BED_DROP_MM]}
+          >
             <mesh raycast={() => null}>
               <planeGeometry args={[bed.x, bed.y]} />
               <meshStandardMaterial color={colors.workshopBase} roughness={0.9} />

@@ -5,6 +5,7 @@
  */
 
 import { compound, exportSTEP, mesh, translate, unwrap } from 'brepjs';
+import type { BookBedSize } from '@/shared/utils/bookPlates';
 import type { Shape3D } from 'brepjs';
 import { zipSync } from 'fflate';
 import type { BookItemStructure } from '@/shared/types/book';
@@ -47,9 +48,14 @@ export async function exportBook(
   structure: BookItemStructure,
   format: ExportFormat,
   tolerance = EXPORT_TOLERANCE,
-  angularTolerance = EXPORT_ANGULAR_TOLERANCE_RAD
+  angularTolerance = EXPORT_ANGULAR_TOLERANCE_RAD,
+  bookBed?: BookBedSize
 ): Promise<{ data: ArrayBuffer; fileName: string }> {
   const plan = resolveBookPlan(structure);
+  if (plan.structure.bins.length > 0) {
+    const { exportFilledBook } = await import('./bookFilledExport');
+    return exportFilledBook(plan, format, tolerance, angularTolerance, bookBed);
+  }
   const stem = bookFileStem(plan.structure);
   // The inlays exactly replace the pocket volume, so the uncut shell is their union.
   const box = buildBookBox(plan, true);

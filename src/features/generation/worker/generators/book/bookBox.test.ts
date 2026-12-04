@@ -1,7 +1,22 @@
+import { buildBookBinPlateFiles } from '@/features/generation/export/bookBinExport';
+import { parseSTLBinary } from '@/shared/generation/stlParser';
+import { isOk } from '@/core/result';
+import { planFilledBookPlates } from '@/shared/utils/bookBinPlates';
+import { BOOK_U1_BED } from '@/shared/utils/bookBinParams';
+import { exportBin, getLastSolid } from '../binGenerator';
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { unzipSync } from 'fflate';
-import { cylinder, getBounds, mesh, translate } from 'brepjs';
+import { strFromU8, unzipSync } from 'fflate';
+import {
+  cylinder,
+  getBounds,
+  getSolids,
+  importSTEP,
+  isValid,
+  mesh,
+  translate,
+  unwrap,
+} from 'brepjs';
 import type { Shape3D } from 'brepjs';
 import type { MeshData } from '@/features/generation/bridge/types';
 import { DEFAULT_BIN_PARAMS } from '@/shared/constants/bin';
@@ -15,6 +30,7 @@ import {
 import { BOOK_LID_PANEL_DEPTH_MM } from '@/shared/constants/bookShell';
 import { GRIDFINITY_SPEC } from '@/shared/printSettings/gridfinityGeometry';
 import { bookItemStructure } from '@/shared/items/book/descriptor';
+import { bookBinPosition, matchingBookBin } from '@/shared/utils/bookBinParams';
 import { BOOK_BODY_NAMES as BOOK_BODY, listBookBodies } from '@/shared/utils/bookBodies';
 import { splitBookMesh } from '@/shared/utils/bookMesh';
 import { applyBookMove, lidInBookMove, spineInBookMove } from '@/shared/utils/bookMoves';
@@ -416,6 +432,96 @@ describe('book box, 2x3 cells and 4U', () => {
   );
 });
 
+describe('book pocket options', () => {
+  it.each([
+    { halfPockets: false, binMagnets: true, width: 1, depth: 1 },
+    { halfPockets: true, binMagnets: false, width: 1, depth: 1.5, halfSockets: true },
+    { halfPockets: true, binMagnets: true, width: 1, depth: 1.5 },
+    { halfPockets: true, binMagnets: true, width: 0.5, depth: 0.5 },
+  ])(
+    'seats a $width × $depth bin in half pockets $halfPockets with magnets $binMagnets',
+    ({ width, depth, halfSockets, ...options }) => {
+      const plan = resolveBookPlan({ columns: 1, rows: 2, ...options });
+      const box = buildBookBox(plan);
+      try {
+        const cover = body(box.pieces.base, BOOK_BODY.backCover);
+        const pageBlock = body(box.pieces.base, BOOK_BODY.pageBlock);
+        const slot = {
+          id: 'bin',
+          x: 0,
+          y: options.halfPockets ? 0.5 : 0,
+          width,
+          depth,
+          height: plan.structure.heightUnits,
+          label: '',
+          toolhead: 2 as const,
+        };
+        const matching = matchingBookBin(plan, slot);
+        const params = halfSockets
+          ? {
+              ...matching,
+              width,
+              depth,
+              gridUnitMm: GRIDFINITY_SPEC.GRID_SIZE,
+              base: { ...matching.base, halfSockets },
+            }
+          : matching;
+        const bin = getGenerateBin()(params, undefined, true);
+        const binSolid = getLastSolid();
+        if (!binSolid) throw new Error('Missing bin solid');
+        expect(isValid(binSolid)).toBe(true);
+        expect(isValid(cover)).toBe(true);
+        expect(isValid(pageBlock)).toBe(true);
+        const base = surfaceOf([cover, pageBlock]);
+        const cell = GRIDFINITY_SPEC.GRID_SIZE;
+        const [dx, dy] = bookBinPosition(plan, slot);
+        const placed = { dx, dy };
+        expect(seatDepth(bin, base, placed).mm).toBeCloseTo(plan.z.wallTop - plan.z.pocketFloor, 1);
+        const bounds = boundingBox(bin.vertices);
+        expect(plan.z.panelBottom - plan.z.pocketFloor - bounds.maxZ).toBeCloseTo(
+          plan.fit.padGapMm,
+          2
+        );
+        for (const solid of [cover, pageBlock]) {
+          expect(exportMeshStats(solid)).toMatchObject({
+            boundaryEdges: 0,
+            nonManifoldEdges: 0,
+            misorientedEdges: 0,
+            hasNonFinite: false,
+          });
+        }
+        expect(surfaceStats(bin.vertices, bin.indices)).toMatchObject({
+          boundaryEdges: 0,
+          nonManifoldEdges: 0,
+          misorientedEdges: 0,
+          hasNonFinite: false,
+        });
+        for (const { x, y } of plan.binMagnets.centers) {
+          const bore = cylinder(
+            plan.binMagnets.boreDiameterMm / 2 - 0.01,
+            plan.binMagnets.pocketDepthMm,
+            {
+              at: [x, y, plan.z.pocketFloor - plan.binMagnets.pocketDepthMm],
+              axis: [0, 0, 1],
+            }
+          );
+          expect(sharedWith(cover, bore)).toBeLessThan(TOUCH_MM3);
+
+          const rx = x - placed.dx;
+          const ry = y - placed.dy;
+          if (Math.abs(rx) < (width * cell) / 2 && Math.abs(ry) < (depth * cell) / 2) {
+            const mate = cylinder(3, 2, { at: [rx, ry, 0], axis: [0, 0, 1] });
+            expect(sharedWith(binSolid, mate)).toBeLessThan(TOUCH_MM3);
+          }
+        }
+      } finally {
+        disposeBookBox(box);
+      }
+    },
+    120_000
+  );
+});
+
 describe('book box in the designer', () => {
   const plan = resolveBookPlan();
   const bodyCount = listBookBodies(plan.structure).length;
@@ -503,6 +609,64 @@ describe('book box in the designer', () => {
     expect(meshData.vertices.every((value) => Number.isFinite(value))).toBe(true);
     expect(meshData.normals).toHaveLength(meshData.vertices.length);
   }, 120000);
+
+  it('exports all filled plates as valid STL and STEP and assigns bin toolheads in 3MF', async () => {
+    const first = {
+      id: 'one',
+      x: 0,
+      y: 0,
+      width: 0.5,
+      depth: 1,
+      height: 4,
+      label: 'Small bin',
+      toolhead: 4,
+    } as const;
+    const structure = bookItemStructure({
+      columns: 1,
+      rows: 1,
+      halfPockets: true,
+      binMagnets: true,
+      bins: [first, { ...first, id: 'two', x: 0.5, label: 'Second bin' }],
+    });
+    const filled = resolveBookPlan(structure);
+    const layout = planFilledBookPlates(filled, BOOK_U1_BED);
+    const stl = await exportBook(structure, 'stl');
+    const stlFiles = unzipSync(new Uint8Array(stl.data));
+    expect(Object.keys(stlFiles)).toHaveLength(2);
+    for (const data of Object.values(stlFiles)) {
+      const parsed = parseSTLBinary(new Uint8Array(data).buffer);
+      if (!isOk(parsed)) throw new Error('Could not parse plate STL');
+      expect(surfaceStats(parsed.value.vertices)).toMatchObject({
+        boundaryEdges: 0,
+        nonManifoldEdges: 0,
+        misorientedEdges: 0,
+      });
+    }
+    const step = await exportBook(structure, 'step');
+    const stepFiles = Object.values(unzipSync(new Uint8Array(step.data)));
+    for (const [index, data] of stepFiles.entries()) {
+      const part = unwrap(await importSTEP(new Blob([new Uint8Array(data)])));
+      const solids = getSolids(part);
+      try {
+        expect(solids).toHaveLength(index === 0 ? 3 : 2);
+        expect(solids.every((solid) => isValid(solid))).toBe(true);
+      } finally {
+        solids.forEach((solid) => solid.delete());
+        part.delete();
+      }
+    }
+    const [binPlate] = await buildBookBinPlateFiles(
+      filled,
+      layout,
+      async (bin) => (await exportBin(matchingBookBin(filled, bin), 'stl')).data
+    );
+    const files = unzipSync(binPlate.data);
+    const manifest = strFromU8(files['Metadata/model_settings.config']);
+    expect(manifest).toContain('Small bin');
+    expect(manifest).toContain('Second bin');
+    expect(manifest.match(/key="extruder" value="4"/g)).toHaveLength(4);
+    expect(Object.keys(files).some((name) => name.includes('project_settings'))).toBe(false);
+  }, 240_000);
 
   it('exports an STL for each printed piece, and all three in one STEP', async () => {
     const structure = bookItemStructure(plan.structure);

@@ -5,6 +5,7 @@
  * Web Worker (generation.worker.ts), plus every request payload it carries.
  */
 
+import type { BookBedSize } from '@/shared/utils/bookPlates';
 import type {
   BinParams,
   ResolvedBaseplateParams,
@@ -182,6 +183,7 @@ export interface ExportItemMessage {
 }
 
 export interface ExportItemPayload {
+  readonly bookBed?: BookBedSize;
   readonly item: GridfinityItem;
   readonly requestId: string;
   readonly format: ExportFormat;

@@ -66,6 +66,30 @@ describe('bookDescriptor', () => {
     expect(bookSchema.parse(migrated)).toEqual(migrated);
   });
 
+  it('retains usable slots when a stored pocket plan contains a damaged bin', () => {
+    const bin = {
+      id: 'slot',
+      x: 0,
+      y: 0.5,
+      width: 1,
+      depth: 0.5,
+      height: 3.5,
+      toolhead: 3,
+      label: 'Bits',
+    };
+    const migrated = bookDescriptor.migrate(
+      {
+        ...bookDescriptor.defaults(),
+        halfPockets: true,
+        binMagnets: true,
+        bins: [bin, { ...bin, id: 'invalid', width: 0.3 }, bin],
+      },
+      envelope
+    );
+    expect(migrated).toMatchObject({ halfPockets: true, binMagnets: true, bins: [bin] });
+    expect(bookSchema.parse(migrated)).toEqual(migrated);
+  });
+
   it('drops fields a book does not have', () => {
     const migrated = bookDescriptor.migrate(
       { ...bookDescriptor.defaults(), bedMm: { x: 1, y: 1 } },

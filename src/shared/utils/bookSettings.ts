@@ -82,6 +82,8 @@ export function bookGeometryKey(book: BookStructure): string {
     book.rows,
     book.heightUnits,
     book.magnetId,
+    book.halfPockets,
+    book.binMagnets,
     ...BOOK_FIT_KEYS.map((key) => book.fit[key]),
     ...BOOK_TEXT_ROLES.map((role) =>
       book.text[role].text.trim()
