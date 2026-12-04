@@ -14,16 +14,17 @@ import { buildBookPlateFiles, packBookPlateFiles } from '@/shared/generation/exp
 import { bridgeManager } from '@/shared/generation/bridge';
 import { FORMAT_MIME_TYPES } from '@/shared/generation/exportUtils';
 import type { BookItemStructure } from '@/shared/types/book';
-import { listBookBodies } from '@/shared/utils/bookBodies';
+import { listBookBodies, listBookShellBodies } from '@/shared/utils/bookBodies';
 import { splitBookMesh } from '@/shared/utils/bookMesh';
 import type { BookPartMesh } from '@/shared/utils/bookMesh';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
 import { planBookPlates } from '@/shared/utils/bookPlates';
 import type { BookBedSize } from '@/shared/utils/bookPlates';
 import { buildBookProxyMesh } from '@/shared/utils/bookProxy';
+import { bookGeometryKey } from '@/shared/utils/bookSettings';
 import { bookPartsMatch } from '@/shared/utils/bookView';
 
-export type BookExportFormat = '3mf' | 'stl' | 'step';
+export type BookExportFormat = '3mf' | 'stl' | 'step' | 'fitKit';
 
 /** The largest book takes a few seconds to build; this is for a worker that never answers. */
 const BOOK_MESH_WAIT_MS = 120_000;
@@ -38,16 +39,19 @@ export function waitForBookParts(
   timeoutMs: number = BOOK_MESH_WAIT_MS
 ): Promise<readonly BookPartMesh[]> {
   const bodyCount = listBookBodies(structure).length;
-  const proxy = splitBookMesh(buildBookProxyMesh(resolveBookPlan(structure)), bodyCount) ?? [];
+  const shellCount = listBookShellBodies(structure).length;
+  const proxy = splitBookMesh(buildBookProxyMesh(resolveBookPlan(structure)), shellCount) ?? [];
+  const key = bookGeometryKey(structure);
   const read = (state: DesignerState): readonly BookPartMesh[] | Error | null => {
     if (state.structure !== structure) {
       return new Error('The book changed while its mesh was being built');
     }
     const { status, isDraft, mesh } = state.generation;
-    if (status === 'error') return new Error(mesh?.error ?? 'The book could not be built');
-    if (status !== 'complete' || isDraft || !mesh) return null;
+    if (mesh?.bookGeometryKey !== key) return null;
+    if (status === 'error') return new Error(mesh.error ?? 'The book could not be built');
+    if (status !== 'complete' || isDraft) return null;
     const parts = splitBookMesh(mesh, bodyCount);
-    return parts && bookPartsMatch(parts, proxy) ? parts : null;
+    return parts && bookPartsMatch(parts.slice(0, shellCount), proxy) ? parts : null;
   };
   return new Promise((resolve, reject) => {
     const settle = (outcome: readonly BookPartMesh[] | Error): void => {
@@ -103,7 +107,10 @@ export function useBookExport(bed: BookBedSize): BookExport {
         }
         const bridge = await bridgeManager.acquire();
         acquired = true;
-        const result = await bridge.exportItem({ envelope, structure }, format);
+        const result =
+          format === 'fitKit'
+            ? await bridge.exportBookFitKit()
+            : await bridge.exportItem({ envelope, structure }, format);
         const type = format === 'step' ? FORMAT_MIME_TYPES.step : 'application/zip';
         void deliverExport(new Blob([result.data], { type }), result.fileName);
       } catch {

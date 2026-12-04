@@ -82,7 +82,7 @@ export interface BridgeExportContext {
  * design whose mesh file is missing rejects rather than export without its
  * pocket.
  */
-function runExport<T>(
+export function runExport<T>(
   ctx: BridgeExportContext,
   slot: ExportSlot,
   timeoutMs: number,

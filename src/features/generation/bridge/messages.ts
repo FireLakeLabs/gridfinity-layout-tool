@@ -34,6 +34,7 @@ export type WorkerMessage =
   | CleanupMessage
   | ExportMessage
   | ExportItemMessage
+  | ExportBookFitKitMessage
   | ExportBaseplateMessage
   | ExportBaseplateMarginMessage
   | ExportConnectorKeyMessage
@@ -186,6 +187,11 @@ export interface ExportItemPayload {
   readonly format: ExportFormat;
   readonly tolerance?: number;
   readonly angularTolerance?: number;
+}
+
+export interface ExportBookFitKitMessage {
+  readonly type: 'EXPORT_BOOK_FIT_KIT';
+  readonly payload: { readonly requestId: string };
 }
 
 export interface ExportBaseplateMessage {

@@ -31,13 +31,7 @@ import { InvalidateBridge } from '../Workshop/WorkshopSceneBridges';
 import { BookBeds } from './BookBeds';
 import { BookBodyMesh } from './BookBodyMesh';
 import { BookFrameBridge } from './BookFrameBridge';
-import {
-  BOOK_PREVIEW_COLORS,
-  BOOK_RIGID_GROUPS,
-  frameBookBounds,
-  poseBookGroup,
-  stepLidSwing,
-} from './bookFraming';
+import { BOOK_RIGID_GROUPS, frameBookBounds, poseBookGroup, stepLidSwing } from './bookFraming';
 import { useBookParts } from './useBookParts';
 
 interface BookSceneProps {
@@ -148,11 +142,11 @@ export function BookScene({
       {moves.map(({ group, move }) => (
         <BookGroup key={group} move={move}>
           {bodies.map((body, index) =>
-            body.group === group ? (
+            body.group === group && parts[index] ? (
               <BookBodyMesh
                 key={body.role}
                 part={parts[index]}
-                color={BOOK_PREVIEW_COLORS[body.role]}
+                color={plan.structure.colors[body.toolhead]}
               />
             ) : null
           )}

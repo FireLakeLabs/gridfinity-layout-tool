@@ -36,7 +36,9 @@ describe('bookPlatePieces', () => {
     expect(pieces[0].parts.map((part) => part.name)).toEqual(['Back cover', 'Page block']);
     expect(pieces[1].parts.map((part) => part.name)).toEqual(['Spine']);
     expect(pieces[2].parts.map((part) => part.name)).toEqual(['Front cover', 'Lid panel']);
-    expect(pieces.flatMap((piece) => piece.parts).every((part) => part.extruder === 1)).toBe(true);
+    expect(pieces.flatMap((piece) => piece.parts.map((part) => part.extruder))).toEqual([
+      1, 2, 1, 1, 2,
+    ]);
 
     const all = pieces.flatMap((piece) => piece.parts);
     const xs = all.map((part) => extent(part.vertices, 0));

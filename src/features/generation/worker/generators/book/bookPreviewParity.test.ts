@@ -26,7 +26,7 @@ beforeAll(async () => {
  * boxes and the export waiting, with nothing reporting a failure.
  */
 describe('book box and its stand-in boxes', () => {
-  const sizes: ReadonlyArray<[string, BookStructure]> = [
+  const sizes: ReadonlyArray<[string, Partial<BookStructure>]> = [
     ['the default', DEFAULT_BOOK_STRUCTURE],
     [
       'the smallest',

@@ -60,6 +60,18 @@ Round magnets hold the lid shut. Under <Ui k="bookBox.closure.title" />, pick th
 
 The panel shows how many magnets the book needs.
 
+## Add lettering and colors
+
+Use <Ui k="bookBox.inlay.section" /> for the title and author on the front cover and a separate line along the spine. Leave a field blank to omit it. The lettering fills matching pockets and prints flush with the outer face. You can change each field's capital height. If the text is too small, too fine or too large for its space, the panel shows what to fix before export.
+
+Under <Ui k="bookBox.color.section" />, click a swatch to set the preview color for each of the four toolheads. The covers and spine start on T1 (Cover), the page block and inner lid panel on T2 (Paper), and the text on T3 (Ink). T4 (Accent) is available for any part. Use the picker beside a part to assign it to any toolhead, including the three text inlays.
+
+## Tune the fit
+
+Under <Ui k="bookBox.fit.title" />, adjust the gaps between hinge knuckles and above the bins, the lid side clearance, and the extra diameter of the pin and magnet bores. The settings save with this book. <Ui k="bookBox.fit.reset" /> restores the default clearances.
+
+<Ui k="bookBox.fit.exportKit" /> downloads a ZIP containing two 3MF plates. Print the mechanical plate to try different pin and magnet bore diameters, then enter the matching extra diameters from the coupons. The color plate helps you check small lettering, lines and alignment between toolheads.
+
 ## Look at the book
 
 The bar below the 3D view poses the book:
@@ -107,7 +119,9 @@ The <Ui k="bookBox.print.title" /> section has three export buttons:
 | <Ui k="workshop.export.stl" />     | A ZIP with one STL file for each piece                                                                                                    |
 | <Ui k="workshop.export.step" />    | A STEP file to edit in CAD                                                                                                                |
 
-Use the 3MF file for a print in more than one color. In the 3MF, each piece is a set of named parts: the back cover, the page block, the front cover, the lid panel and the spine. In your slicer, give each part its own filament. All parts start on the first filament.
+Use the 3MF file for a print in more than one color. Open it as a project in Snapmaker Orca or OrcaSlicer. The named parts arrive on their assigned toolheads, which use the filament colors from your slicer. The file also sets the first-layer order so the inks print before their surrounding colors. Opening the file applies that plate setting. Importing it into an open project carries the assignments only.
+
+Each plate has one first-layer order. If two inlays need opposite orders on the same plate, the panel warns you. Change a toolhead assignment to let both inlays print first.
 
 The 3MF export uses the exact shape. If you click the button while the shape is not ready, the export waits for it.
 
@@ -124,10 +138,9 @@ You need the magnets and a short length of 1.75 mm filament. Any filament of tha
 
 To take the book apart, push a thin wire into the small hole at the far end of a hinge. The wire pushes the pin back out.
 
-If a pin is too tight to push in, or so loose that the hinge rattles, the hole doesn't fit your printer yet. The hole size is not a setting in the app at this time.
+If the pin binds or rattles, use the Fit Kit to choose a different extra pin bore diameter in <Ui k="bookBox.fit.title" />.
 
 ## Limits
 
 - A book box stays on this device. It doesn't sync to your account, and you can't share it.
 - You can't place a book box in a layout.
-- The preview shows the covers and the pages in fixed colors. Your slicer sets the real colors.

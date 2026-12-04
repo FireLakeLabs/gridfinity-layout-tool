@@ -16,6 +16,7 @@ import {
   bookFileStem,
   listBookBodies,
 } from '@/shared/utils/bookBodies';
+import { bookFirstLayer } from '@/shared/utils/bookFirstLayer';
 import { bookTriangleSoup } from '@/shared/utils/bookMesh';
 import type { BookPartMesh } from '@/shared/utils/bookMesh';
 import { bookPlacementMove } from '@/shared/utils/bookMoves';
@@ -69,7 +70,13 @@ export function buildBookPlateFiles(
         : `_${plate.placements.map((p) => BOOK_PIECE_FILE_SUFFIX[p.piece]).join('_')}`;
     return {
       fileName: `${stem}${suffix}.3mf`,
-      data: build3MFMultiPartBuffer(bookPlatePieces(plan, parts, plate), { name: 'Book box' }),
+      data: build3MFMultiPartBuffer(bookPlatePieces(plan, parts, plate), {
+        name: 'Book box',
+        firstLayerOrder: bookFirstLayer(
+          plan.structure,
+          plate.placements.map((p) => p.piece)
+        ).order,
+      }),
     };
   });
 }

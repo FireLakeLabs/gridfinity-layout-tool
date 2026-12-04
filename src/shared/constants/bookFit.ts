@@ -77,11 +77,15 @@ export interface BookFitProfile {
   readonly padGapMm: number;
 }
 
-/**
- * The Snapmaker U1 in PLA on its standard 0.4 mm profile. The magnet bore was
- * read off a printed Fit Kit. The others have no printed coupon yet and are
- * estimates until a whole book has been printed.
- */
+export const BOOK_FIT_RANGES = {
+  knuckleGapMm: { min: 0.1, max: 0.5 },
+  pinBoreExtraMm: { min: 0.05, max: 0.55 },
+  magnetBoreExtraMm: { min: -0.1, max: 0.4 },
+  lidClearanceMm: { min: 0.1, max: 0.8 },
+  padGapMm: { min: 0.2, max: 1.5 },
+} as const satisfies Record<keyof BookFitProfile, { min: number; max: number }>;
+
+/** The Snapmaker U1 in PLA on its standard 0.4 mm profile. */
 export const DEFAULT_BOOK_FIT_PROFILE: BookFitProfile = {
   knuckleGapMm: 0.2,
   pinBoreExtraMm: 0.15,

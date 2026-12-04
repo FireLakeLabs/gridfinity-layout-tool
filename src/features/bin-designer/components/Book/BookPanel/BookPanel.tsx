@@ -17,12 +17,26 @@ import { PrintBedInput } from '@/shared/components/PrintBedInput';
 import { PrinterPresetSelect } from '@/shared/components/PrinterPresetSelect';
 import { SettingsRow } from '@/shared/components/SettingsRow';
 import { StickyGroupHeader } from '@/shared/components/StickyGroupHeader';
-import { BOOK_MAGNET_SIZES } from '@/shared/constants/bookFit';
-import { BOOK_COLUMNS_RANGE, BOOK_HEIGHT_UNITS_RANGE, BOOK_ROWS_RANGE } from '@/shared/types/book';
+import {
+  BOOK_FIT_RANGES,
+  BOOK_MAGNET_SIZES,
+  DEFAULT_BOOK_FIT_PROFILE,
+} from '@/shared/constants/bookFit';
+import {
+  BOOK_COLUMNS_RANGE,
+  BOOK_HEIGHT_UNITS_RANGE,
+  BOOK_ROWS_RANGE,
+  BOOK_TEXT_ROLES,
+} from '@/shared/types/book';
+import { useTypeFontsFailed, useTypeMeasurer } from '@/shared/hooks/useTypeMeasurer';
+import { bookFirstLayer } from '@/shared/utils/bookFirstLayer';
+import { BOOK_INLAY_FONT, planBookInlays } from '@/shared/utils/bookInlays';
+import { BOOK_FIT_KEYS } from '@/shared/utils/bookSettings';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
 import { planBookPlates } from '@/shared/utils/bookPlates';
 import { clamp } from '@/shared/utils/math';
 import { FieldLabel, Hint, Readout, StepperField } from '../../panel/shared';
+import { BookStyleSettings } from './BookStyleSettings';
 import { useBookExport } from './useBookExport';
 import type { BookExportFormat } from './useBookExport';
 
@@ -31,6 +45,14 @@ const EXPORT_FORMATS: ReadonlyArray<{ format: BookExportFormat; labelKey: string
   { format: 'stl', labelKey: 'workshop.export.stl' },
   { format: 'step', labelKey: 'workshop.export.step' },
 ];
+
+const FIT_LABELS = {
+  knuckleGapMm: 'bookBox.fit.knuckleGap',
+  pinBoreExtraMm: 'bookBox.fit.pinBore',
+  magnetBoreExtraMm: 'bookBox.fit.magnetBore',
+  lidClearanceMm: 'bookBox.fit.lidClearance',
+  padGapMm: 'bookBox.fit.padGap',
+} as const;
 
 function millimetres(value: number): string {
   return value.toFixed(1);
@@ -58,7 +80,24 @@ export function BookPanel() {
   const book = structure?.kind === 'book' ? structure : null;
   const plan = useMemo(() => (book ? resolveBookPlan(book) : null), [book]);
   const layout = useMemo(() => (plan ? planBookPlates(plan, bed) : null), [plan, bed]);
+  const hasText = book !== null && BOOK_TEXT_ROLES.some((role) => book.text[role].text.trim());
+  const fonts = hasText ? ([BOOK_INLAY_FONT] as const) : [];
+  const measurer = useTypeMeasurer(fonts);
+  const fontFailed = useTypeFontsFailed(fonts);
+  const issues = useMemo(
+    () => (plan && measurer && hasText ? planBookInlays(plan, measurer).issues : {}),
+    [plan, measurer, hasText]
+  );
   if (!book || !plan || !layout) return null;
+
+  const textBlocksExport = hasText && (!measurer || Object.keys(issues).length > 0);
+  const orderConflict = layout.plates.some(
+    ({ placements }) =>
+      bookFirstLayer(
+        book,
+        placements.map((placement) => placement.piece)
+      ).conflict
+  );
 
   const { columns, rows, heightUnits } = book;
   const closed = plan.closedSizeMm;
@@ -171,6 +210,59 @@ export function BookPanel() {
           </PanelSection>
         </StickyGroupHeader>
 
+        <BookStyleSettings
+          book={book}
+          updateBook={updateBook}
+          issues={issues}
+          fontFailed={fontFailed}
+          orderConflict={orderConflict}
+        />
+
+        <StickyGroupHeader title={t('bookBox.fit.title')} expanded onExpandedChange={() => {}}>
+          <PanelSection>
+            <div className="grid grid-cols-2 gap-2">
+              {BOOK_FIT_KEYS.map((key) => {
+                const label = t(FIT_LABELS[key]);
+                const value = book.fit[key];
+                const update = (next: number) => updateBook({ fit: { ...book.fit, [key]: next } });
+                return (
+                  <StepperField
+                    key={key}
+                    label={label}
+                    unit="mm"
+                    value={value}
+                    onChange={update}
+                    onStep={(delta) => update(value + delta * 0.05)}
+                    {...BOOK_FIT_RANGES[key]}
+                    step={0.05}
+                    inputDecimals={2}
+                    size="sm"
+                    fullWidth
+                    aria-label={label}
+                  />
+                );
+              })}
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => updateBook({ fit: DEFAULT_BOOK_FIT_PROFILE })}
+              >
+                {t('bookBox.fit.reset')}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={exporting !== null}
+                onClick={() => void exportBook('fitKit')}
+              >
+                {t(exporting === 'fitKit' ? 'bookBox.fit.buildingKit' : 'bookBox.fit.exportKit')}
+              </Button>
+            </div>
+          </PanelSection>
+        </StickyGroupHeader>
+
         <StickyGroupHeader title={t('bookBox.print.title')} expanded onExpandedChange={() => {}}>
           <PanelSection>
             <div className="space-y-2">
@@ -206,7 +298,7 @@ export function BookPanel() {
                   key={format}
                   variant={format === '3mf' ? 'primary' : 'secondary'}
                   size="sm"
-                  disabled={exporting !== null}
+                  disabled={exporting !== null || textBlocksExport}
                   onClick={() => void exportBook(format)}
                 >
                   {t(labelKey)}

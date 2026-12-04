@@ -36,6 +36,7 @@ import {
   handleGenerateBaseplate,
   handleGenerateBaseplateMargin,
 } from './handlers/generateHandler';
+import { handleExportBookFitKit } from './handlers/bookFitKitHandler';
 import { handleGenerateItem, handleExportItem } from './handlers/generateItemHandler';
 import './items/registerGenerators';
 import {
@@ -143,6 +144,10 @@ self.addEventListener('message', (event: MessageEvent<WorkerMessage>) => {
 
       case 'EXPORT_ITEM':
         await handleExportItem(message);
+        break;
+
+      case 'EXPORT_BOOK_FIT_KIT':
+        await handleExportBookFitKit(message);
         break;
 
       case 'GENERATE_SPLIT_PREVIEW':

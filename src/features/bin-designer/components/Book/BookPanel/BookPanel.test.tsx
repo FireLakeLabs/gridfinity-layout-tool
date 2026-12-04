@@ -129,6 +129,18 @@ describe('BookPanel', () => {
     ).toBeInTheDocument();
   });
 
+  it('changes fit settings, resets them and downloads the calibration kit', () => {
+    render(<BookPanel />);
+    const before = book().fit.pinBoreExtraMm;
+    fireEvent.click(screen.getByRole('button', { name: 'Increase Extra pin bore diameter' }));
+    expect(book().fit.pinBoreExtraMm).toBeCloseTo(before + 0.05);
+    expect(resolveBookPlan(book()).hinge.boreDiameterMm).toBeCloseTo(1.75 + before + 0.05);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset fit settings' }));
+    expect(book().fit.pinBoreExtraMm).toBe(before);
+    fireEvent.click(screen.getByRole('button', { name: 'Download Book Fit Kit' }));
+    expect(exportBookMock).toHaveBeenLastCalledWith('fitKit');
+  });
+
   it('says how much filament each hinge pin takes', () => {
     render(<BookPanel />);
     const length = Math.ceil(resolveBookPlan(book()).hinge.pinLengthMm);

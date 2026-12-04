@@ -4,6 +4,8 @@
  * list.
  */
 
+import { BOOK_TEXT_ROLES } from '@/shared/types/book';
+import type { BookShellRole, BookTextRole } from '@/shared/types/book';
 import type { BookBodyInfo, BookBodyRole, BookPieceId, BookStructure } from '@/shared/types/book';
 
 /** What a slicer shows for each body and piece. */
@@ -13,6 +15,9 @@ export const BOOK_BODY_NAMES: { readonly [R in BookBodyRole]: string } = {
   frontCover: 'Front cover',
   lidPanel: 'Lid panel',
   spine: 'Spine',
+  title: 'Title',
+  author: 'Author',
+  spineText: 'Spine text',
 };
 
 export const BOOK_PIECE_NAMES: { readonly [P in BookPieceId]: string } = {
@@ -35,13 +40,39 @@ export function bookFileStem(structure: BookStructure): string {
   return `book_box_${structure.columns}x${structure.rows}_${structure.heightUnits}u`;
 }
 
-/** One toolhead throughout, until a book carries its own colours. */
-export function listBookBodies(_structure: BookStructure): readonly BookBodyInfo[] {
+export const BOOK_INLAY_HOSTS = {
+  title: 'frontCover',
+  author: 'frontCover',
+  spineText: 'spine',
+} as const satisfies Record<BookTextRole, BookBodyRole>;
+
+const SHELL: readonly (readonly [BookShellRole, BookPieceId])[] = [
+  ['backCover', 'base'],
+  ['pageBlock', 'base'],
+  ['frontCover', 'lid'],
+  ['lidPanel', 'lid'],
+  ['spine', 'spine'],
+];
+
+export function listBookShellBodies(
+  structure: BookStructure
+): (BookBodyInfo & { role: BookShellRole })[] {
+  return SHELL.map(([role, piece]) => ({
+    role,
+    piece,
+    group: piece,
+    toolhead: structure.toolheads[role],
+  }));
+}
+
+export function listBookBodies(structure: BookStructure): readonly BookBodyInfo[] {
+  const shell = listBookShellBodies(structure);
   return [
-    { role: 'backCover', piece: 'base', group: 'base', toolhead: 1 },
-    { role: 'pageBlock', piece: 'base', group: 'base', toolhead: 1 },
-    { role: 'frontCover', piece: 'lid', group: 'lid', toolhead: 1 },
-    { role: 'lidPanel', piece: 'lid', group: 'lid', toolhead: 1 },
-    { role: 'spine', piece: 'spine', group: 'spine', toolhead: 1 },
+    ...shell,
+    ...BOOK_TEXT_ROLES.flatMap((role): BookBodyInfo[] => {
+      if (!structure.text[role].text.trim()) return [];
+      const piece = BOOK_INLAY_HOSTS[role] === 'spine' ? 'spine' : 'lid';
+      return [{ role, piece, group: piece, toolhead: structure.toolheads[role] }];
+    }),
   ];
 }

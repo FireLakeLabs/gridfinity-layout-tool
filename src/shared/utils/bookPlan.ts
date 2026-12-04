@@ -23,7 +23,7 @@ import {
   BOOK_HINGE_PIN_DIAMETER_MM,
   BOOK_MAGNET_POCKET_EXTRA_DEPTH_MM,
   BOOK_MAGNET_SIZES,
-  DEFAULT_BOOK_FIT_PROFILE,
+  bookInlayDepthMm,
 } from '@/shared/constants/bookFit';
 import type { BookFitProfile, BookMagnetSize } from '@/shared/constants/bookFit';
 import {
@@ -44,7 +44,8 @@ import {
   BOOK_ROWS_RANGE,
   DEFAULT_BOOK_STRUCTURE,
 } from '@/shared/types/book';
-import type { BookPieceId, BookStructure } from '@/shared/types/book';
+import type { BookPieceId, BookStructure, BookTextRole } from '@/shared/types/book';
+import { normalizeBookSettings } from './bookSettings';
 
 export interface BookRect {
   readonly xMin: number;
@@ -58,9 +59,19 @@ export interface BookPoint {
   readonly y: number;
 }
 
+export interface BookTextSlot {
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly center: BookPoint;
+  /** Rotation in print XY after mirroring the glyphs to read from the bed face. */
+  readonly angleDeg: 0 | 90;
+}
+
 export interface BookPlan {
   readonly structure: BookStructure;
   readonly fit: BookFitProfile;
+  readonly inlayDepthMm: number;
+  readonly textSlots: Readonly<Record<BookTextRole, BookTextSlot>>;
   /** Closed, outside: spine to fore-edge, tail to head, back cover to front. */
   readonly closedSizeMm: { readonly x: number; readonly y: number; readonly z: number };
 
@@ -140,6 +151,7 @@ export function normalizeBookStructure(structure: Partial<BookStructure>): BookS
       BOOK_HEIGHT_UNITS_RANGE
     ),
     magnetId: bookMagnetSize(structure.magnetId ?? DEFAULT_BOOK_STRUCTURE.magnetId).id,
+    ...normalizeBookSettings(structure),
   };
 }
 
@@ -159,9 +171,10 @@ function innerBoundaries(count: number, cellMm: number): readonly number[] {
 
 export function resolveBookPlan(
   input: Partial<BookStructure> = DEFAULT_BOOK_STRUCTURE,
-  fit: BookFitProfile = DEFAULT_BOOK_FIT_PROFILE
+  fitOverride?: BookFitProfile
 ): BookPlan {
   const structure = normalizeBookStructure(input);
+  const fit = fitOverride ?? structure.fit;
   // Standard Gridfinity only. A custom unit would need its own floor on how
   // small a book can be, since the hinge and the magnets do not scale.
   const cell = GRIDFINITY_SPEC.GRID_SIZE;
@@ -225,9 +238,21 @@ export function resolveBookPlan(
   const magnetX = pageBlock.xMax - BOOK_MAGNET_OUTER_SKIN_MM - bore / 2;
   const magnetY = pageBlock.yMax - BOOK_MAGNET_END_INSET_MM;
 
+  const coverLeafMm = coverRect.xMax - axisX;
+  const spineSpanMm = frontAxisZ - backAxisZ;
+
   return {
     structure,
     fit,
+    inlayDepthMm: bookInlayDepthMm(),
+    textSlots: textSlots(
+      coverLeafMm,
+      spineSpanMm,
+      hingeSpan,
+      magnetY - bore / 2,
+      Boolean(structure.text.title.text.trim()),
+      Boolean(structure.text.author.text.trim())
+    ),
     closedSizeMm: {
       x: coverRect.xMax - coverRect.xMin,
       y: coverRect.yMax - coverRect.yMin,
@@ -251,8 +276,8 @@ export function resolveBookPlan(
       boreDiameterMm: BOOK_HINGE_PIN_DIAMETER_MM + fit.pinBoreExtraMm,
       pinLengthMm: hingeSpan,
     },
-    coverLeafMm: coverRect.xMax - axisX,
-    spineSpanMm: frontAxisZ - backAxisZ,
+    coverLeafMm,
+    spineSpanMm,
     panel: {
       xMin: interior.xMin + fit.lidClearanceMm,
       xMax: interior.xMax - fit.lidClearanceMm,
@@ -269,6 +294,38 @@ export function resolveBookPlan(
         { x: magnetX, y: -magnetY },
         { x: magnetX, y: magnetY },
       ],
+    },
+  };
+}
+
+function textSlots(
+  coverLeafMm: number,
+  spineSpanMm: number,
+  lengthMm: number,
+  magnetNearEdgeMm: number,
+  hasTitle: boolean,
+  hasAuthor: boolean
+): BookPlan['textSlots'] {
+  // Keep inlays out of the hinge leaf, edge rounds and the lid's corner bores.
+  const inset = 4;
+  const lidLeft = BOOK_HINGE_LEAF_EDGE_MM + inset;
+  const lidRight = coverLeafMm - inset;
+  const nearEnd = Math.min(lengthMm / 2 - inset, magnetNearEdgeMm - inset);
+  const hasBoth = hasTitle && hasAuthor;
+  const frontSlot = (yMin: number, yMax: number): BookTextSlot => ({
+    widthMm: lidRight - lidLeft,
+    heightMm: yMax - yMin,
+    center: { x: (lidLeft + lidRight) / 2, y: (yMin + yMax) / 2 },
+    angleDeg: 0,
+  });
+  return {
+    title: frontSlot(-nearEnd, hasBoth ? 0 : nearEnd),
+    author: frontSlot(hasBoth ? inset : -nearEnd, nearEnd),
+    spineText: {
+      widthMm: lengthMm - 2 * inset,
+      heightMm: spineSpanMm - 2 * (BOOK_HINGE_LEAF_EDGE_MM + inset),
+      center: { x: -spineSpanMm / 2, y: 0 },
+      angleDeg: 90,
     },
   };
 }

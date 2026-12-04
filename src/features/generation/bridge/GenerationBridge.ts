@@ -77,6 +77,7 @@ import {
   exportSplitBinRange as exportSplitBinRangeImpl,
   exportBaseplate as exportBaseplateImpl,
   exportItem as exportItemImpl,
+  runExport,
   exportConnectorKey as exportConnectorKeyImpl,
   exportMargin as exportMarginImpl,
   exportConnectorSample as exportConnectorSampleImpl,
@@ -87,6 +88,7 @@ import {
   exportFitTest as exportFitTestImpl,
 } from './bridgeExports';
 import type { KernelName } from './types';
+import { EXPORT_MAX_TIMEOUT_MS } from './generationTimeout';
 import { RequestMetrics } from './requestMetrics';
 import type { WorkerResetReason } from '@/shared/generation/generationMetrics';
 
@@ -655,6 +657,13 @@ export class GenerationBridge {
     options?: { tolerance?: number; angularTolerance?: number }
   ): Promise<BaseplateExportResult> {
     return exportItemImpl(this, item, format, options);
+  }
+
+  exportBookFitKit(): Promise<{ data: ArrayBuffer; fileName: string }> {
+    return runExport(this, 'export', EXPORT_MAX_TIMEOUT_MS, (requestId) => ({
+      type: 'EXPORT_BOOK_FIT_KIT',
+      payload: { requestId },
+    }));
   }
 
   exportConnectorKey(

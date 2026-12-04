@@ -9,7 +9,7 @@ This fork's feature, called a "Book box" in the app. "Bookfinity" is another mak
 
 ## Shape
 
-Three printed pieces at every size, five bodies, no supports. Each prints flat, outer face down:
+Three printed pieces at every size, five shell bodies plus optional inlays, no supports. Each prints flat, outer face down:
 
 - **Base**: the back cover and the page block on it (walls, pocket grid, magnet bores).
 - **Spine**: a strip with a hinge on both long edges.
@@ -21,7 +21,7 @@ A hinge joins the spine to each cover (`pinHinge.ts`). A cover holds the end knu
 
 - `resolveBookPlan` owns every dimension. A builder that derives a size of its own will disagree with a readout.
 - Three frames, described at the top of `bookPlan.ts`: the assembled frame (base) and a print frame each for lid and spine. `spineInBook` and `lidInBook` carry a printed solid into the book; prefer them to a new transform.
-- Clearances belong to the printer and live in `BookFitProfile`. A failed fit is fixed there, never in a mesh. Only the magnet bore was read off a printed Fit Kit; the rest are estimates.
+- Clearances belong to the printer and live in `BookFitProfile`. The panel changes and saves it per design. Its Fit Kit button writes the same mechanical and color plates as the CLI.
 - Bodies of one piece touch and never overlap, so each can take its own toolhead. Do not fuse them for a 3MF.
 - The pocket floor is the back cover. A bin's foot is taller than the pocket profile, so it lands there, and the interior height follows. `bookBox.test.ts` seats a real bin; change the stack only with that test.
 - Build a solid as primitives fused oversize and trimmed last. Two solids fused while ending on one plane is what OCCT gets wrong.
@@ -31,9 +31,10 @@ A hinge joins the spine to each cover (`pinHinge.ts`). A cover holds the end knu
 
 The `book` item kind, behind the `book_box` labs flag, kept out of the layout's bin registry.
 
-- **One mesh, five bodies.** The worker joins the bodies, each in its print frame, with a face group a body: `tag = BOOK_FACE_TAG_BASE + index` in `listBookBodies` order. A pose is a `bookGroupMove` on each rigid group, never a new mesh.
-- **Boxes stand in** (`bookProxy.ts`) until the worker's mesh passes `bookPartsMatch`: every body within 3 mm of its box. A body built further off leaves the preview on boxes and the 3MF export waiting, with no error. `bookPreviewParity.test.ts` holds that line.
-- **The 3MF is written from the previewed mesh** (`export/bookExport.ts`). It waits for the store's mesh: a second generation request would cancel the one the preview is waiting on.
+- **One mesh, a face group per body.** `tag = BOOK_FACE_TAG_BASE + index` in `listBookBodies` order. A pose is a `bookGroupMove` on each rigid group. Color and toolhead edits reuse the geometry.
+- **Boxes stand in** for the shell (`bookProxy.ts`). The exact mesh must carry the current `bookGeometryKey` and its shell must pass `bookPartsMatch`. The 3MF waits for that mesh. A second generation request would cancel the one the preview is waiting on.
+- **Inlays** share `planBookInlays` between the panel and worker. Ink and cutters are clipped from the same prism, reflected to read from the bed face. STL and STEP use the uncut shell as the union.
+- **3MF** keeps per-body toolhead numbers. `bookFirstLayer` orders inks before their hosts per plate. Free assignment can create a cycle, which the panel reports. Open the file to apply its first-layer order.
 - **A book's saved row is a book from its first save** (`useDesignerInit`), and `useBookAutoSave` writes through `designSaveGate`.
 
 ## Traps

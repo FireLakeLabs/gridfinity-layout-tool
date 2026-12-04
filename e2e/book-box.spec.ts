@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { strFromU8, unzipSync } from 'fflate';
 import type { Page } from '@playwright/test';
 import { test, expect, clearAllStorage, openDesignList } from './fixtures';
 
@@ -68,6 +70,49 @@ test.describe('Book box', () => {
     await expect(
       page.getByRole('status').filter({ hasText: 'Building the exact shape' })
     ).toHaveCount(0);
+  });
+
+  test('exports assigned inlays and the calibration kit', async ({ page }) => {
+    test.setTimeout(180_000);
+    await page
+      .locator('select')
+      .filter({ has: page.locator('option[value="snapmaker-u1"]') })
+      .selectOption('snapmaker-u1');
+    await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Workshop');
+    await page.getByRole('textbox', { name: 'Author', exact: true }).fill('Tools');
+    await page.getByRole('textbox', { name: 'Spine text', exact: true }).fill('Workshop');
+    await page.getByRole('combobox', { name: 'Toolhead for Author' }).selectOption('4');
+    const cap = page.getByRole('spinbutton', { name: 'Capital height for Author' });
+    await cap.fill('5');
+    await cap.press('Tab');
+    await expect(page.getByText('Increase the capital height to print this text.')).toBeVisible();
+    const exportButton = page.getByRole('button', { name: '3MF', exact: true });
+    await expect(exportButton).toBeDisabled();
+    await cap.fill('6');
+    await cap.press('Tab');
+
+    const modelDownload = page.waitForEvent('download', { timeout: 180_000 });
+    await exportButton.click();
+    const modelPath = await (await modelDownload).path();
+    expect(modelPath).toBeTruthy();
+    if (!modelPath) throw new Error('Book download has no local file');
+    const entries = unzipSync(await readFile(modelPath));
+    const settings = strFromU8(entries['Metadata/model_settings.config']);
+    expect(settings).toContain('key="name" value="Author"');
+    expect(settings).toContain('key="first_layer_print_sequence" value="2 3 4 1"');
+
+    const fitKitDownload = page.waitForEvent('download', { timeout: 180_000 });
+    await page.getByRole('button', { name: 'Download Book Fit Kit' }).click();
+    const kitPath = await (await fitKitDownload).path();
+    if (!kitPath) throw new Error('Fit Kit download has no local file');
+    expect(Object.keys(unzipSync(await readFile(kitPath))).sort()).toEqual([
+      'book_fit_kit_color.3mf',
+      'book_fit_kit_mechanical.3mf',
+    ]);
+
+    await page.reload();
+    await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('Workshop');
+    await expect(page.getByRole('combobox', { name: 'Toolhead for Author' })).toHaveValue('4');
   });
 
   test('saves a book box as a book and reopens it', async ({ page }) => {

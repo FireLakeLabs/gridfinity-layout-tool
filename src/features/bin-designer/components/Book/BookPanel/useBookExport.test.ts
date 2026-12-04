@@ -9,6 +9,7 @@ import type { BookItemStructure } from '@/shared/types/book';
 import { listBookBodies } from '@/shared/utils/bookBodies';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
 import { planBookPlates } from '@/shared/utils/bookPlates';
+import { bookGeometryKey } from '@/shared/utils/bookSettings';
 import { buildBookProxyMesh } from '@/shared/utils/bookProxy';
 
 const deliverExportMock = vi.fn();
@@ -45,6 +46,7 @@ function openBook(): BookItemStructure {
 function workerMesh(structure: BookItemStructure): GenerationResult {
   return {
     ...buildBookProxyMesh(resolveBookPlan(structure)),
+    bookGeometryKey: bookGeometryKey(structure),
     edgeVertices: null,
     error: null,
     timingMs: 1,

@@ -25,6 +25,18 @@ describe('DesignerStore - book box', () => {
     expect(store().history.past).toHaveLength(0);
   });
 
+  it('records palette and assignment edits in history without rebuilding the geometry', () => {
+    const initial = book();
+    const epoch = store().generation.epoch;
+    store().updateBook({ colors: { ...initial.colors, 4: '#1e8449' } });
+    store().updateBook({ toolheads: { ...initial.toolheads, spine: 4 } });
+    expect(book().colors[4]).toBe('#1e8449');
+    expect(book().toolheads.spine).toBe(4);
+    expect(store().generation.epoch).toBe(epoch);
+    store().undo();
+    expect(book().toolheads.spine).toBe(initial.toolheads.spine);
+  });
+
   it('edits the book as one undoable step and regenerates', () => {
     const epoch = store().generation.epoch;
     store().updateBook({ columns: 3, heightUnits: 6 });

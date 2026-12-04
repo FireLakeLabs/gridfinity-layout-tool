@@ -1,6 +1,7 @@
 {
   "maxShortValueLength": 3,
   "keys": [
+    "bookBox.color.toolhead",
     "inspector.contents.notePlaceholder",
     "printBedInput.printerLabel",
     "binDesigner.cutouts.library.size",

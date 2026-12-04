@@ -51,7 +51,8 @@ export async function exportBook(
 ): Promise<{ data: ArrayBuffer; fileName: string }> {
   const plan = resolveBookPlan(structure);
   const stem = bookFileStem(plan.structure);
-  const box = buildBookBox(plan);
+  // The inlays exactly replace the pocket volume, so the uncut shell is their union.
+  const box = buildBookBox(plan, true);
   const fused: Shape3D[] = [];
   try {
     for (const id of BOOK_PIECE_IDS) fused.push(fuseBookPiece(box.pieces[id]));

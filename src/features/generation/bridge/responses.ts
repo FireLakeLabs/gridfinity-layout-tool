@@ -32,6 +32,7 @@ export type WorkerResponse =
   | MeshResultResponse
   | SplitPreviewResultResponse
   | BaseplateExportResultResponse
+  | BookFitKitExportResultResponse
   | ExportResultResponse
   | DividersExportResultResponse
   | CombinedExportResultResponse
@@ -230,6 +231,13 @@ export interface BaseplateExportResultResponse extends HeapReading {
   readonly fileName: string;
   /** Present on label plate exports: STL→3MF paint_color mapping. */
   readonly faceGroups?: readonly FaceGroupData[];
+}
+
+export interface BookFitKitExportResultResponse extends HeapReading {
+  readonly type: 'BOOK_FIT_KIT_EXPORT_RESULT';
+  readonly requestId: string;
+  readonly data: ArrayBuffer;
+  readonly fileName: string;
 }
 
 export interface DividersExportResultResponse extends HeapReading {

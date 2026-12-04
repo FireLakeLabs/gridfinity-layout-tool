@@ -29,7 +29,7 @@ function everyStructure(): BookStructure[] {
     for (let rows = BOOK_ROWS_RANGE.min; rows <= BOOK_ROWS_RANGE.max; rows++) {
       for (const heightUnits of [BOOK_HEIGHT_UNITS_RANGE.min, 5, BOOK_HEIGHT_UNITS_RANGE.max]) {
         for (const magnet of BOOK_MAGNET_SIZES) {
-          all.push({ columns, rows, heightUnits, magnetId: magnet.id });
+          all.push({ ...DEFAULT_BOOK_STRUCTURE, columns, rows, heightUnits, magnetId: magnet.id });
         }
       }
     }
@@ -102,6 +102,7 @@ describe('resolveBookPlan', () => {
     expect(
       normalizeBookStructure({ columns: 0, rows: 99, heightUnits: 2.6, magnetId: 'none' })
     ).toEqual({
+      ...DEFAULT_BOOK_STRUCTURE,
       columns: BOOK_COLUMNS_RANGE.min,
       rows: BOOK_ROWS_RANGE.max,
       heightUnits: 3,

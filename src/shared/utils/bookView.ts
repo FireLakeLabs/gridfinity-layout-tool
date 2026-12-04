@@ -4,7 +4,7 @@
  */
 
 import type { BookBodyInfo, BookRigidGroup } from '@/shared/types/book';
-import { listBookBodies } from './bookBodies';
+import { listBookShellBodies } from './bookBodies';
 import { splitBookMesh } from './bookMesh';
 import type { BookPartMesh } from './bookMesh';
 import { applyBookMove, bookGroupMove } from './bookMoves';
@@ -112,7 +112,7 @@ export function bookViewFramingBoxMm(
   view: BookView,
   bed: BookBedSize
 ): ReturnType<typeof bookFramingBoxMm> {
-  const bodies = listBookBodies(plan.structure);
+  const bodies = listBookShellBodies(plan.structure);
   const layout = planBookPlates(plan, bed);
   const parts = splitBookMesh(buildBookProxyMesh(plan), bodies.length) ?? [];
   return bookFramingBoxMm(

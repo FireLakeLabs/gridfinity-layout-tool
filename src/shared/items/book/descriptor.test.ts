@@ -31,6 +31,7 @@ describe('bookDescriptor', () => {
       envelope
     );
     expect(migrated).toEqual({
+      ...DEFAULT_BOOK_STRUCTURE,
       kind: 'book',
       schemaVersion: 1,
       columns: 3,
@@ -40,6 +41,29 @@ describe('bookDescriptor', () => {
     });
     expect(bookSchema.safeParse(migrated).success).toBe(true);
     expect(bookDescriptor.migrate(null, envelope)).toEqual(bookDescriptor.defaults());
+  });
+
+  it('round-trips valid new fields and fills only invalid or missing values', () => {
+    const migrated = bookDescriptor.migrate(
+      {
+        kind: 'book',
+        schemaVersion: 1,
+        fit: { pinBoreExtraMm: 0.31, lidClearanceMm: 99 },
+        colors: { 1: '#112233', 2: 'blue', 4: '#112233' },
+        toolheads: { pageBlock: 4, spine: 7 },
+        text: { title: { text: 'Workshop', capHeightMm: 7 } },
+      },
+      envelope
+    );
+    expect(migrated.fit).toMatchObject({ pinBoreExtraMm: 0.31, lidClearanceMm: 0.8 });
+    expect(migrated.colors).toMatchObject({
+      1: '#112233',
+      2: DEFAULT_BOOK_STRUCTURE.colors[2],
+      4: '#112233',
+    });
+    expect(migrated.toolheads).toMatchObject({ pageBlock: 4, spine: 1 });
+    expect(migrated.text.title).toEqual({ text: 'Workshop', capHeightMm: 7 });
+    expect(bookSchema.parse(migrated)).toEqual(migrated);
   });
 
   it('drops fields a book does not have', () => {

@@ -5,13 +5,7 @@ import { applyBookMove, bookGroupMove } from '@/shared/utils/bookMoves';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
 import { planBookPlates } from '@/shared/utils/bookPlates';
 import { DEFAULT_BOOK_STRUCTURE } from '@/shared/types/book';
-import {
-  BOOK_PREVIEW_COLORS,
-  BOOK_RIGID_GROUPS,
-  frameBookBounds,
-  poseBookGroup,
-  stepLidSwing,
-} from './bookFraming';
+import { BOOK_RIGID_GROUPS, frameBookBounds, poseBookGroup, stepLidSwing } from './bookFraming';
 
 describe('frameBookBounds', () => {
   it('aims at the middle of the box', () => {
@@ -41,7 +35,7 @@ describe('book preview groups and colours', () => {
   it('poses every group a body belongs to, and colours every body', () => {
     for (const body of listBookBodies(DEFAULT_BOOK_STRUCTURE)) {
       expect(BOOK_RIGID_GROUPS).toContain(body.group);
-      expect(BOOK_PREVIEW_COLORS[body.role]).toMatch(/^#[0-9a-f]{6}$/);
+      expect(DEFAULT_BOOK_STRUCTURE.colors[body.toolhead]).toMatch(/^#[0-9a-f]{6}$/);
     }
   });
 });

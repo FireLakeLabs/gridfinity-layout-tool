@@ -1,5 +1,5 @@
 import type { Object3D } from 'three';
-import type { BookRigidGroup, BookBodyRole } from '@/shared/types/book';
+import type { BookRigidGroup } from '@/shared/types/book';
 import type { BookMove } from '@/shared/utils/bookMoves';
 import type { BookBounds } from '@/shared/utils/bookView';
 
@@ -8,18 +8,6 @@ const FRAME_FILL = 0.65;
 const MIN_RADIUS_MM = 10;
 
 export const BOOK_RIGID_GROUPS: readonly BookRigidGroup[] = ['base', 'spine', 'lid'];
-
-/** Cover cloth and paper, until a book carries colours of its own. */
-const COVER_COLOR = '#3d5a80';
-const PAPER_COLOR = '#e9e1cd';
-
-export const BOOK_PREVIEW_COLORS: { readonly [R in BookBodyRole]: string } = {
-  backCover: COVER_COLOR,
-  pageBlock: PAPER_COLOR,
-  frontCover: COVER_COLOR,
-  lidPanel: PAPER_COLOR,
-  spine: COVER_COLOR,
-};
 
 export interface BookFraming {
   readonly center: readonly [number, number, number];

@@ -3,19 +3,35 @@
  * UI-safe half of this item kind. No React, no OCCT.
  */
 import { z } from 'zod';
-import { BOOK_MAGNET_SIZES } from '@/shared/constants/bookFit';
+import { BOOK_FIT_RANGES, BOOK_MAGNET_SIZES } from '@/shared/constants/bookFit';
 import type { ItemTypeDescriptor } from '@/shared/items/registry';
 import {
   BOOK_COLUMNS_RANGE,
   BOOK_HEIGHT_UNITS_RANGE,
   BOOK_ROWS_RANGE,
+  BOOK_TEXT_CAP_RANGE,
+  BOOK_TEXT_MAX_LENGTH,
+  BOOK_TEXT_ROLES,
   DEFAULT_BOOK_STRUCTURE,
 } from '@/shared/types/book';
 import type { BookItemStructure, BookStructure } from '@/shared/types/book';
 import type { ItemEnvelope } from '@/shared/types/item';
 import { bookFileStem } from '@/shared/utils/bookBodies';
 import { normalizeBookStructure } from '@/shared/utils/bookPlan';
+import {
+  BOOK_BODY_ROLES,
+  BOOK_COLOR_PATTERN,
+  normalizeBookSettings,
+} from '@/shared/utils/bookSettings';
 import { isRecord } from '@/shared/utils/isRecord';
+
+const defaults = DEFAULT_BOOK_STRUCTURE;
+const toolheadSchema = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]);
+const colorSchema = z.string().regex(BOOK_COLOR_PATTERN);
+const textSettingSchema = z.object({
+  text: z.string().max(BOOK_TEXT_MAX_LENGTH),
+  capHeightMm: z.number().min(BOOK_TEXT_CAP_RANGE.min).max(BOOK_TEXT_CAP_RANGE.max),
+});
 
 export const bookSchema: z.ZodType<BookItemStructure> = z.object({
   kind: z.literal('book'),
@@ -26,7 +42,26 @@ export const bookSchema: z.ZodType<BookItemStructure> = z.object({
   magnetId: z
     .string()
     .refine((id) => BOOK_MAGNET_SIZES.some((size) => size.id === id), 'unknown magnet size'),
+  fit: z
+    .object({
+      knuckleGapMm: fitField('knuckleGapMm'),
+      pinBoreExtraMm: fitField('pinBoreExtraMm'),
+      magnetBoreExtraMm: fitField('magnetBoreExtraMm'),
+      lidClearanceMm: fitField('lidClearanceMm'),
+      padGapMm: fitField('padGapMm'),
+    })
+    .default(defaults.fit),
+  colors: z
+    .object({ 1: colorSchema, 2: colorSchema, 3: colorSchema, 4: colorSchema })
+    .default(defaults.colors),
+  toolheads: z.record(z.enum(BOOK_BODY_ROLES), toolheadSchema).default(defaults.toolheads),
+  text: z.record(z.enum(BOOK_TEXT_ROLES), textSettingSchema).default(defaults.text),
 });
+
+function fitField(key: keyof BookStructure['fit']) {
+  const { min, max } = BOOK_FIT_RANGES[key];
+  return z.number().min(min).max(max);
+}
 
 export function bookItemStructure(structure: Partial<BookStructure>): BookItemStructure {
   return { kind: 'book', schemaVersion: 1, ...normalizeBookStructure(structure) };
@@ -44,6 +79,7 @@ function migrateBook(raw: unknown): BookItemStructure {
     rows: numberOr(obj.rows, DEFAULT_BOOK_STRUCTURE.rows),
     heightUnits: numberOr(obj.heightUnits, DEFAULT_BOOK_STRUCTURE.heightUnits),
     magnetId: typeof obj.magnetId === 'string' ? obj.magnetId : DEFAULT_BOOK_STRUCTURE.magnetId,
+    ...normalizeBookSettings(obj),
   });
 }
 

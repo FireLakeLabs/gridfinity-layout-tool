@@ -31,6 +31,7 @@ import {
 } from '../utils/generationPayload';
 import { buildsDraftOnly, draftBridgeFor, exactTimeoutFloorMs } from '../utils/buildPolicy';
 import type { BinParams } from '../types';
+import { bookGeometryKey } from '@/shared/utils/bookSettings';
 import type { GridfinityItem } from '@/shared/types/item';
 
 /**
@@ -321,8 +322,9 @@ export function useGeneration(): void {
     async (item: GridfinityItem) => {
       const bridge = bridgeRef.current;
       if (!bridge || bridge.isDestroyed) return;
-      const epoch = useDesignerStore.getState().generation.epoch;
-
+      const { generation } = useDesignerStore.getState();
+      const epoch = generation.epoch;
+      const bookKey = item.structure.kind === 'book' ? bookGeometryKey(item.structure) : undefined;
       const token = ++genTokenRef.current;
       setGenerationStatus('generating');
       try {
@@ -330,12 +332,22 @@ export function useGeneration(): void {
         if (token !== genTokenRef.current) return;
         finalizedTokenRef.current = token;
         if (result.perfSnapshot) pushPerfSnapshot(result.perfSnapshot);
-        setGenerationResult(toMeshPayload(result));
+        setGenerationResult({
+          ...toMeshPayload(result),
+          ...(bookKey !== undefined ? { bookGeometryKey: bookKey } : {}),
+        });
         setGenerationStatus('complete');
         setBuiltEpoch(epoch);
       } catch (e) {
-        if (e instanceof Error && e.message === 'Generation cancelled') return;
-        setGenerationResult(errorPayload(e instanceof Error ? e.message : String(e)));
+        if (
+          token !== genTokenRef.current ||
+          (e instanceof Error && e.message === 'Generation cancelled')
+        )
+          return;
+        setGenerationResult({
+          ...errorPayload(e instanceof Error ? e.message : String(e)),
+          ...(bookKey !== undefined ? { bookGeometryKey: bookKey } : {}),
+        });
         setGenerationStatus('error');
         setBuiltEpoch(epoch);
       }
