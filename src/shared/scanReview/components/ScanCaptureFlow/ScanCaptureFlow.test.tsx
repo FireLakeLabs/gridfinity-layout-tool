@@ -179,6 +179,37 @@ describe('ScanCaptureFlow', () => {
     expect(screen.queryByRole('heading', { name: 'scan.title' })).toBeNull();
   });
 
+  it('sizes an unsized scan from the one tool’s length, sends it in millimetres, and undoes it', async () => {
+    const onUse = vi.fn(async () => ({ kind: 'taken' as const }));
+    render(<ScanCaptureFlow layout="embedded" onUse={onUse} />);
+    selectPhoto();
+    expect(await screen.findByText('scan.noReferenceHint')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'scan.review.setLength' }));
+    fireEvent.change(screen.getByLabelText('scan.review.lengthLabel'), {
+      target: { value: '90' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'scan.review.lengthApply' }));
+    expect(screen.getByText('scan.toolLengthMeasured')).toBeInTheDocument();
+    expect(screen.queryByText('scan.noReferenceHint')).toBeNull();
+
+    fireEvent.click(screen.getByText('scan.review.undo'));
+    expect(screen.getByText('scan.noReferenceHint')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'scan.review.setLength' }));
+    fireEvent.change(screen.getByLabelText('scan.review.lengthLabel'), {
+      target: { value: '90' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'scan.review.lengthApply' }));
+    fireEvent.click(screen.getByText('scan.use'));
+    // The tool is 25 × 45 px, so 90 mm along its long side makes it 50 × 90 mm.
+    await waitFor(() =>
+      expect(onUse).toHaveBeenCalledWith(expect.stringContaining('data-scan-units="mm"'), 1)
+    );
+    const [svg] = onUse.mock.calls[0] as unknown as [string];
+    expect(svg).toMatch(/viewBox="[-\d.]+ [-\d.]+ 50 90"/);
+  });
+
   it('hands the outline on and starts over once the caller has taken it', async () => {
     const onUse = vi.fn(async () => ({ kind: 'taken' as const }));
     render(<ScanCaptureFlow layout="embedded" onUse={onUse} />);
@@ -187,6 +218,80 @@ describe('ScanCaptureFlow', () => {
 
     await waitFor(() => expect(onUse).toHaveBeenCalledWith(expect.stringContaining('<svg'), 1));
     expect(await screen.findByText('scan.takePhoto')).toBeInTheDocument();
+  });
+
+  it('looks again without a card the reader rules out, and undo takes the card back', async () => {
+    const corners = [
+      { x: 50, y: 10 },
+      { x: 93, y: 10 },
+      { x: 93, y: 37 },
+      { x: 50, y: 37 },
+    ] as const;
+    const card = { corners, fitness: 1 };
+    const sizedByCard = { kind: 'card', card } as const;
+    mockDetect.mockReturnValue(sizedByCard);
+    mockTrace.mockReturnValue(ok({ ...SCENE, units: 'mm', card, reference: sizedByCard }));
+    render(<ScanCaptureFlow layout="embedded" onUse={vi.fn()} />);
+    selectPhoto();
+    expect(await screen.findByText('scan.cardMeasured')).toBeInTheDocument();
+
+    mockDetect.mockReturnValue(null);
+    mockTrace.mockReturnValue(ok(SCENE));
+    fireEvent.click(screen.getByRole('button', { name: 'scan.notCard' }));
+    expect(await screen.findByText('scan.noReferenceHint')).toBeInTheDocument();
+    expect(mockDetect).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ notCard: [corners] })
+    );
+
+    fireEvent.click(screen.getByText('scan.review.undo'));
+    expect(screen.getByText('scan.cardMeasured')).toBeInTheDocument();
+    // The undone search forgets the card it ruled out, so the next one passes over it once.
+    mockDetect.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'scan.notCard' }));
+    expect(await screen.findByText('scan.noReferenceHint')).toBeInTheDocument();
+    expect(mockDetect).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ notCard: [corners] })
+    );
+  });
+
+  it('drops a ruled-out card even when the new search finds nothing', async () => {
+    const corners = [
+      { x: 50, y: 10 },
+      { x: 93, y: 10 },
+      { x: 93, y: 37 },
+      { x: 50, y: 37 },
+    ] as const;
+    const card = { corners, fitness: 1 };
+    const sizedByCard = { kind: 'card', card } as const;
+    mockDetect.mockReturnValue(sizedByCard);
+    mockTrace.mockReturnValue(ok({ ...SCENE, units: 'mm', card, reference: sizedByCard }));
+    const { container } = render(<ScanCaptureFlow layout="embedded" onUse={vi.fn()} />);
+    selectPhoto();
+    expect(await screen.findByText('scan.cardMeasured')).toBeInTheDocument();
+    expect(screen.getByText('scan.reference.card')).toBeInTheDocument();
+
+    mockDetect.mockReturnValue(null);
+    mockTrace.mockReturnValue(err({ code: 'NO_OBJECT', detail: '' }));
+    mockSegmented.mockReturnValue(err({ code: 'NO_OBJECT', detail: '' }));
+    fireEvent.click(screen.getByRole('button', { name: 'scan.notCard' }));
+    expect(await screen.findByText('scan.noReferenceHint')).toBeInTheDocument();
+    expect(screen.queryByText('scan.reference.card')).toBeNull();
+
+    // A tap that redraws a tool looks for the reference again, still without the card.
+    mockSegmented.mockClear();
+    const photo = container.querySelector('img')?.parentElement as HTMLElement;
+    photo.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 100, height: 80, right: 100, bottom: 80 }) as DOMRect;
+    fireEvent.pointerDown(photo, { clientX: 20, clientY: 30 });
+    await waitFor(() =>
+      expect(mockSegmented).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({ notCard: [corners] })
+      )
+    );
   });
 
   it('sizes from a plain sheet and lets the user correct or rule it out', async () => {

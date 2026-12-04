@@ -1,5 +1,86 @@
 # Changelog
 
+## [4.563.0](https://github.com/andymai/gridfinity-layout-tool/compare/gridfinity-layout-tool-v4.562.0...gridfinity-layout-tool-v4.563.0) (2026-12-04)
+
+
+### Features
+
+* **baseplate:** put one connector at the middle of a one-cell seam ([#5480](https://github.com/andymai/gridfinity-layout-tool/issues/5480)) ([f60881d](https://github.com/andymai/gridfinity-layout-tool/commit/f60881d3aff7ef860764f81d52f026b4d02f9097))
+* **cutouts:** keep cutouts apart by a gap that the print checks flag ([#5497](https://github.com/andymai/gridfinity-layout-tool/issues/5497)) ([8c11a62](https://github.com/andymai/gridfinity-layout-tool/commit/8c11a627f5ae99757f7948393517e1058e242dff))
+* **cutouts:** outline the top of every pocket with an entry edge ([#5481](https://github.com/andymai/gridfinity-layout-tool/issues/5481)) ([fbd13ef](https://github.com/andymai/gridfinity-layout-tool/commit/fbd13ef90514cf30eae77427f406ef675a491efb))
+* **cutouts:** snap a dragged cutout onto other shapes and the bin ([#5483](https://github.com/andymai/gridfinity-layout-tool/issues/5483)) ([1166392](https://github.com/andymai/gridfinity-layout-tool/commit/1166392dd0ab4116efd692d46aed34ea03975e13))
+* **cutouts:** snap a dragged cutout to even spacing in its row ([#5489](https://github.com/andymai/gridfinity-layout-tool/issues/5489)) ([c46708a](https://github.com/andymai/gridfinity-layout-tool/commit/c46708a5795a8c73ae32b9e8036d7ddd9a3395af))
+* **cutouts:** snap a resized edge onto other shapes and the bin ([#5485](https://github.com/andymai/gridfinity-layout-tool/issues/5485)) ([99cdd56](https://github.com/andymai/gridfinity-layout-tool/commit/99cdd5615125dc317992a6c16baa2a006f04d6f1))
+* **cutouts:** stop a drag or a nudge at the keep-apart gap ([#5498](https://github.com/andymai/gridfinity-layout-tool/issues/5498)) ([4a81d18](https://github.com/andymai/gridfinity-layout-tool/commit/4a81d181b70c080dd9a129d6d608d4bb21d1f399))
+* **cutouts:** stop a resize at the keep-apart gap ([#5500](https://github.com/andymai/gridfinity-layout-tool/issues/5500)) ([10e7724](https://github.com/andymai/gridfinity-layout-tool/commit/10e77245db49f50ff530788fe3b500c3d518b820))
+
+
+### Bug Fixes
+
+* **baseplate:** say when no seam is long enough for a connector ([#5477](https://github.com/andymai/gridfinity-layout-tool/issues/5477)) ([2744d89](https://github.com/andymai/gridfinity-layout-tool/commit/2744d894544417abfb2faaccb871ac73eaa527be))
+* **bin-designer:** keep the compartment height label off the width label ([#5493](https://github.com/andymai/gridfinity-layout-tool/issues/5493)) ([b13df8c](https://github.com/andymai/gridfinity-layout-tool/commit/b13df8c09665e62d1a3341da7194dd0ea65c24e9))
+* **cutouts:** check the walls of a full mask, and see a nested piece of an imprint ([#5502](https://github.com/andymai/gridfinity-layout-tool/issues/5502)) ([cebf4a1](https://github.com/andymai/gridfinity-layout-tool/commit/cebf4a17e50ff5a84fd87c061ec93d2381eb5ecb))
+* **cutouts:** draw and check a shallow mesh imprint where its tool opens ([#5492](https://github.com/andymai/gridfinity-layout-tool/issues/5492)) ([0ffbcf8](https://github.com/andymai/gridfinity-layout-tool/commit/0ffbcf825c1dca58fff5d4aff1814105151ba9d0))
+* **cutouts:** resize a turned cutout from the handle you drag ([#5491](https://github.com/andymai/gridfinity-layout-tool/issues/5491)) ([525f2dc](https://github.com/andymai/gridfinity-layout-tool/commit/525f2dc435ae35fa3025c9d25861e44cb140c6ca))
+* **cutouts:** run a leaning cutout's full depth on to the floor ([#5495](https://github.com/andymai/gridfinity-layout-tool/issues/5495)) ([8400640](https://github.com/andymai/gridfinity-layout-tool/commit/8400640a159282f77664fd8908a484efb9051d19))
+* **cutouts:** stop a dotted line from drawing inside a rectangle cutout ([#5490](https://github.com/andymai/gridfinity-layout-tool/issues/5490)) ([2f2f302](https://github.com/andymai/gridfinity-layout-tool/commit/2f2f302d677bb0928a5d0b15438ba1e2422bc3fc))
+* **cutouts:** test a path's scaled outline against the board shape ([#5496](https://github.com/andymai/gridfinity-layout-tool/issues/5496)) ([d7e0fd7](https://github.com/andymai/gridfinity-layout-tool/commit/d7e0fd754899858b2f58a8e5d1bbcd6ecea3485b))
+* **generation:** stand a leaned pocket's wall upright under its entry edge ([#5504](https://github.com/andymai/gridfinity-layout-tool/issues/5504)) ([2ebb85c](https://github.com/andymai/gridfinity-layout-tool/commit/2ebb85c00d20b386714678516ed58d94764529d7))
+* **labels:** centre tab captions on the part of the shelf in view ([#5494](https://github.com/andymai/gridfinity-layout-tool/issues/5494)) ([5cd3e62](https://github.com/andymai/gridfinity-layout-tool/commit/5cd3e62ee5418f44debb7fb308244700fc3577ff))
+* **labels:** say when the tab height is above the top of the bin ([#5505](https://github.com/andymai/gridfinity-layout-tool/issues/5505)) ([9a695d8](https://github.com/andymai/gridfinity-layout-tool/commit/9a695d88862a6d89072c255b4b47ade7aab2b0fe))
+* **labels:** shrink only the caption that cannot hold a fixed size ([#5503](https://github.com/andymai/gridfinity-layout-tool/issues/5503)) ([b9c648e](https://github.com/andymai/gridfinity-layout-tool/commit/b9c648e2f16a0b881f907feb6809479171212850))
+
+## [4.562.0](https://github.com/andymai/gridfinity-layout-tool/compare/gridfinity-layout-tool-v4.561.0...gridfinity-layout-tool-v4.562.0) (2026-12-03)
+
+
+### Features
+
+* **ask-ai:** send each server tool's result in Ask AI traces ([#5462](https://github.com/andymai/gridfinity-layout-tool/issues/5462)) ([b16effd](https://github.com/andymai/gridfinity-layout-tool/commit/b16effdcc975505a986aba4eea8e4fdf73687fd6))
+* **export:** split a slide tray and a knife rest that are too large for the print bed ([#5466](https://github.com/andymai/gridfinity-layout-tool/issues/5466)) ([ec420fa](https://github.com/andymai/gridfinity-layout-tool/commit/ec420fa8d75b8465346c720cc8dff2f6259cfc03))
+* **lids:** split a lid that is too large for the print bed ([#5464](https://github.com/andymai/gridfinity-layout-tool/issues/5464)) ([bc4c8f9](https://github.com/andymai/gridfinity-layout-tool/commit/bc4c8f9698ca1528816d7a69a8a1467345dbc744))
+
+
+### Bug Fixes
+
+* **ask-ai:** give the margin on each side, and name the grid of a typed plate size ([#5461](https://github.com/andymai/gridfinity-layout-tool/issues/5461)) ([fd7b717](https://github.com/andymai/gridfinity-layout-tool/commit/fd7b717a1e89865f5c0f4d41c4842b9519a732da))
+* **bin-designer:** select a moved divider where it shows ([#5467](https://github.com/andymai/gridfinity-layout-tool/issues/5467)) ([aa05e58](https://github.com/andymai/gridfinity-layout-tool/commit/aa05e5808b07685b5a5e78762006d82d54a72273))
+* **bin-designer:** size an auto scoop from its depth, not the compartment width ([#5470](https://github.com/andymai/gridfinity-layout-tool/issues/5470)) ([167b20c](https://github.com/andymai/gridfinity-layout-tool/commit/167b20cc6a27f8cb6cf1541bf5e7eacee169a241))
+* **generation:** cut a leaned pocket's entry edge along its whole opening ([#5472](https://github.com/andymai/gridfinity-layout-tool/issues/5472)) ([80068f7](https://github.com/andymai/gridfinity-layout-tool/commit/80068f75ef7bd4cf09cf821f923dc550e7686798))
+* **seo-images:** size the example drawers' bins to the items they hold ([#5457](https://github.com/andymai/gridfinity-layout-tool/issues/5457)) ([b63877b](https://github.com/andymai/gridfinity-layout-tool/commit/b63877b0fe8c67fbd82cc810a6430e2f8ac555a8))
+
+## [4.561.0](https://github.com/andymai/gridfinity-layout-tool/compare/gridfinity-layout-tool-v4.560.0...gridfinity-layout-tool-v4.561.0) (2026-12-02)
+
+
+### Features
+
+* **bin-designer:** point at a compartment in 3D to see its size, pin it, or show every size ([#5451](https://github.com/andymai/gridfinity-layout-tool/issues/5451)) ([55440bd](https://github.com/andymai/gridfinity-layout-tool/commit/55440bd4cf224dce02de675f8ce8be449e0654f3))
+* **bin-designer:** show sizes in the unit the reader measures in, with millimeters on hover ([#5454](https://github.com/andymai/gridfinity-layout-tool/issues/5454)) ([edb8046](https://github.com/andymai/gridfinity-layout-tool/commit/edb80462706dcd036d94ca9f79b4ed316541060d))
+* **bin-designer:** show the server's live trace in the trace view, with Compare ([#5427](https://github.com/andymai/gridfinity-layout-tool/issues/5427)) ([0961595](https://github.com/andymai/gridfinity-layout-tool/commit/0961595eb454c99c456c90e7e79a5878c0af5540))
+* **scan:** graduate sharper tool outlines out of Labs ([#5444](https://github.com/andymai/gridfinity-layout-tool/issues/5444)) ([f128285](https://github.com/andymai/gridfinity-layout-tool/commit/f128285ae3f933378899bb4bbf95b73354e25d19))
+* **scan:** name the card or sheet on the photo, and let the reader rule out a card that is something else ([#5455](https://github.com/andymai/gridfinity-layout-tool/issues/5455)) ([6501884](https://github.com/andymai/gridfinity-layout-tool/commit/650188493beed2459c757e430c00524e3ebc9663))
+* **scan:** offer the GPU server after this device's trace shows ([#5446](https://github.com/andymai/gridfinity-layout-tool/issues/5446)) ([3896f88](https://github.com/andymai/gridfinity-layout-tool/commit/3896f889ab326676e12a8ab3e2cabc7fc58a593f))
+* **scan:** open iPhone HEIC photos in Chrome and Firefox ([#5432](https://github.com/andymai/gridfinity-layout-tool/issues/5432)) ([9dda72a](https://github.com/andymai/gridfinity-layout-tool/commit/9dda72abb8a0a77e820a828fbc1d826e2526e348))
+* **scan:** show the device's trace at once in the scan dialog, and sharpen it live ([#5426](https://github.com/andymai/gridfinity-layout-tool/issues/5426)) ([630a863](https://github.com/andymai/gridfinity-layout-tool/commit/630a8638882b75f728c4e99390d70ae6e9d2607f))
+* **scan:** size a scan from a tool's known length, and point at a listed tool to see its size on the photo ([#5456](https://github.com/andymai/gridfinity-layout-tool/issues/5456)) ([80cf240](https://github.com/andymai/gridfinity-layout-tool/commit/80cf2401964ea000ed84e8bc2a2d46e28521efb7))
+* **scan:** stream the trace server's steps, and wake it when a scan opens ([#5425](https://github.com/andymai/gridfinity-layout-tool/issues/5425)) ([cd96ef9](https://github.com/andymai/gridfinity-layout-tool/commit/cd96ef925a8740d76dd3c91b7afc0c710d912253))
+* **scan:** switch between this device's trace and the GPU server's, each with its own edits ([#5447](https://github.com/andymai/gridfinity-layout-tool/issues/5447)) ([f64d0a8](https://github.com/andymai/gridfinity-layout-tool/commit/f64d0a8938d311bfaf58a60bd228397a96ddc85c))
+
+
+### Bug Fixes
+
+* **bin-designer:** join a moved divider to the walls at its ends, and keep scoops beside a straight move ([#5448](https://github.com/andymai/gridfinity-layout-tool/issues/5448)) ([eb3ccdb](https://github.com/andymai/gridfinity-layout-tool/commit/eb3ccdb255a6ca6aba814470b1999e806435a462))
+* **bin-designer:** lay the 3D compartment sizes and picker over the interior as built ([#5452](https://github.com/andymai/gridfinity-layout-tool/issues/5452)) ([6aa517e](https://github.com/andymai/gridfinity-layout-tool/commit/6aa517e97467404c16b2995a9f6403f34235e67c))
+* **bin-designer:** make the 3D compartment size follow Shift, and keep its labels apart ([#5445](https://github.com/andymai/gridfinity-layout-tool/issues/5445)) ([39720be](https://github.com/andymai/gridfinity-layout-tool/commit/39720be07a8fedf6f7506094c5b88421acb9dceb))
+* **bin-designer:** name removable dividers when a sliding lid cannot fit ([#5411](https://github.com/andymai/gridfinity-layout-tool/issues/5411)) ([ffcdfac](https://github.com/andymai/gridfinity-layout-tool/commit/ffcdface5ad5648c9731a40936d999e490df1eee))
+* **deps:** move cross-spawn, glob, minimatch and terser past today's advisories ([#5418](https://github.com/andymai/gridfinity-layout-tool/issues/5418)) ([9048201](https://github.com/andymai/gridfinity-layout-tool/commit/90482019bc61bfb74cc6743a0588afb665024643))
+* **deps:** move tar to 8.x for the December 2026 advisories ([#5441](https://github.com/andymai/gridfinity-layout-tool/issues/5441)) ([5975781](https://github.com/andymai/gridfinity-layout-tool/commit/5975781c7795b34e9da9b1a4e1ae628ed73577ad))
+* **scan:** keep a tool's thin part when the model redraws only its bulk ([#5412](https://github.com/andymai/gridfinity-layout-tool/issues/5412)) ([ca436a8](https://github.com/andymai/gridfinity-layout-tool/commit/ca436a8e41c56a08823eec419dca4f77792b3f30))
+* **scan:** let a tap switch Compare on a phone, and keep iOS from ending a hold ([#5429](https://github.com/andymai/gridfinity-layout-tool/issues/5429)) ([f90818e](https://github.com/andymai/gridfinity-layout-tool/commit/f90818eeb11ff73e229896872fa3d2a5fbaca4dd))
+* **trace:** run the trace service as a Modal Server, so Modal keeps no photo ([#5442](https://github.com/andymai/gridfinity-layout-tool/issues/5442)) ([bc40d4d](https://github.com/andymai/gridfinity-layout-tool/commit/bc40d4de556269b56ec454a09b0204a5a6a0df2c))
+* **trace:** say in the app where a tool photo goes, and that the server didn't answer ([#5440](https://github.com/andymai/gridfinity-layout-tool/issues/5440)) ([45d5fc7](https://github.com/andymai/gridfinity-layout-tool/commit/45d5fc79fd67274c8808329ca3da2ae9fefd5354))
+* **trace:** serve a scan's wake-up and its photo from one GPU container ([#5424](https://github.com/andymai/gridfinity-layout-tool/issues/5424)) ([77e3f78](https://github.com/andymai/gridfinity-layout-tool/commit/77e3f782289f80bc612229f99fd5560b941431e2))
+* **trace:** wake a GPU once per token, read only browser photo formats, and keep tokens to this site ([#5428](https://github.com/andymai/gridfinity-layout-tool/issues/5428)) ([1cd9a3e](https://github.com/andymai/gridfinity-layout-tool/commit/1cd9a3e37094c06df924e163c471e9cbc67adf62))
+
 ## [4.560.0](https://github.com/andymai/gridfinity-layout-tool/compare/gridfinity-layout-tool-v4.559.0...gridfinity-layout-tool-v4.560.0) (2026-12-01)
 
 

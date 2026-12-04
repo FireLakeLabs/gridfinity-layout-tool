@@ -13,7 +13,7 @@
 
 import type { ResolvedBaseplateParams } from '@/shared/types/bin';
 import { hasMarginSeamKeys } from '@/shared/types/bin';
-import type { BaseplateTiling } from '../types/tiling';
+import type { BaseplatePiece, BaseplateTiling } from '../types/tiling';
 
 /**
  * One seated dovetail key location, in the same centered world frame the preview
@@ -58,6 +58,56 @@ export function interiorBoundaryOffsetsMm(
     offsets.push(pos - totalMm / 2);
   }
   return offsets;
+}
+
+function splitSeamRoom(tiling: BaseplateTiling): { seams: number; short: number } {
+  let seams = 0;
+  let short = 0;
+  const count = (units: number, frac: BaseplatePiece['fractionalEdgeX']): void => {
+    seams += 1;
+    if (interiorBoundaryOffsetsMm(units, 1, frac).length === 0) short += 1;
+  };
+  for (const piece of tiling.pieces) {
+    if (piece.edges.right === 'join') count(piece.depthUnits, piece.fractionalEdgeY);
+    if (piece.edges.back === 'join') count(piece.widthUnits, piece.fractionalEdgeX);
+  }
+  return { seams, short };
+}
+
+/**
+ * True when the plate is split and no join seam has an interior cell boundary.
+ * The seated key and clip sit only on a boundary, so they get no site at all;
+ * Dovetail and Puzzle put one connector at each seam's middle instead
+ * (`splitSeamSites`). Ignores the shaped plate's connector filter, so it names
+ * the seam length alone.
+ */
+export function splitSeamsHaveNoRoom(tiling: BaseplateTiling): boolean {
+  const { seams, short } = splitSeamRoom(tiling);
+  return seams > 0 && short === seams;
+}
+
+/**
+ * True when at least one join seam has no interior cell boundary, so a seated
+ * key or clip skips that seam while the longer seams still take one.
+ */
+export function someSplitSeamHasNoRoom(tiling: BaseplateTiling): boolean {
+  return splitSeamRoom(tiling).short > 0;
+}
+
+/**
+ * True when a detached rail's body↔rail seam has an interior cell boundary,
+ * where a keyed margin seam seats its key. The key then keeps a site even when
+ * every split seam is one cell long. Every rail carries its seam span, whatever
+ * the style, so this reads the plan alone.
+ */
+export function marginSeamsHaveKeyRoom(tiling: BaseplateTiling): boolean {
+  return tiling.margins.some((margin) => {
+    const seam = margin.seamConnector;
+    return (
+      seam !== undefined &&
+      interiorBoundaryOffsetsMm(seam.cellUnits, 1, seam.fractionalEdge).length > 0
+    );
+  });
 }
 
 /** Styles that ship a separate part seated at every seam junction. */

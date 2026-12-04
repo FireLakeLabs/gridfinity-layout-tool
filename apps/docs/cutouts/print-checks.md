@@ -27,7 +27,7 @@ The warnings show at the top of the <Ui k="binDesigner.shapeList.tabProperties" 
 
 ## Cutouts that are too deep
 
-A cutout can't go deeper than the plastic that the bin has under the top surface. When you ask for more, the Layout Tool cuts the cutout shallower.
+An upright cutout can't go deeper than the plastic that the bin has under the top surface. When you ask for more, the Layout Tool cuts the cutout shallower. A leaning cutout keeps its full depth, and the floor of the bin cuts off its end. On a flat base, or another base with no solid plastic under the cutouts, that end opens a slanted hole in the bottom. To keep the bottom closed, make the depth or the lean smaller.
 
 - The panel shows how many cutouts the Layout Tool will cut shallower than you asked.
 - Select one of them. Under <Ui k="binDesigner.cutouts.cutDepth" />, a line gives the depth that the bin has room for.
@@ -50,6 +50,8 @@ To sort it out, lower the depth or the lean, or move the cutout away from the ed
 Select a warning to select its cutouts on the board. Two warnings come with a fix. A thin floor has a button that sets the floor to the minimum. A thin island has <Ui k="binDesigner.cutoutEditor.checks.islandFix" />.
 
 The checks skip cutouts that you drew to overlap, such as a cutout and its finger access.
+
+When cutouts [keep apart](./arranging#keep-cutouts-apart), the list also shows each one that is closer than the gap to another cutout. On a rectangular bin, it also shows each one that is closer than the gap to a wall.
 
 ::: warning
 Look at the 3D preview when two cutouts lean toward each other. The checks measure at the top surface, so they don't see two cutouts that meet lower down.
@@ -108,7 +110,7 @@ A repeat can't get finger access, because each copy needs its own. Use <Ui k="bi
 
 Move the cutouts apart. Or, on one of them, lower <Ui k="binDesigner.cutouts.clearance" /> or the size of the <Ui k="binDesigner.cutouts.entryProfile" />.
 
-The board shows the outline that you drew. The checks measure the cutout as the Layout Tool cuts it, and clearance and the entry edge both make it wider at the top. So two cutouts can meet at the top surface with a gap between their outlines.
+The board shows the outline that you drew. The checks measure the cutout as the Layout Tool cuts it, and clearance and the entry edge both make it wider at the top. So two cutouts can meet at the top surface with a gap between their outlines. On a cutout with an entry edge or a lean, a dashed line shows the hole at the top surface. Look for dashed lines that touch. A cutout with only clearance gets no dashed line, so look for outlines that almost touch.
 
 ### A cutout breaks through the wall or sits under the lip
 

@@ -19,7 +19,10 @@ import { AlignmentToolbar } from './AlignmentToolbar';
 import { CutoutContextMenu } from './CutoutContextMenu';
 import { CutoutEmptyState } from './CutoutEmptyState';
 import { showsEmptyBoardHint } from './cutoutSectionVisibility';
-import { CutoutFillControls } from '@/features/bin-designer/components/controls';
+import {
+  CutoutFillControls,
+  CutoutSpacingControls,
+} from '@/features/bin-designer/components/controls';
 import { useCutoutEditor } from './useCutoutEditor';
 import { groupDisplayNames } from './toolSets/toolSetName';
 import { CANVAS_WIDTH } from './useCutoutEditor';
@@ -73,7 +76,7 @@ export function CutoutEditor() {
     contextMenu,
     closeContextMenu,
     rulerMeasurement,
-    rulerZoomRef,
+    zoomRef,
     triggerSvgImport,
     stlImport,
     scanDialogOpen,
@@ -130,6 +133,9 @@ export function CutoutEditor() {
       <div className="rounded border border-stroke-subtle bg-surface-elevated p-3">
         <CutoutFillControls />
       </div>
+      <div className="rounded border border-stroke-subtle bg-surface-elevated p-3">
+        <CutoutSpacingControls />
+      </div>
 
       {/* Which level of the group tree the canvas below is working at. Renders
           nothing at the top, which is the usual case. */}
@@ -181,7 +187,7 @@ export function CutoutEditor() {
           onVertexHandleDown={handleVertexHandleDown}
           onVertexTransformDown={handleVertexTransformDown}
           rulerMeasurement={rulerMeasurement}
-          rulerZoomRef={rulerZoomRef}
+          zoomRef={zoomRef}
         />
       </div>
 

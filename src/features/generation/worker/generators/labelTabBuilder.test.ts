@@ -8,7 +8,9 @@ import { DEFAULT_TEXT_STYLE_DEFAULTS } from '@/shared/types/bin';
 import { DEFAULT_BIN_PARAMS } from '@/shared/constants/bin';
 import type { DividerOverride } from '@/shared/types/bin';
 import { loadTestFonts } from '@/test/loadTestFonts';
-import { loadFont, measureVolume } from 'brepjs';
+import { cut, getBounds, loadFont, measureVolume, unwrap } from 'brepjs';
+import type { ValidSolid } from 'brepjs';
+import { LIP_TAPER_WIDTH } from './generatorConstants';
 import { isErr, isOk } from '@/core/result';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -192,6 +194,43 @@ describe('buildLabelTabs', () => {
       expect(mesh(blankText!, opts).vertices.length).toBe(
         mesh(withoutTexts!, opts).vertices.length
       );
+    });
+  });
+
+  describe('where the caption sits on the shelf', () => {
+    // An 80 mm interior: the back wall's inner face is Y = 40, and a 12 mm
+    // shelf reaches forward to Y = 28. One pinned size keeps the caps the same
+    // height on both bins, so only the centre line moves them.
+    const captionSpanY = async (base: Partial<typeof DEFAULT_BIN_PARAMS.base> = {}) => {
+      const { buildLabelTabs } = await import('./labelTabBuilder');
+      const params = (texts: string[]) => ({
+        ...DEFAULT_BIN_PARAMS,
+        textDefaults: DEFAULT_TEXT_STYLE_DEFAULTS,
+        base: { ...DEFAULT_BIN_PARAMS.base, ...base },
+        label: {
+          ...DEFAULT_BIN_PARAMS.label,
+          enabled: true,
+          depth: 12,
+          edges: 'back' as const,
+          textStyle: { fontSizeOverride: 5 },
+        },
+        compartments: { ...DEFAULT_BIN_PARAMS.compartments, compartmentTexts: texts },
+      });
+      const plain = buildLabelTabs(params([]), 80, 80, 35, 1.2);
+      const engraved = buildLabelTabs(params(['ABC']), 80, 80, 35, 1.2);
+      if (!plain || !engraved) throw new Error('expected tabs');
+      const glyphs = unwrap(cut(plain as ValidSolid, engraved as ValidSolid));
+      const { yMin, yMax } = getBounds(glyphs);
+      return { yMin, yMax, mid: (yMin + yMax) / 2 };
+    };
+
+    it('centres the caption on the part of the shelf the stacking lip leaves in view', async () => {
+      const hidden = LIP_TAPER_WIDTH - 1.2;
+      const open = await captionSpanY({ stackingLip: false });
+      const lipped = await captionSpanY();
+      expect(lipped.yMax - lipped.yMin).toBeCloseTo(open.yMax - open.yMin, 2);
+      expect(open.mid - lipped.mid).toBeCloseTo(hidden / 2, 2);
+      expect(lipped.yMax).toBeLessThan(40 - hidden);
     });
   });
 
@@ -495,17 +534,20 @@ describe('resolveUniformTabTextSize', () => {
    * Differencing two calls that differ in a single string isolates what that
    * tab's text alone engraves, at whatever size the build actually chose.
    */
-  const tabVolumeFor = async (grid: {
-    cols: number;
-    rows: number;
-    cells: number[];
-  }): Promise<(compartmentTexts: string[]) => number> => {
+  const tabVolumeFor = async (
+    grid: {
+      cols: number;
+      rows: number;
+      cells: number[];
+    },
+    params = LABEL_PARAMS
+  ): Promise<(compartmentTexts: string[]) => number> => {
     const { buildLabelTabs } = await import('./labelTabBuilder');
     return (compartmentTexts) => {
       const solid = buildLabelTabs(
         {
-          ...LABEL_PARAMS,
-          compartments: { ...LABEL_PARAMS.compartments, ...grid, compartmentTexts },
+          ...params,
+          compartments: { ...params.compartments, ...grid, compartmentTexts },
         },
         80,
         80,
@@ -566,6 +608,25 @@ describe('resolveUniformTabTextSize', () => {
     const withNeighbour =
       tabVolume(['', 'KABEL WRENCH SET']) - tabVolume(['KABEL', 'KABEL WRENCH SET']);
     expect(withNeighbour).toBeLessThan(alone * 0.9);
+  });
+
+  it('leaves a fixed size to each caption, so a long neighbour shrinks only itself', async () => {
+    const fixed = {
+      ...LABEL_PARAMS,
+      textDefaults: { ...LABEL_PARAMS.textDefaults, sizeMode: 'fixed' as const, fixedSize: 25 },
+    };
+    const { resolveUniformTabTextSize } = await import('./labelTabBuilder');
+    const row = [
+      { text: 'KABEL', tabWidth: 30 },
+      { text: 'KABEL WRENCH SET', tabWidth: 30 },
+    ];
+    expect(resolveUniformTabTextSize(fixed, row, TAB_DEPTH)).toBeUndefined();
+
+    const tabVolume = await tabVolumeFor({ cols: 2, rows: 1, cells: [0, 1] }, fixed);
+    const alone = tabVolume(['', '']) - tabVolume(['KABEL', '']);
+    const withNeighbour =
+      tabVolume(['', 'KABEL WRENCH SET']) - tabVolume(['KABEL', 'KABEL WRENCH SET']);
+    expect(withNeighbour).toBeCloseTo(alone, 1);
   });
 
   it('is scoped per row, so one row cannot shrink another', async () => {

@@ -43,6 +43,7 @@ interface ScalePanelProps {
   readonly onApply: (reference: SceneReference) => void;
   readonly onClear: () => void;
   readonly onCardSize: (size: CardSizeMm) => void;
+  readonly onNotCard: () => void;
 }
 
 const round1 = (n: number): number => Math.round(n * 10) / 10;
@@ -85,7 +86,9 @@ function Measured({ scene }: { readonly scene: SceneTrace }) {
     }
     case 'ruler':
       lines.push({
-        text: t('binDesigner.cutouts.traceView.scale.ruler', { length: reference.ruler.lengthMm }),
+        text: reference.ruler.fromTool
+          ? t('scan.toolLengthMeasured', { length: Math.round(reference.ruler.lengthMm * 10) / 10 })
+          : t('binDesigner.cutouts.traceView.scale.ruler', { length: reference.ruler.lengthMm }),
         tone: 'text-success',
       });
       break;
@@ -134,6 +137,7 @@ export function ScalePanel({
   onApply,
   onClear,
   onCardSize,
+  onNotCard,
 }: ScalePanelProps) {
   const t = useTranslation();
   const fieldId = useId();
@@ -271,6 +275,17 @@ export function ScalePanel({
             />
           )}
           <div className="flex flex-wrap gap-2">
+            {scene.reference?.kind === 'card' && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={disabled}
+                onClick={onNotCard}
+              >
+                {t('scan.notCard')}
+              </Button>
+            )}
             <Button
               type="button"
               variant="secondary"

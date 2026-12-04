@@ -27,6 +27,8 @@ interface TraceCanvasProps {
   readonly onMarks: (marks: readonly Point[]) => void;
   /** Drawn over the photo in its own pixels, panned and zoomed with it. */
   readonly overlay?: ReactNode;
+  /** The listed tool the reader points at. */
+  readonly pointed?: number | null;
 }
 
 /** Screen pixels a press may travel and still count as a click. */
@@ -69,6 +71,7 @@ export function TraceCanvas({
   onRegion,
   onMarks,
   overlay,
+  pointed = null,
 }: TraceCanvasProps) {
   const t = useTranslation();
   const box = useRef<HTMLDivElement | null>(null);
@@ -234,6 +237,8 @@ export function TraceCanvas({
           keepHoles={keepHoles}
           side={side}
           badgeRadius={BADGE_PX / view.scale}
+          labelled={!marking}
+          pointed={pointed}
         />
         {overlay}
         <svg

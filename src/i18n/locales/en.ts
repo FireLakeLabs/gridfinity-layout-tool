@@ -13,8 +13,9 @@
  *   'layers.binCount_one': '{count} bin', 'layers.binCount_other': '{count} bins'
  *   → t('layers.binCount', { count })
  *
- * NOTE: Gridfinity-specific terms stay in English across all locales:
- *   bin, drawer, layer, staging/stash, grid unit, height unit, print bed, Gridfinity
+ * NOTE: Use the term a locale already uses for a domain word. Most locales have
+ *   their own word for a bin (fr "bac", ja "ビン"), and some keep "bin" (cs).
+ *   "Gridfinity" stays in English.
  */
 
 const en: Record<string, string> = {
@@ -1165,7 +1166,7 @@ const en: Record<string, string> = {
   'settings.languageHint': 'Choose your preferred language',
   'settings.measureUnit': 'Measure in',
   'settings.measureUnitHint':
-    'The unit for drawer and baseplate sizes that you type. Grid sizes stay in grid units.',
+    'The unit for drawer and baseplate sizes that you type, and for bin and compartment sizes in the bin designer. Grid sizes stay in grid units.',
   'settings.measureUnit.mm': 'Millimeters',
   'settings.measureUnit.cm': 'Centimeters',
   'settings.measureUnit.in': 'Inches',
@@ -1300,7 +1301,7 @@ const en: Record<string, string> = {
   'stackSolver.rowStacked': '{count} stacked',
   'stackSolver.rowFit': '{units}u · {total}mm · {slack}mm spare',
   'stackSolver.rowNoFit': 'Nothing fits',
-  'stackSolver.overlayPitch': 'stacks +{pitch}mm',
+  'stackSolver.overlayPitch': 'stacks +{pitch} {unit}',
 
   // Drawer ceiling: does the printed layout clear the lid?
   'drawerCeiling.overflow': 'Tallest stack stands {over} {unit} above your measured drawer',
@@ -1312,15 +1313,15 @@ const en: Record<string, string> = {
 
   // Assembled height breakdown
   'assembledHeight.title': 'Assembled height',
-  'assembledHeight.segmentLabel': '{label} {mm}mm',
+  'assembledHeight.segmentLabel': '{label} {value} {unit}',
   'assembledHeight.baseplate': 'Baseplate',
   'assembledHeight.bin': 'Bin',
   'assembledHeight.stackingLip': 'Stacking lip',
   'assembledHeight.lid': 'Lid above lip',
   'assembledHeight.lidStackGrid': 'Stack grid',
-  'assembledHeight.nestedNote': '{plate}mm plate, bin sinks {nested}mm into it',
-  'assembledHeight.fits': 'Fits drawer, {slack}mm to spare',
-  'assembledHeight.overflows': '{over}mm taller than drawer',
+  'assembledHeight.nestedNote': '{plate} {unit} plate, bin sinks {nested} {unit} into it',
+  'assembledHeight.fits': 'Fits drawer, {slack} {unit} to spare',
+  'assembledHeight.overflows': '{over} {unit} taller than drawer',
 
   'settings.copiedFromLayout': 'Defaults copied from current layout',
   'settings.confirmResetAll': 'Reset all settings to their defaults? This cannot be undone.',
@@ -1820,6 +1821,10 @@ const en: Record<string, string> = {
   'scan.cardMeasured': 'Measured to scale from your card.',
   'scan.gridMeasured': 'Measured to scale from the calibration sheet.',
   'scan.paperMeasured': 'Measured to scale from the sheet of paper.',
+  'scan.toolLengthMeasured': 'Measured to scale from a tool’s length ({length} mm).',
+  'scan.notCard': 'That’s not a card',
+  'scan.reference.card': 'Card',
+  'scan.reference.sheet': 'Paper',
   'scan.paper.notPaper': 'Not paper',
   'scan.paper.hint': 'Every size comes from this sheet. Check that the paper size is right.',
   'scan.gridDetail': '{count} markers · fit agrees within {rms} mm',
@@ -1868,6 +1873,12 @@ const en: Record<string, string> = {
   'scan.review.toolLabel': 'Tool {index}',
   'scan.review.remove': 'Remove',
   'scan.review.removeTool': 'Remove tool {index}',
+  'scan.review.setLength': 'Set length',
+  'scan.review.setLengthTool': 'Set the length of tool {index}',
+  'scan.review.lengthLabel': 'Length of tool {index} (mm)',
+  'scan.review.lengthApply': 'Set',
+  'scan.review.lengthHint': 'Measure its longest side. Every size in the photo comes from it.',
+  'scan.review.lengthInvalid': 'Type a length above 0.',
   'scan.review.undo': 'Undo',
   'scan.review.keepHoles': 'Keep holes',
   'scan.review.keepHolesHint':
@@ -2399,6 +2410,8 @@ const en: Record<string, string> = {
   'binDesigner.tabInset': 'Tab inset',
   'binDesigner.tabBothCollisionWarning':
     'Not enough depth for both tabs in this compartment. Reduce Depth or Inset.',
+  'binDesigner.tabTooHighWarning':
+    'Tab height is above the top of this bin, so the bin has no tabs. Reduce Tab height.',
   'binDesigner.tabAutoFix': 'Auto-fix',
   'binDesigner.alignment.left': 'Left',
   'binDesigner.alignment.center': 'Center',
@@ -3858,6 +3871,7 @@ const en: Record<string, string> = {
   'binDesigner.cutouts.section.label': 'Label',
   'binDesigner.cutouts.section.repeat': 'Repeat',
   'binDesigner.cutouts.section.color': 'Color',
+  'binDesigner.cutouts.section.spacing': 'Spacing',
   'binDesigner.cutouts.color.surface': 'Painted surface',
   'binDesigner.cutouts.color.off': 'Off',
   'binDesigner.cutouts.color.floor': 'Floor',
@@ -3922,7 +3936,9 @@ const en: Record<string, string> = {
   'binDesigner.cutouts.repeat.hint':
     'Repeating the same cutout? Repeat builds a whole grid or ring from one shape.',
   'binDesigner.cutouts.dragToDraw': 'Drag to draw shape',
-  'binDesigner.cutouts.snapToGrid': 'Snap to grid',
+  'binDesigner.cutouts.snap': 'Snap',
+  'binDesigner.cutouts.snapHint':
+    'Cutouts snap to the grid. Their edges and centers also snap to other cutouts and to the bin. Hold {mod} while you drag to place a cutout freely.',
   'binDesigner.cutouts.width': 'Width',
   'binDesigner.cutouts.depth': 'Depth',
   'binDesigner.cutouts.positionX': 'X position',
@@ -3998,6 +4014,16 @@ const en: Record<string, string> = {
     'The recess above the fill keeps its depth, so the fill grows when the bin gets taller.',
   'binDesigner.cutouts.fillHintFloor':
     'The fill keeps its height, so pocket depths survive a change to the bin height.',
+  'binDesigner.cutouts.keepApart': 'Keep cutouts apart',
+  'binDesigner.cutouts.spacingGap': 'Gap',
+  'binDesigner.cutouts.spacingMeasureFrom': 'Measure from',
+  'binDesigner.cutouts.spacingFeatureEdge': 'Feature edge',
+  'binDesigner.cutouts.spacingHoleEdge': 'Hole edge',
+  'binDesigner.cutouts.spacingHint':
+    'The print checks flag a cutout set to keep apart when it comes closer than the gap to another cutout, or to a wall of a rectangular bin. A negative gap lets it reach that far in. A drag, a resize or an arrow key stops it at the gap. Hold Ctrl (Cmd on a Mac) to drag or resize it past.',
+  'binDesigner.cutouts.spacingBinDefault': 'Bin default',
+  'binDesigner.cutouts.spacingKeepApart': 'Keep apart',
+  'binDesigner.cutouts.spacingCanOverlap': 'Can overlap',
   'binDesigner.cutouts.cornerRadius': 'Corner radius',
   'binDesigner.cutouts.lean': 'Lean',
   'binDesigner.cutouts.cradle': 'Cradle',
@@ -4346,7 +4372,7 @@ const en: Record<string, string> = {
   'binDesigner.cutouts.scanImport.scaleLabelLongest': 'Real-world length of the longest tool (mm)',
   'binDesigner.cutouts.scanImport.scaleHelp':
     'Enter the measured length so the cutout prints to scale.',
-  'binDesigner.cutouts.scanImport.resultSize': '≈ {width} × {depth} mm',
+  'binDesigner.cutouts.scanImport.resultSize': '≈ {width} × {depth} {unit}',
   'binDesigner.cutouts.scanImport.add': 'Add to bin',
   'binDesigner.cutouts.scanImport.added_one': 'Added {count} cutout. Scan another, or tap Done.',
   'binDesigner.cutouts.scanImport.added_other': 'Added {count} cutouts. Scan another, or tap Done.',
@@ -4530,6 +4556,14 @@ const en: Record<string, string> = {
   'binDesigner.cutoutEditor.checks.island':
     'An island in {a} is only {mm} mm across at the top once clearance and the entry edge are taken off',
   'binDesigner.cutoutEditor.checks.islandFix': 'Remove thin islands',
+  'binDesigner.cutoutEditor.checks.apart':
+    '{a} and {b} are {mm} mm apart, closer than the keep-apart gap',
+  'binDesigner.cutoutEditor.checks.apartOverlap':
+    '{a} and {b} overlap by {mm} mm, more than the keep-apart gap allows',
+  'binDesigner.cutoutEditor.checks.apartWall':
+    '{a} is {mm} mm from the wall, closer than the keep-apart gap',
+  'binDesigner.cutoutEditor.checks.apartWallPast':
+    '{a} reaches {mm} mm past the wall line, more than the keep-apart gap allows',
   'binDesigner.cutoutEditor.checks.more': 'Show {count} more',
   'binDesigner.cutoutEditor.checks.fewer': 'Show fewer',
   'binDesigner.cutoutEditor.offBoardWarning_one': '{count} cutout will be clipped',
@@ -4857,7 +4891,7 @@ const en: Record<string, string> = {
     'Compartments snap to this grid, and every empty cell prints as its own pocket.',
   'binDesigner.bento.gridSetupCellSize': '{w} × {d} mm cells',
   'binDesigner.bento.gridSetupCustomHint': 'Need something else? Set columns and rows above.',
-  'binDesigner.bento.interiorReadout': 'Interior {width} × {depth} mm',
+  'binDesigner.bento.interiorReadout': 'Interior {width} × {depth} {unit}',
   'binDesigner.bento.quickstart.title': 'Building a bento',
   'binDesigner.bento.quickstart.draw': 'Drag on the grid to draw a compartment.',
   'binDesigner.bento.quickstart.moveResize':
@@ -4867,8 +4901,8 @@ const en: Record<string, string> = {
   'binDesigner.bento.quickstart.stash':
     'Drop a compartment on the shelf below to set it aside; drag it back anytime.',
   'binDesigner.bento.canvasLabel': 'Bento canvas, {cols} columns by {rows} rows',
-  'binDesigner.bento.compartmentSize': '{width} × {depth} mm',
-  'binDesigner.bento.sizeMm': '{w} × {d} mm',
+  'binDesigner.bento.compartmentSize': '{width} × {depth} {unit}',
+  'binDesigner.bento.sizePair': '{w} × {d} {unit}',
   'binDesigner.bento.resizeHandle': 'Resize compartment ({handle})',
   'binDesigner.bento.stashTitle': 'Stash',
   'binDesigner.bento.stashDropHint': 'Release to stash this compartment',
@@ -5261,9 +5295,9 @@ const en: Record<string, string> = {
     'Click a point on the model. Shift+drag measures without the tool.',
   'binDesigner.measure.hintSecond': 'Click the second point. Orbit freely in between.',
   'binDesigner.measure.hintThickness': 'Click a face to measure through to the far side.',
-  'binDesigner.measure.distanceValue': '{mm}mm',
-  'binDesigner.measure.thicknessValue': '{mm}mm thick',
-  'binDesigner.measure.deltas': 'X {dx}  Y {dy}  Z {dz}',
+  'binDesigner.measure.distanceValue': '{value} {unit}',
+  'binDesigner.measure.thicknessValue': '{value} {unit} thick',
+  'binDesigner.measure.deltas': 'X {dx}  Y {dy}  Z {dz} {unit}',
   'binDesigner.measure.clear': 'Clear',
   'binDesigner.measure.exit': 'Exit the measuring tool',
   'binDesigner.toggleXrayKeyboardShortcut': 'Toggle X-ray mode, keyboard shortcut X',
@@ -5606,6 +5640,7 @@ const en: Record<string, string> = {
   'baseplate.isoView': 'Iso',
   'baseplate.connectors.label': 'Connectors',
   'baseplate.connectors.none': 'None',
+  'baseplate.connectors.noRoom': 'A key or clip needs a seam longer than one cell.',
   'baseplate.connectors.snapClipNoStack': "Can't be vertically stacked",
   'baseplate.connectors.snapClipTooThin':
     'A low-profile plate is too thin for clips. Turn on magnets or a solid floor.',

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Cutout } from '@/shared/types/bin';
+import { trapezoidBox } from './cutoutTrapezoid';
 import { surfaceOpening } from './leanedOpening';
 
 const rect = (overrides: Partial<Cutout> = {}): Cutout => ({
@@ -26,6 +27,15 @@ const bounds = (c: Cutout, depth = c.cutDepth) => {
     minY: Math.min(...pts.map((p) => p[1])),
     maxY: Math.max(...pts.map((p) => p[1])),
   };
+};
+
+const inside = (ring: readonly (readonly number[])[], x: number, y: number): boolean => {
+  let crossings = 0;
+  ring.forEach(([ax, ay], i) => {
+    const [bx, by] = ring[(i + 1) % ring.length];
+    if (ay > y !== by > y && x < ax + ((y - ay) * (bx - ax)) / (by - ay)) crossings++;
+  });
+  return crossings % 2 === 1;
 };
 
 const cos80 = Math.cos((80 * Math.PI) / 180);
@@ -59,10 +69,131 @@ describe('surfaceOpening', () => {
     expect(b.maxY - b.minY).toBeCloseTo(8 / cos80, 6);
   });
 
-  it('opens at the rim above the mouth when the pocket has an entry edge', () => {
+  it('grows by the entry edge on every side, and past the upright wall on the lean side', () => {
     const b = bounds(rect({ leanDeg: 80, chamferWidth: 1 }));
-    expect(b.minY).toBeCloseTo(3 - 4 / cos80, 6);
-    expect(b.maxY).toBeCloseTo(3 + 3 / cos80, 6);
+    expect(b.minX).toBeCloseTo(-1, 6);
+    expect(b.maxX).toBeCloseTo(13, 6);
+    expect(b.minY).toBeCloseTo(3 - 3 / cos80 - 1, 6);
+    expect(b.maxY).toBeCloseTo(3 + 3 / cos80 + tan80 + 1, 6);
+    const back = bounds(rect({ leanDeg: -80, chamferWidth: 1 }));
+    expect(back.minY).toBeCloseTo(3 - 3 / cos80 - tan80 - 1, 6);
+    expect(back.maxY).toBeCloseTo(3 + 3 / cos80 + 1, 6);
+  });
+
+  it('opens one hole when the upright wall stands farther along the lean than the rim reaches', () => {
+    const narrow = rect({ width: 20, depth: 2, leanDeg: 80, chamferWidth: 5 });
+    expect(surfaceOpening(narrow, narrow.cutDepth)).toHaveLength(1);
+    const b = bounds(narrow);
+    expect(b.minY).toBeCloseTo(1 - 1 / cos80 - 5, 4);
+    expect(b.maxY).toBeCloseTo(1 + 1 / cos80 + 5 + 5 * tan80, 4);
+  });
+
+  it('leaves no fin where the rim comes to a point across the lean', () => {
+    const hexagon = rect({
+      shape: 'polygon',
+      sides: 6,
+      width: 20,
+      depth: 17.32,
+      leanDeg: 45,
+      chamferWidth: 2,
+    });
+    const ring = surfaceOpening(hexagon, hexagon.cutDepth)?.[0][0] ?? [];
+    const tip = 20 + 2;
+    const halfStand = (2 * Math.tan(Math.PI / 4)) / 2;
+    expect(inside(ring, tip - 0.2, 17.32 / 2 + halfStand)).toBe(true);
+  });
+
+  it('keeps a knife edge on a path whose rim would cross itself when swept', () => {
+    const corner = (x: number, y: number) => ({
+      x,
+      y,
+      handleIn: null,
+      handleOut: null,
+      symmetric: false,
+    });
+    const slotted = (gap: number): Cutout =>
+      rect({
+        shape: 'path',
+        width: 20,
+        depth: 20,
+        leanDeg: 27,
+        chamferWidth: 1,
+        path: [
+          corner(0, 0),
+          corner(20, 0),
+          corner(20, 10 - gap / 2),
+          corner(5, 10 - gap / 2),
+          corner(5, 10 + gap / 2),
+          corner(20, 10 + gap / 2),
+          corner(20, 20),
+          corner(0, 20),
+        ],
+      });
+    const cos27 = Math.cos((27 * Math.PI) / 180);
+    const tan27 = Math.tan((27 * Math.PI) / 180);
+    expect(bounds(slotted(2.1)).maxY).toBeCloseTo(10 + 10 / cos27 + 1, 4);
+    expect(bounds(slotted(6)).maxY).toBeCloseTo(10 + 10 / cos27 + 1 + tan27, 4);
+  });
+
+  it('grows a circle by the edge along both of its axes', () => {
+    const circle = rect({
+      shape: 'circle',
+      width: 16,
+      depth: 16,
+      leanDeg: 60,
+      chamferWidth: 2,
+    });
+    const b = bounds(circle);
+    const cos60 = Math.cos((60 * Math.PI) / 180);
+    expect(b.maxX - b.minX).toBeCloseTo(16 + 4, 1);
+    expect(b.maxY - b.minY).toBeCloseTo(16 / cos60 + 2 * Math.tan((60 * Math.PI) / 180) + 4, 1);
+  });
+
+  it('opens a trapezoid as wide as its rim is cut', () => {
+    const trapezoid = rect({
+      shape: 'trapezoid',
+      width: 20,
+      depth: 30,
+      taper: 0.4,
+      cornerRadius: 2,
+      leanDeg: -30,
+      chamferWidth: 1.5,
+    });
+    const b = bounds(trapezoid);
+    const cos30 = Math.cos((30 * Math.PI) / 180);
+    expect(b.maxX - b.minX).toBeCloseTo(trapezoidBox(trapezoid, 1.5).width, 1);
+    expect(b.maxY - b.minY).toBeCloseTo(30 / cos30 + 1.5 * Math.tan((30 * Math.PI) / 180) + 3, 1);
+  });
+
+  it('still ends at the floor of a shallow pocket with an entry edge', () => {
+    const b = bounds(rect({ leanDeg: 80, cutDepth: 5, chamferWidth: 1 }));
+    expect(b.minY).toBeCloseTo(3 - 3 / cos80 - 1, 6);
+    expect(b.maxY).toBeCloseTo(3 + 5 / Math.sin((80 * Math.PI) / 180), 6);
+    expect(b.maxX).toBeCloseTo(13, 6);
+  });
+
+  it('widens only the half the floor tips away from on a path with islands', () => {
+    const corner = (x: number, y: number) => ({
+      x,
+      y,
+      handleIn: null,
+      handleOut: null,
+      symmetric: false,
+    });
+    const path = rect({
+      shape: 'path',
+      width: 20,
+      depth: 20,
+      leanDeg: 60,
+      chamferWidth: 1,
+      path: [corner(0, 0), corner(20, 0), corner(20, 20), corner(0, 20)],
+      holes: [[corner(8, 8), corner(12, 8), corner(12, 12), corner(8, 12)]],
+    });
+    const region = surfaceOpening(path, path.cutDepth);
+    expect(region?.[0]).toHaveLength(2);
+    const ys = (region?.[0][0] ?? []).map((p) => p[1]);
+    expect(Math.min(...ys)).toBeCloseTo(10 - 11 / Math.cos((60 * Math.PI) / 180), 4);
+    expect(Math.max(...ys)).toBeCloseTo(10 + 10 / Math.cos((60 * Math.PI) / 180), 4);
   });
 
   it('keeps a path island out of the opening', () => {

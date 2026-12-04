@@ -30,6 +30,7 @@ import {
 } from '@/features/bin-designer/utils/binDimensions';
 import { lidCutoutHostFace, lidCutoutWindow } from '@/shared/utils/lidCutoutPlan';
 import { useCutoutInteraction } from '../panel/CutoutsSection/useCutoutInteraction';
+import { useSpacingRule } from '../panel/CutoutsSection/useSpacingRule';
 import {
   getOffBoardCutoutIds,
   centerOffBoardCutouts,
@@ -176,7 +177,7 @@ export function CutoutWorkspace() {
   // there is no tapered wall to clip against, and a polygon lid never reaches the
   // editor because `lidCutoutsAllowed` refuses one.
   const taperBand = isLid ? null : cutoutTaperBand(params);
-  const leanFrame = useMemo(() => (isLid ? undefined : cutoutDepthFrame(params)), [isLid, params]);
+  const depthFrame = useMemo(() => (isLid ? undefined : cutoutDepthFrame(params)), [isLid, params]);
   const boardMask = isLid ? undefined : params.cellMask;
   // On the lid, put the bin's interior on screen as a dashed underlay. The two
   // frames are deliberately separate (a shared origin would be one more
@@ -216,6 +217,7 @@ export function CutoutWorkspace() {
     }),
     [binWidth, binDepth, boardMask, maskCellSize, lidWindow, meshAssets]
   );
+  const spacing = useSpacingRule(params, cutoutBoard, isLid);
 
   const offBoardIds = useMemo(
     () => getOffBoardCutoutIds(cutouts, cutoutBoard),
@@ -517,7 +519,7 @@ export function CutoutWorkspace() {
     openContextMenu,
     closeContextMenu,
     rulerMeasurement,
-    rulerZoomRef,
+    zoomRef,
     undoWithToast,
     redoWithToast,
   } = useCutoutInteraction({
@@ -546,6 +548,7 @@ export function CutoutWorkspace() {
     gridSize,
     cellMask: boardMask,
     maskCellSize,
+    spacing,
   });
 
   const splitDrawingId =
@@ -903,7 +906,7 @@ export function CutoutWorkspace() {
                 binDepth={binDepth}
                 cellMask={boardMask}
                 taperBand={taperBand}
-                leanFrame={leanFrame}
+                depthFrame={depthFrame}
                 referenceOutline={binInteriorReference}
                 lidWindow={lidWindow}
                 canvasWidth={canvasWidth}
@@ -937,7 +940,7 @@ export function CutoutWorkspace() {
                 externalZoom={zoom}
                 externalCameraCenter={cameraCenter}
                 rulerMeasurement={rulerMeasurement}
-                rulerZoomRef={rulerZoomRef}
+                zoomRef={zoomRef}
                 sceneOverlay={library.sceneOverlay}
                 ghostMarks={ghostMarks}
                 board={cutoutTarget}

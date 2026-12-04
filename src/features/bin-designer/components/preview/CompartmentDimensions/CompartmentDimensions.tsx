@@ -20,15 +20,15 @@ import { Line, Text } from '@react-three/drei';
 import { useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useDisplayedDesigner } from '@/features/bin-designer/store/displayedDesign';
-import { binDimensions } from '@/features/bin-designer/utils/binDimensions';
+import { binDimensions, cutoutInterior } from '@/features/bin-designer/utils/binDimensions';
 import {
   compartmentCavityExact,
-  formatCompactMm,
   shownCompartmentIds,
 } from '@/features/bin-designer/utils/compartmentDimensions';
 import type { CompartmentConfig } from '@/features/bin-designer/types';
 import { calculateDividerHeight, resolveCompartmentDividerHeight } from '@/shared/utils/slotMath';
 import { useThreeColors } from '@/shared/hooks/useThemeEffect';
+import { useMeasureUnit } from '@/shared/hooks/useMeasureUnit';
 
 // Proportions scaled down from BinDimensions (compartments are smaller than
 // the whole bin, so caps/labels need to be tighter to stay legible).
@@ -47,10 +47,6 @@ const NARROW_CAVITY = 20;
 
 type Vec3 = [number, number, number];
 
-function formatMm(value: number): string {
-  return `${formatCompactMm(value)}mm`;
-}
-
 interface DimensionFrame {
   readonly compartments: CompartmentConfig;
   readonly innerW: number;
@@ -58,11 +54,13 @@ interface DimensionFrame {
   readonly wallHeight: number;
   readonly floorZ: number;
   readonly stackingLip: boolean;
+  /** A size in mm as the label reads it, in the user's unit. */
+  readonly label: (mm: number) => string;
 }
 
 /** The lines and labels for one compartment's cavity, or null when it has none to show. */
 function dimensionGeometry(frame: DimensionFrame, id: number) {
-  const { compartments, innerW, innerD, wallHeight, floorZ, stackingLip } = frame;
+  const { compartments, innerW, innerD, wallHeight, floorZ, stackingLip, label: formatMm } = frame;
   const cavity = compartmentCavityExact(compartments, id, innerW, innerD);
   if (!cavity) return null;
 
@@ -79,14 +77,15 @@ function dimensionGeometry(frame: DimensionFrame, id: number) {
   const autoHeight = calculateDividerHeight({ height: 'auto' }, wallHeight, stackingLip);
   const dividerH = resolveCompartmentDividerHeight(compartments.dividerHeight, autoHeight);
   const topZ = floorZ + dividerH;
-  const midZ = floorZ + dividerH / 2;
   // Seen from above, the height line is a point at the corner. The label
   // takes the row behind the width label, right of the depth label's
   // column; a narrow cavity has no room there, so it sits in front of
-  // the opening, clear of both labels inside.
+  // the opening, clear of both labels inside. It lies in the plane of the
+  // other two: lower down, it slides onto the width label as the camera
+  // tips toward the front.
   const heightLabelPos: Vec3 = narrow
-    ? [cx, yFront - LABEL_GAP, midZ]
-    : [xLeft + LABEL_GAP + FONT_SIZE, yFront + LABEL_GAP + LINE_STEP, midZ];
+    ? [cx, yFront - LABEL_GAP, topZ]
+    : [xLeft + LABEL_GAP + FONT_SIZE, yFront + LABEL_GAP + LINE_STEP, topZ];
 
   // All three measurement lines meet at the compartment's front-left-top
   // corner (the near corner from the default camera). Labels and end-caps sit
@@ -164,8 +163,12 @@ export function CompartmentDimensions() {
     }))
   );
   const colors = useThreeColors();
+  const { readoutValue, symbol } = useMeasureUnit();
 
-  const { innerW, innerD, wallHeight, floorZ } = binDimensions(params);
+  const { wallHeight, floorZ } = binDimensions(params);
+  // The grid lies over the interior as the generator builds it: an overhang
+  // widens it, and a pull tab wall narrows it and moves its centre.
+  const { innerW, innerD, offsetX, offsetY } = cutoutInterior(params);
   const { compartments, base } = params;
   const ids = shownCompartmentIds(
     { showAllCompartmentSizes, pinnedCompartmentId, pinnedCompartmentCells, hoveredCompartmentId },
@@ -182,6 +185,7 @@ export function CompartmentDimensions() {
       wallHeight,
       floorZ,
       stackingLip: base.stackingLip,
+      label: (mm: number) => `${readoutValue(mm)} ${symbol}`,
     };
     return key === ''
       ? []
@@ -189,7 +193,17 @@ export function CompartmentDimensions() {
           const geometry = dimensionGeometry(frame, Number(id));
           return geometry ? [{ id: Number(id), geometry }] : [];
         });
-  }, [key, compartments, innerW, innerD, wallHeight, floorZ, base.stackingLip]);
+  }, [
+    key,
+    compartments,
+    innerW,
+    innerD,
+    wallHeight,
+    floorZ,
+    base.stackingLip,
+    readoutValue,
+    symbol,
+  ]);
 
   if (geometries.length === 0) return null;
 
@@ -208,7 +222,7 @@ export function CompartmentDimensions() {
   };
 
   return (
-    <group>
+    <group position={[offsetX, offsetY, 0]}>
       {geometries.map(({ id, geometry }) => (
         <DimensionSet
           key={id}

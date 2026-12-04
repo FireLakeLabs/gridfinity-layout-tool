@@ -62,7 +62,11 @@ Cutting for standard hardware? For a polygon or a circle, the <Ui k="binDesigner
 
 A trapezoid has a <Ui k="binDesigner.cutouts.topWidth" /> and a <Ui k="binDesigner.cutouts.bottomWidth" /> in <Ui k="binDesigner.cutouts.section.shape" />. Either end can be the narrow one. The height in <Ui k="binDesigner.cutouts.section.transform" /> is its length, and <Ui k="binDesigner.cutouts.cornerRadius" /> rounds its corners.
 
-To nudge a cutout, use the arrow keys: each press moves it 0.5 mm, or 5 mm with <kbd>Shift</kbd>. To line cutouts up on a grid, turn on <Ui k="binDesigner.cutouts.snapToGrid" /> in the toolbar.
+To nudge a cutout, use the arrow keys: each press moves it 0.5 mm, or 5 mm with <kbd>Shift</kbd>.
+
+<Ui k="binDesigner.cutouts.snap" /> in the toolbar lines cutouts up while you drag or resize them. A cutout snaps to the grid, and its edges and center snap to the edges and centers of other cutouts and of the bin. When you resize a cutout with no rotation, the edge you drag snaps the same way. A faint dashed line shows when an edge or center comes near a line. The line turns solid, with a small circle at each end, when the edge or center is on it. To place or size a cutout freely, hold <kbd>Ctrl</kbd> (<kbd>⌘</kbd> on a Mac) while you drag.
+
+When you drag a cutout along a row, it also snaps to even spacing. It snaps where the spaces on its two sides are equal. It also snaps where a space beside it matches a space between two other cutouts in the row. The bin walls count as neighbors. A bracket with the size in mm marks each space that matches.
 
 ## Set the depth
 
@@ -88,6 +92,8 @@ Open <Ui k="binDesigner.cutouts.section.fit" />:
 - <Ui k="binDesigner.cutouts.clearance" /> makes the cutout larger so a part drops in. It goes from 0 to 5 mm. A circle, polygon, slot or trapezoid gets the value in total, half on each side. A pen shape grows by the value on each side.
 - <Ui k="binDesigner.cutouts.entryProfile" /> sets the shape of the top edge. <Ui k="binDesigner.cutouts.entryProfile.chamfer" /> is a 45° bevel that guides bits and sockets in. <Ui k="binDesigner.cutouts.entryProfile.round" /> is a smooth curve for tools that you lift out by hand.
 
+A cutout with an entry edge gets a dashed line on the board. The line shows the hole at the top surface, with the clearance and the entry edge. When the dashed lines of two cutouts touch, the two cutouts cut one hole.
+
 New circles, polygons, slots, trapezoids and pen shapes start with 0.4 mm of clearance and a small chamfer. For a 1/4 inch hex bit (6.35 mm), the hole is 6.75 mm across the flats. That leaves room for a printed hole that comes out a little small. For a bit that must not move, lower the clearance to 0.2 mm.
 
 Not sure? Keep the start, and [print a fit test](./print-checks#print-a-fit-test) before the whole bin. A rectangle has no clearance setting: it cuts to the size that you set. To find the clearance that suits your printer, see [Fit and tolerances](../printing/fit-and-tolerances).
@@ -99,6 +105,10 @@ To round the floor edges, set <Ui k="binDesigner.cutouts.scoopRadius" /> in <Ui 
 <Ui k="binDesigner.cutouts.lean" /> tilts the cutout up to 80° in each direction, so an item slides in at a slope. The <Ui k="binDesigner.cutouts.rotation" /> sets the direction of the tilt. The Layout Tool measures the depth along the tilt. Lean works on rectangles, circles, polygons, slots, trapezoids and pen shapes.
 
 A steep lean lets a long tool lie in a shallow bin. The hole in the top gets longer as the lean gets steeper: at 80°, it is almost 6 times the length of the shape you draw. A dashed outline on the board shows the real hole.
+
+With an <Ui k="binDesigner.cutouts.entryProfile" />, the wall on the side that the cutout leans toward stands straight up for the size of the edge. The edge then meets a square corner on that side, as on a cutout with no lean. So the plastic over the item has no thin, sharp lip. This makes that side of the hole wider: by the size of the edge at 45°, by about 1.7 times that size at 60°, and by about 5.7 times that size at 80°. An outline from the pen, an import or a scan can have a narrow gap across the lean. If the wider hole closes that gap, the outline keeps the thin lip.
+
+A leaning cutout keeps the depth that you set, so you can set it to the length of the tool. When the bin is not deep enough for all of it, the floor of the bin cuts off its end at the slope. On a flat base, that end can open through the bottom. The [print checks](./print-checks#cutouts-that-are-too-deep) show how much of it the bin has room for.
 
 ## Open a cutout through a wall
 

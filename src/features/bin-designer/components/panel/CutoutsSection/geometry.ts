@@ -4,7 +4,8 @@
  * The implementation is split across focused modules:
  *   - `geometryCore`       — dependency-free primitives (bounds, rotation, snap)
  *   - `geometryResize`     — resize-handle math + cursor lookup
- *   - `geometryAlignment`  — alignment guides + distribute/center
+ *   - `geometryAlignment`  — distribute/center
+ *   - `alignmentSnap`      — smart guides and the snap onto them
  *   - `geometryFlips`      — horizontal/vertical flip helpers
  *
  * The siblings import only from `geometryCore` so the facade stays free
@@ -32,21 +33,33 @@ export {
   MIN_CUTOUT_SIZE,
   calculateCutoutResize,
   constrainGroupDrag,
+  resizeAnchor,
   clampCornerRadius,
   getResizeCursor,
   type StartRect,
 } from './geometryResize';
 export {
-  GUIDE_SNAP_THRESHOLD,
-  findAlignmentGuides,
   distributeHorizontally,
   distributeVertically,
   centerInBin,
   centerSelectionInBin,
   CENTER_ACTIONS,
-  type AlignmentGuide,
   type CenterAxis,
 } from './geometryAlignment';
+export {
+  GUIDE_NEAR_PX,
+  GUIDE_SNAP_PX,
+  alignmentTargets,
+  snapToTargets,
+  findAlignmentGuides,
+  guidesAt,
+  nearestTarget,
+  type AlignmentGuide,
+  type AlignmentTargets,
+  type GuideState,
+  type LineGuide,
+} from './alignmentSnap';
+export { findGapGuides, gapPull, spacingOf, type GapGuide, type Spacing } from './equalGaps';
 export {
   flipCutoutHorizontal,
   flipCutoutVertical,

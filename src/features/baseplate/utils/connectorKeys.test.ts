@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { countConnectorKeys, computeSeamJunctions } from './connectorKeys';
+import { gridUnits } from '@gridfinity/branded-types';
+import {
+  countConnectorKeys,
+  computeSeamJunctions,
+  marginSeamsHaveKeyRoom,
+  someSplitSeamHasNoRoom,
+  splitSeamsHaveNoRoom,
+} from './connectorKeys';
 import { computeBaseplateTiling } from './splitPlanner';
 import type { ResolvedBaseplateParams } from '@/shared/types/bin';
 
@@ -321,5 +328,88 @@ describe('shaped-plate seam gating (#3163)', () => {
       .map((j) => j.yMm)
       .sort((a, b) => a - b);
     expect(verticalSeam).toEqual([-126, -84, -42, 42, 84]);
+  });
+});
+
+describe('splitSeamsHaveNoRoom', () => {
+  const tilingFor = (overrides: Partial<ResolvedBaseplateParams>) =>
+    computeBaseplateTiling(makeParams({ connectorNubs: true, ...overrides }), 256);
+
+  it('is true when every seam is one cell long', () => {
+    const tiling = tilingFor({ width: 12, depth: 1 });
+    expect(tiling.isSplit).toBe(true);
+    expect(splitSeamsHaveNoRoom(tiling)).toBe(true);
+  });
+
+  it('is true when every seam is a half cell long', () => {
+    expect(splitSeamsHaveNoRoom(tilingFor({ width: 12, depth: 0.5 }))).toBe(true);
+  });
+
+  it('is false once a seam is two cells long', () => {
+    expect(splitSeamsHaveNoRoom(tilingFor({ width: 12, depth: 2 }))).toBe(false);
+  });
+
+  it('is false when a seam is one and a half cells long', () => {
+    expect(splitSeamsHaveNoRoom(tilingFor({ width: 12, depth: 1.5 }))).toBe(false);
+  });
+
+  it('is false when the plate is not split', () => {
+    const tiling = tilingFor({ width: 4, depth: 1 });
+    expect(tiling.isSplit).toBe(false);
+    expect(splitSeamsHaveNoRoom(tiling)).toBe(false);
+  });
+});
+
+describe('marginSeamsHaveKeyRoom', () => {
+  // 189 mm bed: an 8-cell row splits into two 4-cell pieces.
+  const railsFor = (overrides: Partial<ResolvedBaseplateParams>) =>
+    computeBaseplateTiling(
+      makeParams({
+        width: 8,
+        depth: 1,
+        connectorNubs: true,
+        detachMargins: true,
+        detachMarginConnector: true,
+        ...overrides,
+      }),
+      4.5 * 42
+    );
+
+  it('is true when a rail runs along a piece more than one cell long', () => {
+    const tiling = railsFor({ paddingFront: 10, paddingBack: 10 });
+    expect(splitSeamsHaveNoRoom(tiling)).toBe(true);
+    expect(marginSeamsHaveKeyRoom(tiling)).toBe(true);
+  });
+
+  it('is false when every rail runs along a single cell', () => {
+    expect(marginSeamsHaveKeyRoom(railsFor({ paddingLeft: 10, paddingRight: 10 }))).toBe(false);
+  });
+
+  it('is false with no detached rail', () => {
+    expect(marginSeamsHaveKeyRoom(railsFor({ detachMargins: false }))).toBe(false);
+  });
+});
+
+describe('someSplitSeamHasNoRoom', () => {
+  const tilingFor = (overrides: Partial<ResolvedBaseplateParams>) =>
+    computeBaseplateTiling(makeParams({ connectorNubs: true, ...overrides }), 256);
+
+  it('is true when one seam is one cell long and another is longer', () => {
+    // Rows of 3 and 1: the back row's side seam is one cell, the others are not.
+    const tiling = tilingFor({
+      width: 8,
+      depth: 4,
+      splitOverride: { cols: [4, 4].map(gridUnits), rows: [3, 1].map(gridUnits) },
+    });
+    expect(splitSeamsHaveNoRoom(tiling)).toBe(false);
+    expect(someSplitSeamHasNoRoom(tiling)).toBe(true);
+  });
+
+  it('is true when every seam is one cell long', () => {
+    expect(someSplitSeamHasNoRoom(tilingFor({ width: 12, depth: 1 }))).toBe(true);
+  });
+
+  it('is false when every seam is longer than one cell', () => {
+    expect(someSplitSeamHasNoRoom(tilingFor({ width: 12, depth: 2 }))).toBe(false);
   });
 });

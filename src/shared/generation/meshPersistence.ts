@@ -96,6 +96,18 @@ const MESH_CACHE_VERSION = 'v31';
  * assembly-item previews (their own `item` segment) stay warm. The mirror of
  * {@link itemMeshCacheKey}'s segment.
  *
+ * `bin45`: a leaned pocket's wall stands upright under its entry edge on the
+ * side it leans toward, where the edge rounded a knife edge.
+ * `bin44`: under a fixed type size, only a tab caption that cannot hold the
+ * size shrinks, where its whole row shrank with it.
+ * `bin43`: a leaning pocket keeps its full length and the fill's floor clips
+ * it, where its cutter stopped at the fill depth along the lean.
+ * `bin42`: a label tab's caption centres on the part of the shelf seen from
+ * above, clear of the stacking lip or the divider it hangs from.
+ * `bin41`: a leaned pocket's entry round or chamfer follows the whole rim of
+ * its opening on the surface, where it met a narrow band at the pivot.
+ * `bin40`: an auto scoop no longer shrinks with the compartment's width along
+ * its wall, so a narrow compartment builds a larger ramp.
  * `bin39`: a moved divider gets the walls that join it to the walls at its
  * ends, and a compartment beside a wall moved straight keeps its scoop.
  * `bin38`: a slide tray's preview mesh carries the X and Y of its rail, which
@@ -170,7 +182,7 @@ const MESH_CACHE_VERSION = 'v31';
  * `bin1`: a lipless bin's sliding-lid entry window no longer ramps through the
  * rim, so its entry corners keep their full wall height.
  */
-const BIN_MESH_REVISION = 'bin39';
+const BIN_MESH_REVISION = 'bin45';
 
 /**
  * Per-kernel revision, bumped when only THAT kernel's output moves for

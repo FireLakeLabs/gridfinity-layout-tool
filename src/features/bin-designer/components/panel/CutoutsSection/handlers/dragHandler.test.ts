@@ -1,12 +1,21 @@
 import { describe, it, expect, vi } from 'vitest';
-import type { Cutout } from '@/features/bin-designer/types';
+import type { BinParams, Cutout } from '@/features/bin-designer/types';
+import { DEFAULT_BIN_PARAMS } from '@/shared/constants/bin';
 import { handleDragMove } from './dragHandler';
-import { getRotatedBounds } from '../geometry';
-import { translateCutoutPreview } from '../cutoutHelpers';
+import { spacingRule } from '../spacingLimit';
+import { getRotatedBounds, type AlignmentGuide } from '../geometry';
+import { applyCutoutPreview } from '../cutoutHelpers';
 import { getCutoutOutline } from '../cutoutOutline';
 import { pointsBounds } from '@/shared/utils/pointsBounds';
 import type { InteractionMode } from '../useCutoutInteraction';
-import type { BinBounds, PointerMoveEvent, PreviewSetters, DeadZoneRef } from './types';
+import type {
+  BinBounds,
+  PointerMoveEvent,
+  PreviewSetters,
+  DeadZoneRef,
+  GuideOptions,
+  SpacingDragRef,
+} from './types';
 
 type DraggingMode = Extract<InteractionMode, { type: 'dragging' }>;
 
@@ -67,6 +76,14 @@ function makeMode(
 
 const noopSnap = (n: number): number => n;
 const NO_DEAD_ZONE: DeadZoneRef = { current: true };
+/** No pull onto shapes, and a reach so short that only exact lines show. */
+const NO_SHAPE_SNAP: GuideOptions = { zoom: 1e6, snapToShapes: false };
+
+/** The lines among the last guides shown, without the equal-gap brackets. */
+const lineGuides = (setters: { setActiveGuides: ReturnType<typeof vi.fn> }): AlignmentGuide[] =>
+  (setters.setActiveGuides.mock.calls.at(-1)?.[0] as AlignmentGuide[]).filter(
+    (g) => g.state !== 'gap'
+  );
 
 function makeSetters() {
   let preview: Map<string, Partial<Cutout>> | null = null;
@@ -110,7 +127,8 @@ describe('handleDragMove rotation-aware clamping', () => {
       bounds,
       noopSnap,
       NO_DEAD_ZONE,
-      setters as unknown as PreviewSetters
+      setters as unknown as PreviewSetters,
+      NO_SHAPE_SNAP
     );
 
     const patch = setters.preview?.get('c-1');
@@ -138,7 +156,8 @@ describe('handleDragMove rotation-aware clamping', () => {
       bounds,
       noopSnap,
       NO_DEAD_ZONE,
-      setters as unknown as PreviewSetters
+      setters as unknown as PreviewSetters,
+      NO_SHAPE_SNAP
     );
 
     const moved = { ...cutout, ...setters.preview?.get('c-1') };
@@ -166,10 +185,11 @@ describe('handleDragMove rotation-aware clamping', () => {
       bounds,
       noopSnap,
       NO_DEAD_ZONE,
-      setters as unknown as PreviewSetters
+      setters as unknown as PreviewSetters,
+      NO_SHAPE_SNAP
     );
 
-    const moved = translateCutoutPreview(cutout, setters.preview?.get('c-1') ?? {});
+    const moved = applyCutoutPreview(cutout, setters.preview?.get('c-1') ?? {});
     const outline = pointsBounds((getCutoutOutline(moved) ?? []).flat());
     expect(outline.minY).toBeCloseTo(0, 6);
   });
@@ -193,10 +213,14 @@ describe('handleDragMove rotation-aware clamping', () => {
       bounds,
       noopSnap,
       NO_DEAD_ZONE,
-      setters as unknown as PreviewSetters
+      setters as unknown as PreviewSetters,
+      NO_SHAPE_SNAP
     );
 
-    expect(setters.setActiveGuides).toHaveBeenCalledWith([{ axis: 'y', position: 80 }]);
+    expect(lineGuides(setters)).toEqual([
+      { axis: 'x', position: 50, state: 'aligned' },
+      { axis: 'y', position: 80, state: 'aligned' },
+    ]);
   });
 
   it('draws alignment guides from where a dragged path is, not where it began', () => {
@@ -224,10 +248,14 @@ describe('handleDragMove rotation-aware clamping', () => {
       bounds,
       noopSnap,
       NO_DEAD_ZONE,
-      setters as unknown as PreviewSetters
+      setters as unknown as PreviewSetters,
+      NO_SHAPE_SNAP
     );
 
-    expect(setters.setActiveGuides).toHaveBeenCalledWith([{ axis: 'y', position: 80 }]);
+    expect(lineGuides(setters)).toEqual([
+      { axis: 'x', position: 50, state: 'aligned' },
+      { axis: 'y', position: 80, state: 'aligned' },
+    ]);
   });
 
   it('unrotated cutouts still clamp to the full bin width', () => {
@@ -249,7 +277,8 @@ describe('handleDragMove rotation-aware clamping', () => {
       bounds,
       noopSnap,
       NO_DEAD_ZONE,
-      setters as unknown as PreviewSetters
+      setters as unknown as PreviewSetters,
+      NO_SHAPE_SNAP
     );
 
     const patch = setters.preview?.get('c-1');
@@ -278,7 +307,8 @@ describe('handleDragMove with snapping on', () => {
       board,
       halfMm,
       NO_DEAD_ZONE,
-      setters as unknown as PreviewSetters
+      setters as unknown as PreviewSetters,
+      NO_SHAPE_SNAP
     );
     return setters.preview ?? new Map();
   };
@@ -352,7 +382,8 @@ describe('handleDragMove polygon-mask rejection', () => {
       L_MASK,
       noopSnap,
       NO_DEAD_ZONE,
-      setters as unknown as PreviewSetters
+      setters as unknown as PreviewSetters,
+      NO_SHAPE_SNAP
     );
 
     expect(setters.setPreview).not.toHaveBeenCalled();
@@ -376,7 +407,8 @@ describe('handleDragMove polygon-mask rejection', () => {
       L_MASK,
       noopSnap,
       NO_DEAD_ZONE,
-      setters as unknown as PreviewSetters
+      setters as unknown as PreviewSetters,
+      NO_SHAPE_SNAP
     );
 
     expect(setters.preview?.get('c-1')?.x).toBe(25);
@@ -407,7 +439,8 @@ describe('handleDragMove on an axis with no room', () => {
       bounds,
       noopSnap,
       NO_DEAD_ZONE,
-      setters as unknown as PreviewSetters
+      setters as unknown as PreviewSetters,
+      NO_SHAPE_SNAP
     );
     return setters.preview?.get(cutout.id);
   }
@@ -419,5 +452,230 @@ describe('handleDragMove on an axis with no room', () => {
 
   it('keeps clamping the axis that does have room', () => {
     expect(dragOversized(500, 5)?.x).toBeCloseTo(80, 6);
+  });
+});
+
+describe('handleDragMove snapping onto shapes and the bin', () => {
+  // A 150 mm board: its centre lines (75) sit far from every edge in play.
+  const bounds: BinBounds = {
+    binWidth: 150,
+    binDepth: 150,
+    cellMask: undefined,
+    maskCellSize: undefined,
+  };
+  const still = makeCutout({ id: 'still', x: 63, y: 100, width: 10, depth: 10 });
+  const moving = makeCutout({ x: 10, y: 10, width: 20, depth: 20 });
+
+  /** Drags `moving` so its right edge lands 1.5 mm short of `still`'s left edge (63). */
+  function dragNearStill(
+    guides: GuideOptions,
+    event: Partial<PointerMoveEvent> = {},
+    snap: (n: number) => number = noopSnap
+  ) {
+    const setters = makeSetters();
+    handleDragMove(
+      makeMode(20, 20, [['c-1', -10, -10]]),
+      { mmX: 51.5, mmY: 20, shiftKey: false, altKey: false, ...event },
+      [moving, still],
+      bounds,
+      snap,
+      NO_DEAD_ZONE,
+      setters as unknown as PreviewSetters,
+      guides
+    );
+    const guidesShown = setters.setActiveGuides.mock.calls.at(-1)?.[0] as unknown[];
+    return { patch: setters.preview?.get('c-1'), guidesShown };
+  }
+
+  it('pulls an edge onto a shape edge in reach and marks the line', () => {
+    // At zoom 2 the pull reaches 3 mm.
+    const { patch, guidesShown } = dragNearStill({ zoom: 2, snapToShapes: true });
+    expect(patch?.x).toBeCloseTo(43, 9);
+    expect(guidesShown).toContainEqual({ axis: 'x', position: 63, state: 'aligned' });
+  });
+
+  it('shows a near line past the pull reach and leaves the shape where it is', () => {
+    // At zoom 5 the pull reaches 1.2 mm and the line shows within 2.4 mm.
+    const { patch, guidesShown } = dragNearStill({ zoom: 5, snapToShapes: true });
+    expect(patch?.x).toBeCloseTo(41.5, 9);
+    expect(guidesShown).toContainEqual({ axis: 'x', position: 63, state: 'near' });
+  });
+
+  it('pulls nothing onto shapes while snapping is off', () => {
+    const { patch } = dragNearStill({ zoom: 2, snapToShapes: false });
+    expect(patch?.x).toBeCloseTo(41.5, 9);
+  });
+
+  it('skips the grid and the shapes while Ctrl or Cmd is held', () => {
+    const { patch } = dragNearStill({ zoom: 2, snapToShapes: true }, { noSnap: true }, Math.round);
+    expect(patch?.x).toBeCloseTo(41.5, 9);
+  });
+
+  it('wins over the grid on the axis it pulls', () => {
+    // The grid alone would put x on 42.
+    const { patch } = dragNearStill({ zoom: 2, snapToShapes: true }, {}, Math.round);
+    expect(patch?.x).toBeCloseTo(43, 9);
+  });
+
+  it('holds a Shift-locked axis still', () => {
+    // Moving mostly along X locks Y. Y is 1 mm from a line (31) it would
+    // otherwise pull onto.
+    const below = makeCutout({ id: 'below', x: 120, y: 31, width: 10, depth: 10 });
+    const setters = makeSetters();
+    handleDragMove(
+      makeMode(20, 20, [['c-1', -10, -10]]),
+      { mmX: 51.5, mmY: 20.4, shiftKey: true, altKey: false },
+      [moving, still, below],
+      bounds,
+      noopSnap,
+      NO_DEAD_ZONE,
+      setters as unknown as PreviewSetters,
+      { zoom: 2, snapToShapes: true }
+    );
+    expect(setters.preview?.get('c-1')?.y).toBe(10);
+  });
+
+  it('reaches a shape edge that the grid steps past', () => {
+    // A 5 mm grid puts the right edge on 60 or 65, and at zoom 6 the pull
+    // reaches 1 mm, so only the cursor's own position (62.4) is in reach of 63.
+    const toFive = (n: number): number => Math.round(n / 5) * 5;
+    const { patch } = dragNearStill({ zoom: 6, snapToShapes: true }, { mmX: 52.4 }, toFive);
+    expect(patch?.x).toBeCloseTo(43, 9);
+  });
+
+  it('holds an off-grid shape on its Shift-locked axis', () => {
+    const offGrid = makeCutout({ x: 10, y: 10.3, width: 20, depth: 20 });
+    const setters = makeSetters();
+    handleDragMove(
+      makeMode(20, 20, [['c-1', -10, -9.7]]),
+      { mmX: 51.5, mmY: 20.2, shiftKey: true, altKey: false },
+      [offGrid],
+      bounds,
+      Math.round,
+      NO_DEAD_ZONE,
+      setters as unknown as PreviewSetters,
+      { zoom: 2, snapToShapes: false }
+    );
+    expect(setters.preview?.get('c-1')?.y).toBeCloseTo(10.3, 9);
+  });
+
+  it('lines a shape up with the bin centre', () => {
+    const setters = makeSetters();
+    handleDragMove(
+      makeMode(20, 20, [['c-1', -10, -10]]),
+      { mmX: 74, mmY: 20, shiftKey: false, altKey: false },
+      [moving],
+      bounds,
+      noopSnap,
+      NO_DEAD_ZONE,
+      setters as unknown as PreviewSetters,
+      { zoom: 2, snapToShapes: true }
+    );
+    // The centre lands at 74 + 1 = 75.
+    expect(setters.preview?.get('c-1')?.x).toBeCloseTo(65, 9);
+  });
+});
+
+describe('handleDragMove equal gaps', () => {
+  const bounds: BinBounds = {
+    binWidth: 150,
+    binDepth: 150,
+    cellMask: undefined,
+    maskCellSize: undefined,
+  };
+  // Neighbours end at 20 and start at 70, so a 20 mm shape centres at 35.
+  const left = makeCutout({ id: 'left', x: 10, y: 10, width: 10, depth: 20 });
+  const right = makeCutout({ id: 'right', x: 70, y: 10, width: 10, depth: 20 });
+  const moving = makeCutout({ x: 10, y: 10, width: 20, depth: 20 });
+
+  function dragTo(mmX: number, guides: GuideOptions) {
+    const setters = makeSetters();
+    handleDragMove(
+      makeMode(20, 20, [['c-1', -10, -10]]),
+      { mmX, mmY: 20, shiftKey: false, altKey: false },
+      [moving, left, right],
+      bounds,
+      noopSnap,
+      NO_DEAD_ZONE,
+      setters as unknown as PreviewSetters,
+      guides
+    );
+    const guidesShown = setters.setActiveGuides.mock.calls.at(-1)?.[0] as unknown[];
+    return { patch: setters.preview?.get('c-1'), guidesShown };
+  }
+
+  it('centres a shape between its neighbours and brackets both spaces', () => {
+    // At zoom 5 the pull reaches 1.2 mm, and the shape lands 1 mm short at 36.
+    const { patch, guidesShown } = dragTo(46, { zoom: 5, snapToShapes: true });
+    expect(patch?.x).toBeCloseTo(35, 9);
+    expect(guidesShown).toEqual(
+      expect.arrayContaining([
+        { axis: 'x', state: 'gap', from: 20, to: 35, at: 20 },
+        { axis: 'x', state: 'gap', from: 55, to: 70, at: 20 },
+      ])
+    );
+  });
+
+  it('leaves the shape where it is with snapping off', () => {
+    const { patch } = dragTo(46, { zoom: 5, snapToShapes: false });
+    expect(patch?.x).toBeCloseTo(36, 9);
+  });
+});
+
+describe('handleDragMove keep-apart stop', () => {
+  const params: BinParams = {
+    ...DEFAULT_BIN_PARAMS,
+    style: 'solid',
+    base: { ...DEFAULT_BIN_PARAMS.base, style: 'flat', solid: true, stackingLip: false },
+    wallThickness: 1.2,
+    cutoutConfig: {
+      ...DEFAULT_BIN_PARAMS.cutoutConfig,
+      spacing: { keepApart: true, gapMm: 2, measureFrom: 'hole' },
+    },
+  };
+  const bounds: BinBounds = {
+    binWidth: 100,
+    binDepth: 100,
+    spacing: spacingRule(params, { width: 100, depth: 100 }),
+  };
+  // A 1 mm wide neighbour, so a pointer that jumps past it lands clear on the far side.
+  const cutouts = [
+    makeCutout({ id: 'a', x: 20, y: 20, chamferWidth: 0 }),
+    makeCutout({ id: 'b', x: 45, y: 20, width: 1, chamferWidth: 0 }),
+  ];
+
+  function drag() {
+    const mode = makeMode(30, 30, [['a', -10, -10]]);
+    const ref: SpacingDragRef = { current: null };
+    const setters = makeSetters();
+    const to = (mmX: number, noSnap = false): number | undefined => {
+      handleDragMove(
+        mode,
+        { mmX, mmY: 30, noSnap },
+        cutouts,
+        bounds,
+        noopSnap,
+        NO_DEAD_ZONE,
+        setters as unknown as PreviewSetters,
+        NO_SHAPE_SNAP,
+        ref
+      );
+      return setters.preview?.get('a')?.x;
+    };
+    return { to };
+  }
+
+  it('stops at the gap, and stays there when the pointer jumps past the neighbour', () => {
+    const { to } = drag();
+    expect(to(32)).toBeCloseTo(22, 6);
+    expect(to(40)).toBeCloseTo(23, 6);
+    expect(to(70)).toBeCloseTo(23, 6);
+  });
+
+  it('lets Ctrl free the drag, then holds the cutout until it is clear again', () => {
+    const { to } = drag();
+    expect(to(35, true)).toBeCloseTo(25, 6);
+    expect(to(36)).toBeCloseTo(25, 6);
+    expect(to(31)).toBeCloseTo(21, 6);
   });
 });

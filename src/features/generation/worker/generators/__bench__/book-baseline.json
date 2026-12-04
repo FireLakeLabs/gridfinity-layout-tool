@@ -1,0 +1,46 @@
+{
+  "_about": "Frozen thread-CPU timings for bookPerformance.bench.ts. Refresh on comparable hardware with `CI=1 pnpm run bench bookPerformance --run`. Reference budgets are the original stage targets for local comparison.",
+  "capturedAt": "2026-12-04T20:22:04Z",
+  "commit": "b02b62ed1",
+  "kernel": "occt-wasm",
+  "env": "Linux x64, Node 26.14.0, AMD Ryzen 7 PRO 6850U",
+  "params": "6×7U, height 9U, half pockets, magnets, latch, text and full jacket decorations, one fitted bin",
+  "scenarios": [
+    {
+      "name": "generation (cold shape caches)",
+      "referenceBudgetMs": 75000,
+      "meanMs": 30238.77,
+      "medianMs": 29907.75,
+      "minMs": 29759.31,
+      "maxMs": 31049.26,
+      "samples": 3
+    },
+    {
+      "name": "draft preview",
+      "referenceBudgetMs": 50,
+      "meanMs": 5.3,
+      "medianMs": 2.4,
+      "minMs": 1.88,
+      "maxMs": 27.89,
+      "samples": 10
+    },
+    {
+      "name": "exact preview",
+      "referenceBudgetMs": 50,
+      "meanMs": 7.66,
+      "medianMs": 4.97,
+      "minMs": 3.99,
+      "maxMs": 15.4,
+      "samples": 10
+    },
+    {
+      "name": "3MF export (cold bin caches)",
+      "referenceBudgetMs": 6000,
+      "meanMs": 1421.58,
+      "medianMs": 1388.55,
+      "minMs": 1288.99,
+      "maxMs": 1587.19,
+      "samples": 3
+    }
+  ]
+}
