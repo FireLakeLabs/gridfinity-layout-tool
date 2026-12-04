@@ -10,6 +10,7 @@ import {
   BOOK_HINGE_PIN_DIAMETER_MM,
   BOOK_HINGE_PIN_SEAT_END_DIAMETER_MM,
   BOOK_HINGE_PIN_SEAT_LENGTH_MM,
+  DEFAULT_BOOK_FIT_PROFILE,
 } from '@/shared/constants/bookFit';
 import { BOOK_COVER_CORNER_RADIUS_MM } from '@/shared/constants/bookShell';
 import { exportMeshStats, sharedVolumeMm3, volumeMm3 } from '../__kernel-tests__/solidProbes';
@@ -28,7 +29,7 @@ const HINGE: PinHingeSpec = {
   yStart: 0,
   knuckleLengths: [12, 12, 12],
   gapMm: 0.2,
-  boreDiameterMm: BOOK_HINGE_PIN_DIAMETER_MM + 0.35,
+  boreDiameterMm: BOOK_HINGE_PIN_DIAMETER_MM + DEFAULT_BOOK_FIT_PROFILE.pinBoreExtraMm,
 };
 const LENGTH = pinHingeLengthMm(HINGE);
 

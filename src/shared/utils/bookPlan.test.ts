@@ -47,7 +47,7 @@ describe('resolveBookPlan', () => {
     expect(plan.cells).toHaveLength(6);
     expect(plan.cells[0]).toEqual({ x: -21, y: -42 });
     expect(plan.hinge.knuckleLengths).toHaveLength(7);
-    expect(plan.hinge.boreDiameterMm).toBeCloseTo(2.1, 9);
+    expect(plan.hinge.boreDiameterMm).toBeCloseTo(1.9, 9);
     expect(plan.hinge.pinLengthMm).toBeCloseTo(135.3, 6);
     expect(plan.spineSpanMm).toBeCloseTo(37.3, 6);
     expect(plan.magnets.centers).toHaveLength(2);
