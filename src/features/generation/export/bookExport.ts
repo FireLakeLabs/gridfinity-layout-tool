@@ -10,7 +10,7 @@ import { zipSync } from 'fflate';
 import { build3MFMultiPartBuffer } from './threemfMultiPart';
 import type { ThreeMFPiece } from './threemfMultiPart';
 import {
-  BOOK_BODY_NAMES,
+  bookBodyName,
   BOOK_PIECE_FILE_SUFFIX,
   BOOK_PIECE_NAMES,
   bookFileStem,
@@ -46,7 +46,7 @@ export function bookPlatePieces(
         body.piece === placement.piece
           ? [
               {
-                name: BOOK_BODY_NAMES[body.role],
+                name: bookBodyName(body.role, plan.structure),
                 extruder: body.toolhead,
                 ...bookTriangleSoup(parts[index].vertices, parts[index].indices, move),
               },

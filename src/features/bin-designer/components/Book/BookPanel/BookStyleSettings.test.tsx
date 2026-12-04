@@ -13,6 +13,7 @@ describe('BookStyleSettings', () => {
         updateBook={updateBook}
         issues={{}}
         fontFailed={false}
+        openEditor={() => {}}
         orderConflict={false}
       />
     );
@@ -37,6 +38,7 @@ describe('BookStyleSettings', () => {
         updateBook={vi.fn()}
         issues={{ title: 'capHeight' }}
         fontFailed={false}
+        openEditor={() => {}}
         orderConflict
       />
     );

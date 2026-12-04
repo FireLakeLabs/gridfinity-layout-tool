@@ -8,6 +8,8 @@ import {
   DEFAULT_BOOK_STRUCTURE,
 } from '@/shared/types/book';
 import type { BookStructure } from '@/shared/types/book';
+import { BOOK_FONTS, bookPlacementSchema, normalizeBookJacket } from './bookJacketSchema';
+import { listBookBodies } from './bookBodies';
 import { isRecord } from './isRecord';
 import { clamp } from './math';
 
@@ -29,7 +31,7 @@ function bounded(value: unknown, fallback: number, min: number, max: number): nu
     : fallback;
 }
 
-type BookSettings = Pick<BookStructure, 'fit' | 'colors' | 'toolheads' | 'text'>;
+type BookSettings = Pick<BookStructure, 'fit' | 'colors' | 'toolheads' | 'text' | 'jacket'>;
 
 export function normalizeBookSettings(
   raw: Partial<Record<keyof BookSettings, unknown>>
@@ -54,11 +56,16 @@ export function normalizeBookSettings(
       const candidate = toolheads[key];
       return BOOK_TOOLHEADS.find((tool) => tool === candidate) ?? defaults.toolheads[key];
     }),
+    jacket: normalizeBookJacket(raw.jacket),
     text: recordOf(BOOK_TEXT_ROLES, (key) => {
       const field = text[key];
       if (!isRecord(field)) return defaults.text[key];
       const { min, max } = BOOK_TEXT_CAP_RANGE;
+      const font = BOOK_FONTS.find((family) => family === field.font);
+      const placement = bookPlacementSchema.safeParse(field.placement).data;
       return {
+        ...(font ? { font } : {}),
+        ...(placement ? { placement } : {}),
         text:
           typeof field.text === 'string'
             ? field.text.replace(/[\r\n]+/g, ' ').slice(0, BOOK_TEXT_MAX_LENGTH)
@@ -78,8 +85,17 @@ export function bookGeometryKey(book: BookStructure): string {
     ...BOOK_FIT_KEYS.map((key) => book.fit[key]),
     ...BOOK_TEXT_ROLES.map((role) =>
       book.text[role].text.trim()
-        ? [book.text[role].text.trim(), book.text[role].capHeightMm]
+        ? [
+            book.text[role].text.trim(),
+            book.text[role].capHeightMm,
+            book.text[role].font,
+            book.text[role].placement,
+          ]
         : null
     ),
+    listBookBodies(book).map(({ role }) => role),
+    book.jacket.bands !== null,
+    book.jacket.pageTexture,
+    book.jacket.decorations.map(({ toolhead: _toolhead, ...geometry }) => geometry),
   ]);
 }

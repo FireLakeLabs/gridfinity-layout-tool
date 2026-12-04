@@ -66,6 +66,18 @@ Use <Ui k="bookBox.inlay.section" /> for the title and author on the front cover
 
 Under <Ui k="bookBox.color.section" />, click a swatch to set the preview color for each of the four toolheads. The covers and spine start on T1 (Cover), the page block and inner lid panel on T2 (Paper), and the text on T3 (Ink). T4 (Accent) is available for any part. Use the picker beside a part to assign it to any toolhead, including the three text inlays.
 
+## Design the jacket
+
+Open <Ui k="bookBox.jacket.editor" /> under <Ui k="bookBox.inlay.section" />. The board shows the back cover, spine, and front cover as they read from the outside. Select a face to add lettering, a frame, corner guards, a decorative rule, or SVG art. Select a layer on the board or in the layer picker. Drag to move it in 5% steps, or use the position fields and alignment buttons. The size, face, rotation, and typeface controls apply to the selected layer. The serif options download when used.
+
+Dashed lines mark the printable area. Allow 4 mm at the edges, extra room next to the hinges, and clearance over the lid magnets. Shaded spine strips reserve space for the bands when enabled. Capitals need at least 6 mm of height, and lines and gaps need at least 0.6 mm. If a layer is too fine, crosses a keep-out, or crowds another layer, follow the warning before exporting.
+
+To import an SVG, select a face, use <Ui k="bookBox.jacket.chooseSvg" />, then place it on that face. Use one flat fill color per file and assign each imported layer its toolhead in <Ui k="bookBox.color.section" />. Export closed filled paths from your drawing app and convert text and strokes to outlines first. The importer supports nested transforms and holes. It rejects crossing or overlapping outlines, unsupported effects, art too fine for the face, and files over 128 KiB or 640 outline vertices.
+
+<Ui k="bookBox.jacket.classic" /> sets serif lettering, front and back frames, raised spine bands, and page texture. <Ui k="bookBox.jacket.modern" /> sets sans-serif lettering, corner guards, and a rule. Applying a template replaces the jacket layers and keeps the title, author, and spine wording. Undo restores the prior jacket.
+
+<Ui k="bookBox.jacket.bands" /> adds two spine bands with sloped grooves alongside their flat crests. <Ui k="bookBox.jacket.pages" /> cuts shallow grooves across the three exposed page edges. Both details print in the regular flat pose without supports.
+
 ## Tune the fit
 
 Under <Ui k="bookBox.fit.title" />, adjust the gaps between hinge knuckles and above the bins, the lid side clearance, and the extra diameter of the pin and magnet bores. The settings save with this book. <Ui k="bookBox.fit.reset" /> restores the default clearances.
@@ -122,6 +134,8 @@ The <Ui k="bookBox.print.title" /> section has three export buttons:
 Use the 3MF file for a print in more than one color. Open it as a project in Snapmaker Orca or OrcaSlicer. The named parts arrive on their assigned toolheads, which use the filament colors from your slicer. The file also sets the first-layer order so the inks print before their surrounding colors. Opening the file applies that plate setting. Importing it into an open project carries the assignments only.
 
 Each plate has one first-layer order. If two inlays need opposite orders on the same plate, the panel warns you. Change a toolhead assignment to let both inlays print first.
+
+The tool-change height in the panel estimates the last height at which a plate needs a change. The slicer calculates the actual time and filament use. STL and STEP keep the relief and give you three single-material pieces. Use 3MF for visible flush artwork and lettering.
 
 The 3MF export uses the exact shape. If you click the button while the shape is not ready, the export waits for it.
 

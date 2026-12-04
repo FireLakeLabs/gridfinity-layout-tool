@@ -115,6 +115,60 @@ test.describe('Book box', () => {
     await expect(page.getByRole('combobox', { name: 'Toolhead for Author' })).toHaveValue('4');
   });
 
+  test('edits the jacket and exports four toolheads with SVG art and lettering', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(180_000);
+    await page
+      .locator('select')
+      .filter({ has: page.locator('option[value="snapmaker-u1"]') })
+      .selectOption('snapmaker-u1');
+    await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Atlas');
+    await page.getByRole('button', { name: 'Edit jacket' }).click();
+    const editor = page.getByRole('dialog', { name: 'Edit jacket' });
+    await expect(editor.getByRole('img', { name: 'Unfolded book jacket' })).toBeVisible();
+    await editor.getByRole('button', { name: 'Apply classic jacket' }).click();
+    await editor.getByRole('combobox', { name: 'Select a layer' }).selectOption('title');
+    await expect(editor.getByRole('combobox', { name: 'Typeface' })).toHaveValue('source-serif');
+    await editor.getByRole('button', { name: 'Center', exact: true }).click();
+    await editor.getByRole('button', { name: 'Back cover', exact: true }).click();
+    const file = editor.locator('input[type=file]');
+    const upload = (markup: string) =>
+      file.setInputFiles({
+        name: 'crest.svg',
+        mimeType: 'image/svg+xml',
+        buffer: Buffer.from(
+          `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50">${markup}</svg>`
+        ),
+      });
+    await upload('<path d="M0 0L30 0L30 30"/>');
+    await expect(editor.getByRole('alert').filter({ hasText: 'Close every path' })).toBeVisible();
+    await upload(
+      '<g transform="translate(3 3)" fill-rule="evenodd"><path d="M0 20L20 0L40 20L20 40Z M12 20L20 12L28 20L20 28Z"/></g>'
+    );
+    await editor.getByRole('button', { name: 'Place SVG on Back cover' }).click();
+    await expect(editor.getByRole('combobox', { name: 'Face' })).toHaveValue('backCover');
+    const y = editor.getByRole('spinbutton', { name: 'Vertical position' });
+    await y.fill('65');
+    await y.press('Tab');
+    await editor.getByRole('button', { name: 'Done' }).click();
+
+    const download = page.waitForEvent('download', { timeout: 140_000 });
+    await page.getByRole('button', { name: '3MF', exact: true }).click();
+    const fileName = testInfo.outputPath('jacket-four-colour.3mf');
+    await (await download).saveAs(fileName);
+    const entries = unzipSync(await readFile(fileName));
+    const settings = strFromU8(entries['Metadata/model_settings.config']);
+    expect(settings).toContain('key="name" value="Artwork 3"');
+    expect(settings).toContain('key="name" value="Raised bands"');
+    expect(settings).toContain('key="first_layer_print_sequence" value="2 3 4 1"');
+
+    await page.reload();
+    await page.getByRole('button', { name: 'Edit jacket' }).click();
+    await editor.getByRole('combobox', { name: 'Select a layer' }).selectOption('jacket:2');
+    await expect(editor.getByRole('spinbutton', { name: 'Vertical position' })).toHaveValue('65');
+  });
+
   test('saves a book box as a book and reopens it', async ({ page }) => {
     await page.getByRole('button', { name: 'Increase Rows' }).click();
     await expect(page.getByText('Holds a 2 × 4 grid of bins up to 4U tall.')).toBeVisible();

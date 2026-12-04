@@ -24,6 +24,8 @@ export const TEXT_FONT_FILES: Record<TextFontFamily, string> = {
   'barlow-condensed': 'BarlowCondensed-SemiBold.ttf',
   poppins: 'Poppins-SemiBold.ttf',
   'allerta-stencil': 'AllertaStencil-Regular.ttf',
+  'source-serif': 'SourceSerif4-Semibold.ttf',
+  'source-serif-italic': 'SourceSerif4-SemiboldIt.ttf',
 };
 
 /** Faces a design using the shipped defaults can reach. */

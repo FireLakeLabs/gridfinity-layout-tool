@@ -45,6 +45,8 @@ import {
   DEFAULT_BOOK_STRUCTURE,
 } from '@/shared/types/book';
 import type { BookPieceId, BookStructure, BookTextRole } from '@/shared/types/book';
+import { resolveBookJacketPlan, BOOK_JACKET_MARGIN_MM } from './bookJacketPlan';
+import type { BookJacketPlan } from './bookJacketPlan';
 import { normalizeBookSettings } from './bookSettings';
 
 export interface BookRect {
@@ -71,6 +73,7 @@ export interface BookPlan {
   readonly structure: BookStructure;
   readonly fit: BookFitProfile;
   readonly inlayDepthMm: number;
+  readonly jacket: BookJacketPlan;
   readonly textSlots: Readonly<Record<BookTextRole, BookTextSlot>>;
   /** Closed, outside: spine to fore-edge, tail to head, back cover to front. */
   readonly closedSizeMm: { readonly x: number; readonly y: number; readonly z: number };
@@ -241,7 +244,7 @@ export function resolveBookPlan(
   const coverLeafMm = coverRect.xMax - axisX;
   const spineSpanMm = frontAxisZ - backAxisZ;
 
-  return {
+  const shell = {
     structure,
     fit,
     inlayDepthMm: bookInlayDepthMm(),
@@ -296,6 +299,7 @@ export function resolveBookPlan(
       ],
     },
   };
+  return { ...shell, jacket: resolveBookJacketPlan(shell) };
 }
 
 function textSlots(
@@ -307,7 +311,7 @@ function textSlots(
   hasAuthor: boolean
 ): BookPlan['textSlots'] {
   // Keep inlays out of the hinge leaf, edge rounds and the lid's corner bores.
-  const inset = 4;
+  const inset = BOOK_JACKET_MARGIN_MM;
   const lidLeft = BOOK_HINGE_LEAF_EDGE_MM + inset;
   const lidRight = coverLeafMm - inset;
   const nearEnd = Math.min(lengthMm / 2 - inset, magnetNearEdgeMm - inset);

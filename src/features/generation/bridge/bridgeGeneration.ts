@@ -14,7 +14,6 @@
  */
 
 import type { BinParams, ResolvedBaseplateParams, MarginPiece } from '@/shared/types/bin';
-import { BOOK_TEXT_ROLES } from '@/shared/types/book';
 import type { GridfinityItem } from '@/shared/types/item';
 import type { WorkerMessage } from './types';
 import type { AdaptiveDebounce } from './adaptiveDebounce';
@@ -193,12 +192,16 @@ function computeItemTimeoutMs(item: GridfinityItem): number {
   // Each glyph adds curves and boolean operands even on a small book.
   const glyphCount =
     structure.kind === 'book'
-      ? BOOK_TEXT_ROLES.reduce(
-          (count, role) => count + structure.text[role].text.replace(/\s/g, '').length,
-          0
-        )
+      ? [
+          ...Object.values(structure.text),
+          ...structure.jacket.decorations.filter((item) => item.kind === 'text'),
+        ].reduce((count, item) => count + item.text.replace(/\s/g, '').length, 0)
       : 0;
-  const base = 20_000 + cells * 1500;
+  const geometry =
+    structure.kind === 'book'
+      ? structure.jacket.decorations.length * 4000 + (structure.jacket.pageTexture ? 20_000 : 0)
+      : 0;
+  const base = 20_000 + cells * 1500 + geometry;
   const lettering = glyphCount ? Math.max(60_000, glyphCount * 1500) : 0;
   return Math.min(120_000, base + lettering);
 }

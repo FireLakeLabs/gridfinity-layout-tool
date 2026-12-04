@@ -177,7 +177,7 @@ function boxWithin(a: ReturnType<typeof boundsOf>, b: ReturnType<typeof boundsOf
 }
 
 /** Split path commands into separate contours (each starting with M). */
-function splitContours(commands: SVGCommand[]): SVGCommand[][] {
+export function splitContours(commands: SVGCommand[]): SVGCommand[][] {
   const contours: SVGCommand[][] = [];
   let current: SVGCommand[] = [];
 
@@ -197,7 +197,7 @@ function splitContours(commands: SVGCommand[]): SVGCommand[][] {
 }
 
 /** Convert a single path contour to a cutout spec. */
-function convertContour(
+export function convertContour(
   commands: SVGCommand[],
   matrix: Matrix,
   viewBox: ViewBox

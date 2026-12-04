@@ -1,6 +1,8 @@
+import { BOOK_HINGE_AXIS_Z_MM, BOOK_HINGE_KNUCKLE_RADIUS_MM } from '@/shared/constants/bookFit';
+import { BOOK_LID_PANEL_DEPTH_MM } from '@/shared/constants/bookShell';
+import type { BookPlan } from './bookPlan';
 import type { BookPieceId, BookStructure, BookToolhead } from '@/shared/types/book';
-import { BOOK_TEXT_ROLES } from '@/shared/types/book';
-import { BOOK_INLAY_HOSTS, listBookBodies } from './bookBodies';
+import { bookInkHost, listBookBodies } from './bookBodies';
 
 function toolOrders(tools: readonly BookToolhead[]): BookToolhead[][] {
   if (!tools.length) return [[]];
@@ -12,9 +14,9 @@ function toolOrders(tools: readonly BookToolhead[]): BookToolhead[][] {
 export function bookFirstLayer(structure: BookStructure, pieces: readonly BookPieceId[]) {
   const bodies = listBookBodies(structure).filter((body) => pieces.includes(body.piece));
   const edges = bodies.flatMap((body) => {
-    const role = BOOK_TEXT_ROLES.find((textRole) => textRole === body.role);
-    if (!role) return [];
-    const hostTool = structure.toolheads[BOOK_INLAY_HOSTS[role]];
+    const host = bookInkHost(body.role, structure);
+    if (!host) return [];
+    const hostTool = structure.toolheads[host];
     return body.toolhead === hostTool ? [] : [{ ink: body.toolhead, host: hostTool }];
   });
   if (!edges.length) return { order: undefined, conflict: false };
@@ -34,4 +36,48 @@ export function bookFirstLayer(structure: BookStructure, pieces: readonly BookPi
     if (score === edges.length) break;
   }
   return { order, conflict: score < edges.length };
+}
+
+/** Last Z with a material change, including a change between single-tool layers. */
+export function bookToolChangeHeight(plan: BookPlan, pieces: readonly BookPieceId[]): number {
+  const shellTop = Math.max(
+    plan.coverThicknessMm,
+    BOOK_HINGE_AXIS_Z_MM + BOOK_HINGE_KNUCKLE_RADIUS_MM
+  );
+  const shell = plan.structure.toolheads;
+  const zones = [];
+  if (pieces.includes('base')) {
+    zones.push(
+      [0, shellTop, shell.backCover],
+      [plan.coverThicknessMm, plan.z.wallTop, shell.pageBlock]
+    );
+  }
+  if (pieces.includes('lid')) {
+    zones.push(
+      [0, shellTop, shell.frontCover],
+      [plan.coverThicknessMm, plan.coverThicknessMm + BOOK_LID_PANEL_DEPTH_MM, shell.lidPanel]
+    );
+  }
+  if (pieces.includes('spine')) zones.push([0, shellTop, shell.spine]);
+  for (const body of listBookBodies(plan.structure)) {
+    if (pieces.includes(body.piece) && bookInkHost(body.role, plan.structure)) {
+      zones.push([0, plan.inlayDepthMm, body.toolhead]);
+    }
+  }
+
+  const levels = [...new Set(zones.flatMap(([from, to]) => [from, to]))].sort((a, b) => a - b);
+  let previous: Set<number> | null = null;
+  let height = 0;
+  for (let i = 1; i < levels.length; i++) {
+    const bottom = levels[i - 1];
+    const top = levels[i];
+    const active = new Set(
+      zones.filter(([from, to]) => from < top && to > bottom).map((zone) => zone[2])
+    );
+    if (active.size > 1) height = top;
+    else if (previous && active.size && ![...active].some((tool) => previous?.has(tool)))
+      height = bottom;
+    previous = active;
+  }
+  return height;
 }

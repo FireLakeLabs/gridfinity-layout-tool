@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BOOK_STRUCTURE } from '@/shared/types/book';
 import type { BookStructure } from '@/shared/types/book';
-import { bookFirstLayer } from './bookFirstLayer';
+import { bookFirstLayer, bookToolChangeHeight } from './bookFirstLayer';
+import { resolveBookPlan } from './bookPlan';
 
 const defaults = DEFAULT_BOOK_STRUCTURE;
 const lettered: BookStructure = {
@@ -30,5 +31,25 @@ describe('bookFirstLayer', () => {
     expect(bookFirstLayer(book, ['lid', 'spine']).conflict).toBe(true);
     expect(bookFirstLayer(book, ['lid'])).toEqual({ order: [2, 3, 1], conflict: false });
     expect(bookFirstLayer(book, ['spine'])).toEqual({ order: [1, 3], conflict: false });
+  });
+});
+
+describe('book tool-change height', () => {
+  it('accounts for a high page-block and lid-panel tool change', () => {
+    const book = DEFAULT_BOOK_STRUCTURE;
+    const plan = resolveBookPlan({
+      toolheads: { ...book.toolheads, pageBlock: 3, lidPanel: 2 },
+    });
+    expect(bookToolChangeHeight(plan, ['base', 'lid', 'spine'])).toBeCloseTo(5.4);
+    expect(bookToolChangeHeight(plan, ['spine'])).toBe(0);
+  });
+
+  it('keeps relief and same-tool inlays out of the color-change band', () => {
+    const book = DEFAULT_BOOK_STRUCTURE;
+    const plan = resolveBookPlan({
+      toolheads: { ...book.toolheads, spine: 4 },
+      jacket: { ...book.jacket, bands: 4 },
+    });
+    expect(bookToolChangeHeight(plan, ['spine'])).toBe(0);
   });
 });

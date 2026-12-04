@@ -1,0 +1,510 @@
+import { useRef, useState } from 'react';
+import { Button, Dialog, Input, Select } from '@/design-system';
+import { useTranslation } from '@/i18n';
+import { BOOK_INLAY_MIN_CAP_HEIGHT_MM, BOOK_INLAY_MIN_LINE_MM } from '@/shared/constants/bookFit';
+import { BOOK_TEXT_CAP_RANGE, BOOK_TEXT_MAX_LENGTH, BOOK_TEXT_ROLES } from '@/shared/types/book';
+import type { BookStructure, BookTextSetting } from '@/shared/types/book';
+import {
+  BOOK_ART_MAX_MM,
+  BOOK_DECORATION_LIMIT,
+  BOOK_FACES,
+  BOOK_MARKS,
+} from '@/shared/types/bookJacket';
+import type {
+  BookArtRegion,
+  BookDecoration,
+  BookFace,
+  BookPlacement,
+} from '@/shared/types/bookJacket';
+import {
+  bookDecorationIndex,
+  bookDecorationRole,
+  BOOK_INLAY_HOSTS,
+} from '@/shared/utils/bookBodies';
+import { artBounds, bookArtIssue } from '@/shared/utils/bookArt';
+import { BOOK_INLAY_FONT, placeBookArt } from '@/shared/utils/bookInlays';
+import type { BookInkRole, planBookInlays } from '@/shared/utils/bookInlays';
+import { BOOK_FONTS } from '@/shared/utils/bookJacketSchema';
+import type { BookPlan } from '@/shared/utils/bookPlan';
+import { bookTemplate } from '@/shared/utils/bookTemplates';
+import type { TypeMeasurer } from '@/shared/utils/typePlan';
+import { StepperField } from '../../panel/shared';
+import { BOOK_SVG_MAX_BYTES, parseBookSvg } from './bookSvg';
+import type { BookSvgError } from './bookSvg';
+import { JacketBoard } from './JacketBoard';
+import {
+  bookIssueLabel,
+  bookRoleLabel,
+  DECORATION_LABELS,
+  FACE_LABELS,
+  INLAY_MESSAGES,
+} from './labels';
+
+const SVG_ERRORS = {
+  size: 'bookBox.jacket.svgSize',
+  xml: 'bookBox.jacket.svgXml',
+  text: 'bookBox.jacket.svgText',
+  open: 'bookBox.jacket.svgOpen',
+  unsupported: 'bookBox.jacket.svgUnsupported',
+  transform: 'bookBox.jacket.svgTransform',
+  topology: 'bookBox.jacket.svgTopology',
+  colors: 'bookBox.jacket.svgColors',
+  empty: 'bookBox.jacket.svgEmpty',
+} as const satisfies Record<BookSvgError, string>;
+
+interface EditorProps {
+  readonly plan: BookPlan;
+  readonly updateBook: (partial: Partial<BookStructure>) => void;
+  readonly lettering: ReturnType<typeof planBookInlays>;
+  readonly measurer: TypeMeasurer | null;
+  readonly onClose: () => void;
+}
+
+const defaultPosition = (face: BookFace): BookPlacement => ({ face, x: 50, y: 50, turn: 0 });
+
+export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClose }: EditorProps) {
+  const t = useTranslation();
+  const book = plan.structure;
+  const { decorations, bands, pageTexture } = book.jacket;
+  const [activeFace, setActiveFace] = useState<BookFace>('frontCover');
+  const [selected, setSelected] = useState<BookInkRole | null>(null);
+  const [svgError, setSvgError] = useState<string | null>(null);
+  const [pendingArt, setPendingArt] = useState<BookArtRegion[] | null>(null);
+  const fileRequest = useRef(0);
+  const svgInput = useRef<HTMLInputElement>(null);
+  const textRole = BOOK_TEXT_ROLES.find((role) => role === selected);
+  const legacy = textRole ? book.text[textRole] : undefined;
+  const index = selected ? bookDecorationIndex(selected) : null;
+  const item = index === null ? undefined : decorations[index];
+  const placement =
+    item ??
+    legacy?.placement ??
+    (textRole
+      ? ({
+          ...defaultPosition(BOOK_INLAY_HOSTS[textRole]),
+          turn: textRole === 'spineText' ? 90 : 0,
+        } as const)
+      : undefined);
+  const canAdd = decorations.length < BOOK_DECORATION_LIMIT;
+  const letter = item?.kind === 'text' ? item : legacy;
+  const selectedIssue = selected ? lettering.issues[selected] : undefined;
+
+  const updateDecoration = (at: number, next: BookDecoration) =>
+    updateBook({
+      jacket: {
+        ...book.jacket,
+        decorations: decorations.map((decoration, i) => (i === at ? next : decoration)),
+      },
+    });
+
+  const updateLetter = (changes: Partial<BookTextSetting>) => {
+    if (textRole && legacy)
+      updateBook({ text: { ...book.text, [textRole]: { ...legacy, ...changes } } });
+    if (index !== null && item?.kind === 'text') updateDecoration(index, { ...item, ...changes });
+  };
+
+  const position = (changes: Partial<BookPlacement>) => {
+    if (!placement) return;
+    if (item && index !== null) updateDecoration(index, { ...item, ...changes });
+    else updateLetter({ placement: { ...placement, ...changes } });
+    if (changes.face) setActiveFace(changes.face);
+  };
+
+  const add = (entry: BookDecoration) => {
+    if (!canAdd) return;
+    updateBook({ jacket: { ...book.jacket, decorations: [...decorations, entry] } });
+    setSelected(bookDecorationRole(decorations.length));
+    setActiveFace(entry.face);
+  };
+
+  const choose = (role: BookInkRole, face: BookFace) => {
+    setSelected(role);
+    setActiveFace(face);
+  };
+
+  const readSvg = async (file: File) => {
+    const request = ++fileRequest.current;
+    setPendingArt(null);
+    setSvgError(null);
+    if (file.size > BOOK_SVG_MAX_BYTES) {
+      setSvgError(SVG_ERRORS.size);
+      return;
+    }
+    try {
+      const parsed = parseBookSvg(await file.text());
+      if (request !== fileRequest.current) return;
+      if ('error' in parsed) setSvgError(SVG_ERRORS[parsed.error]);
+      else setPendingArt(parsed.regions);
+    } catch {
+      if (request === fileRequest.current) setSvgError(SVG_ERRORS.xml);
+    }
+  };
+
+  const importArt = () => {
+    if (!pendingArt || !canAdd) return;
+    const host = plan.jacket.faces[activeFace];
+    const { xMax, yMax } = artBounds(pendingArt.flatMap(({ outer }) => outer));
+    const sizeMm =
+      Math.floor(10 * Math.min(BOOK_ART_MAX_MM, host.width / xMax, host.height / yMax)) / 10;
+    const art = {
+      ...defaultPosition(activeFace),
+      kind: 'art',
+      toolhead: 3,
+      sizeMm,
+      regions: pendingArt,
+    } as const;
+    const problem = bookArtIssue(placeBookArt(art, host).regions);
+    if (problem) {
+      setSvgError(problem === 'stroke' ? 'bookBox.jacket.artThin' : INLAY_MESSAGES[problem]);
+      return;
+    }
+    const smaller = { ...art, sizeMm: Math.min(sizeMm, 30) };
+    add(bookArtIssue(placeBookArt(smaller, host).regions) ? art : smaller);
+    setPendingArt(null);
+    setSvgError(null);
+  };
+
+  const move = (role: BookInkRole, face: BookFace, x: number, y: number) => {
+    const at = bookDecorationIndex(role);
+    const original = at === null ? undefined : decorations[at];
+    if (at !== null && original) updateDecoration(at, { ...original, x, y });
+    const legacyRole = BOOK_TEXT_ROLES.find((r) => r === role);
+    if (legacyRole) {
+      const field = book.text[legacyRole];
+      const turn = field.placement?.turn ?? (legacyRole === 'spineText' ? 90 : 0);
+      updateBook({
+        text: { ...book.text, [legacyRole]: { ...field, placement: { face, x, y, turn } } },
+      });
+    }
+  };
+
+  const axisField = (axis: 'x' | 'y') => {
+    if (!placement) return null;
+    const name = t(axis === 'x' ? 'bookBox.jacket.horizontal' : 'bookBox.jacket.vertical');
+    const value = placement[axis];
+    return (
+      <StepperField
+        key={axis}
+        label={name}
+        aria-label={name}
+        unit="%"
+        size="sm"
+        fullWidth
+        min={0}
+        max={100}
+        step={5}
+        value={value}
+        onChange={(next) => position({ [axis]: next })}
+        onStep={(delta) => position({ [axis]: Math.min(100, Math.max(0, value + delta * 5)) })}
+      />
+    );
+  };
+
+  return (
+    <Dialog.Root open onClose={onClose} size="xl">
+      <Dialog.Header title={t('bookBox.jacket.editor')} />
+      <Dialog.Body>
+        <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_15rem]">
+          <div className="space-y-3">
+            <JacketBoard
+              plan={plan}
+              inks={lettering.inlays}
+              issues={lettering.issues}
+              measurer={measurer}
+              selected={selected}
+              activeFace={activeFace}
+              onSelect={(ink) => choose(ink.role, ink.face)}
+              onFace={setActiveFace}
+              onMove={(ink, x, y) => move(ink.role, ink.face, x, y)}
+            />
+            <p className="text-label text-content-secondary">
+              {t('bookBox.inlay.minimums', {
+                cap: BOOK_INLAY_MIN_CAP_HEIGHT_MM,
+                line: BOOK_INLAY_MIN_LINE_MM,
+              })}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!canAdd}
+                onClick={() =>
+                  add({
+                    ...defaultPosition(activeFace),
+                    kind: 'text',
+                    toolhead: 3,
+                    text: '',
+                    capHeightMm: 8,
+                  })
+                }
+              >
+                {t('bookBox.jacket.text')}
+              </Button>
+              {BOOK_MARKS.map((kind) => (
+                <Button
+                  key={kind}
+                  size="sm"
+                  variant="secondary"
+                  disabled={!canAdd}
+                  onClick={() =>
+                    add({
+                      ...defaultPosition(activeFace),
+                      kind,
+                      toolhead: 4,
+                      scale: kind === 'rule' ? 55 : 100,
+                    })
+                  }
+                >
+                  {t(DECORATION_LABELS[kind])}
+                </Button>
+              ))}
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!canAdd}
+                onClick={() => svgInput.current?.click()}
+              >
+                {t('bookBox.jacket.chooseSvg')}
+              </Button>
+              <input
+                ref={svgInput}
+                type="file"
+                accept=".svg,image/svg+xml"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) void readSvg(file);
+                }}
+              />
+              {pendingArt && (
+                <Button size="sm" variant="primary" disabled={!canAdd} onClick={importArt}>
+                  {t('bookBox.jacket.placeSvg', { face: t(FACE_LABELS[activeFace]) })}
+                </Button>
+              )}
+            </div>
+            {svgError && (
+              <p role="alert" className="text-label text-warning">
+                {t(svgError)}
+              </p>
+            )}
+            {!canAdd && (
+              <p className="text-label text-content-secondary">
+                {t('bookBox.jacket.limit', { count: BOOK_DECORATION_LIMIT })}
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2 border-t border-stroke-subtle pt-3">
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-pressed={bands !== null}
+                onClick={() =>
+                  updateBook({ jacket: { ...book.jacket, bands: bands === null ? 4 : null } })
+                }
+              >
+                {t('bookBox.jacket.bands')}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                aria-pressed={pageTexture}
+                onClick={() =>
+                  updateBook({ jacket: { ...book.jacket, pageTexture: !pageTexture } })
+                }
+              >
+                {t('bookBox.jacket.pages')}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  updateBook(bookTemplate(book, 'classic'));
+                  setSelected(null);
+                }}
+              >
+                {t('bookBox.jacket.classic')}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  updateBook(bookTemplate(book, 'modern'));
+                  setSelected(null);
+                }}
+              >
+                {t('bookBox.jacket.modern')}
+              </Button>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <Select
+              size="sm"
+              aria-label={t('bookBox.jacket.layer')}
+              value={selected ?? ''}
+              options={[
+                { id: '', name: t('bookBox.jacket.layer') },
+                ...[...BOOK_TEXT_ROLES, ...decorations.map((_, i) => bookDecorationRole(i))].map(
+                  (role) => {
+                    const index = bookDecorationIndex(role);
+                    const label = t(bookRoleLabel(role, book));
+                    return { id: role, name: index === null ? label : `${label} ${index + 1}` };
+                  }
+                ),
+              ]}
+              onValueChange={(value) => {
+                if (!value) {
+                  setSelected(null);
+                  return;
+                }
+                const role = BOOK_TEXT_ROLES.find((key) => key === value);
+                if (role) choose(role, book.text[role].placement?.face ?? BOOK_INLAY_HOSTS[role]);
+                else {
+                  const at = decorations.findIndex((_, i) => bookDecorationRole(i) === value);
+                  if (at >= 0) choose(bookDecorationRole(at), decorations[at].face);
+                }
+              }}
+            />
+            {placement && (
+              <>
+                <Select
+                  size="sm"
+                  value={placement.face}
+                  aria-label={t('bookBox.jacket.face')}
+                  options={BOOK_FACES.map((face) => ({ id: face, name: t(FACE_LABELS[face]) }))}
+                  onValueChange={(value) => {
+                    const face = BOOK_FACES.find((candidate) => candidate === value);
+                    if (face) position({ face });
+                  }}
+                />
+                {letter && (
+                  <>
+                    <Input
+                      size="sm"
+                      fullWidth
+                      value={letter.text}
+                      aria-label={t('bookBox.jacket.text')}
+                      maxLength={BOOK_TEXT_MAX_LENGTH}
+                      onChange={(event) => updateLetter({ text: event.target.value })}
+                    />
+                    <Select
+                      size="sm"
+                      value={letter.font ?? BOOK_INLAY_FONT}
+                      aria-label={t('binDesigner.type.font')}
+                      options={BOOK_FONTS.map((font) => ({
+                        id: font,
+                        name: t(`binDesigner.type.font.${font}`),
+                      }))}
+                      onValueChange={(value) => {
+                        const font = BOOK_FONTS.find((candidate) => candidate === value);
+                        if (font) updateLetter({ font });
+                      }}
+                    />
+                    <StepperField
+                      size="sm"
+                      fullWidth
+                      unit="mm"
+                      step={0.5}
+                      inputDecimals={1}
+                      label={t('bookBox.inlay.capHeight')}
+                      aria-label={t('bookBox.inlay.capHeight')}
+                      min={BOOK_INLAY_MIN_CAP_HEIGHT_MM}
+                      max={BOOK_TEXT_CAP_RANGE.max}
+                      value={letter.capHeightMm}
+                      onChange={(capHeightMm) => updateLetter({ capHeightMm })}
+                      onStep={(delta) =>
+                        updateLetter({
+                          capHeightMm: Math.max(
+                            BOOK_INLAY_MIN_CAP_HEIGHT_MM,
+                            Math.min(BOOK_TEXT_CAP_RANGE.max, letter.capHeightMm + delta * 0.5)
+                          ),
+                        })
+                      }
+                    />
+                  </>
+                )}
+                {item && item.kind !== 'text' && index !== null && (
+                  <StepperField
+                    size="sm"
+                    fullWidth
+                    unit={item.kind === 'art' ? 'mm' : '%'}
+                    label={t('bookBox.jacket.size')}
+                    aria-label={t('bookBox.jacket.size')}
+                    min={item.kind === 'art' ? 1 : 15}
+                    max={item.kind === 'art' ? BOOK_ART_MAX_MM : 100}
+                    value={item.kind === 'art' ? item.sizeMm : item.scale}
+                    onChange={(value) =>
+                      updateDecoration(
+                        index,
+                        item.kind === 'art' ? { ...item, sizeMm: value } : { ...item, scale: value }
+                      )
+                    }
+                    onStep={(delta) =>
+                      updateDecoration(
+                        index,
+                        item.kind === 'art'
+                          ? {
+                              ...item,
+                              sizeMm: Math.max(1, Math.min(BOOK_ART_MAX_MM, item.sizeMm + delta)),
+                            }
+                          : { ...item, scale: Math.max(15, Math.min(100, item.scale + delta)) }
+                      )
+                    }
+                  />
+                )}
+                {selected && selectedIssue && (
+                  <p role="alert" className="text-label text-warning">
+                    {t(bookIssueLabel(selected, selectedIssue, book))}
+                  </p>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  {axisField('x')}
+                  {axisField('y')}
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  <Button size="sm" variant="ghost" onClick={() => position({ x: 0 })}>
+                    {t('bookBox.jacket.left')}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => position({ x: 50, y: 50 })}>
+                    {t('bookBox.jacket.center')}
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => position({ x: 100 })}>
+                    {t('bookBox.jacket.right')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    aria-pressed={placement.turn === 90}
+                    onClick={() => position({ turn: placement.turn === 0 ? 90 : 0 })}
+                  >
+                    {t('bookBox.jacket.rotate')}
+                  </Button>
+                  {index !== null && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        updateBook({
+                          jacket: {
+                            ...book.jacket,
+                            decorations: decorations.filter((_, i) => i !== index),
+                          },
+                        });
+                        setSelected(null);
+                      }}
+                    >
+                      {t('bookBox.jacket.remove')}
+                    </Button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </Dialog.Body>
+      <Dialog.Footer>
+        <Button onClick={onClose}>{t('common.done')}</Button>
+      </Dialog.Footer>
+    </Dialog.Root>
+  );
+}

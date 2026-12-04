@@ -3,7 +3,7 @@
  * it closes over, the closure magnet, and printing (the bed it is laid out
  * for and the files it exports).
  */
-import { useMemo } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useLayoutStore } from '@/core/store/layout';
 import { AlertTriangleIcon, Button, SegmentedControl } from '@/design-system';
@@ -22,23 +22,27 @@ import {
   BOOK_MAGNET_SIZES,
   DEFAULT_BOOK_FIT_PROFILE,
 } from '@/shared/constants/bookFit';
-import {
-  BOOK_COLUMNS_RANGE,
-  BOOK_HEIGHT_UNITS_RANGE,
-  BOOK_ROWS_RANGE,
-  BOOK_TEXT_ROLES,
-} from '@/shared/types/book';
+import { BOOK_COLUMNS_RANGE, BOOK_HEIGHT_UNITS_RANGE, BOOK_ROWS_RANGE } from '@/shared/types/book';
 import { useTypeFontsFailed, useTypeMeasurer } from '@/shared/hooks/useTypeMeasurer';
-import { bookFirstLayer } from '@/shared/utils/bookFirstLayer';
-import { BOOK_INLAY_FONT, planBookInlays } from '@/shared/utils/bookInlays';
+import { bookDecorationRole } from '@/shared/utils/bookBodies';
+import { bookFirstLayer, bookToolChangeHeight } from '@/shared/utils/bookFirstLayer';
+import { bookInlayFonts, planBookInlays } from '@/shared/utils/bookInlays';
 import { BOOK_FIT_KEYS } from '@/shared/utils/bookSettings';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
 import { planBookPlates } from '@/shared/utils/bookPlates';
+import { lazyWithRetry } from '@/shared/utils/lazyWithRetry';
 import { clamp } from '@/shared/utils/math';
 import { FieldLabel, Hint, Readout, StepperField } from '../../panel/shared';
+import { bookIssueLabel } from '../BookJacketEditor/labels';
 import { BookStyleSettings } from './BookStyleSettings';
 import { useBookExport } from './useBookExport';
 import type { BookExportFormat } from './useBookExport';
+
+const BookJacketEditor = lazyWithRetry(() =>
+  import('../BookJacketEditor/BookJacketEditor').then((module) => ({
+    default: module.BookJacketEditor,
+  }))
+);
 
 const EXPORT_FORMATS: ReadonlyArray<{ format: BookExportFormat; labelKey: string }> = [
   { format: '3mf', labelKey: 'workshop.export.threeMf' },
@@ -60,6 +64,7 @@ function millimetres(value: number): string {
 
 export function BookPanel() {
   const t = useTranslation();
+  const [editorOpen, setEditorOpen] = useState(false);
   const { structure, building } = useDesignerStore(
     useShallow((s) => ({
       structure: s.structure,
@@ -80,17 +85,21 @@ export function BookPanel() {
   const book = structure?.kind === 'book' ? structure : null;
   const plan = useMemo(() => (book ? resolveBookPlan(book) : null), [book]);
   const layout = useMemo(() => (plan ? planBookPlates(plan, bed) : null), [plan, bed]);
-  const hasText = book !== null && BOOK_TEXT_ROLES.some((role) => book.text[role].text.trim());
-  const fonts = hasText ? ([BOOK_INLAY_FONT] as const) : [];
+  const fonts = bookInlayFonts(book);
   const measurer = useTypeMeasurer(fonts);
   const fontFailed = useTypeFontsFailed(fonts);
-  const issues = useMemo(
-    () => (plan && measurer && hasText ? planBookInlays(plan, measurer).issues : {}),
-    [plan, measurer, hasText]
+  const lettering = useMemo(
+    () => (plan ? planBookInlays(plan, measurer) : { inlays: [], issues: {} }),
+    [plan, measurer]
   );
   if (!book || !plan || !layout) return null;
 
-  const textBlocksExport = hasText && (!measurer || Object.keys(issues).length > 0);
+  const issue = Object.values(lettering.issues)[0];
+  const jacketIssue = (
+    ['bands', ...book.jacket.decorations.map((_, index) => bookDecorationRole(index))] as const
+  ).find((role) => lettering.issues[role]);
+  const decorationsBlockExport = (fonts.length > 0 && !measurer) || issue !== undefined;
+  const jacketMessage = jacketIssue && lettering.issues[jacketIssue];
   const orderConflict = layout.plates.some(
     ({ placements }) =>
       bookFirstLayer(
@@ -99,6 +108,15 @@ export function BookPanel() {
       ).conflict
   );
 
+  const toolChangeHeight = Math.max(
+    0,
+    ...layout.plates.map(({ placements }) =>
+      bookToolChangeHeight(
+        plan,
+        placements.map(({ piece }) => piece)
+      )
+    )
+  );
   const { columns, rows, heightUnits } = book;
   const closed = plan.closedSizeMm;
   const magnetOptions: SegmentedControlOption<string>[] = BOOK_MAGNET_SIZES.map((size) => ({
@@ -213,7 +231,8 @@ export function BookPanel() {
         <BookStyleSettings
           book={book}
           updateBook={updateBook}
-          issues={issues}
+          issues={lettering.issues}
+          openEditor={() => setEditorOpen(true)}
           fontFailed={fontFailed}
           orderConflict={orderConflict}
         />
@@ -292,13 +311,21 @@ export function BookPanel() {
                 {pose === 'plate' ? t('bookBox.print.hidePlates') : t('bookBox.print.showPlates')}
               </Button>
             </div>
+            {toolChangeHeight > 0 && (
+              <Hint>{t('bookBox.jacket.toolHeight', { height: toolChangeHeight.toFixed(2) })}</Hint>
+            )}
+            {jacketIssue && jacketMessage && (
+              <p className="mt-3 text-label text-warning" role="alert">
+                {t(bookIssueLabel(jacketIssue, jacketMessage, book))}
+              </p>
+            )}
             <div className="mt-3 grid grid-cols-3 gap-2">
               {EXPORT_FORMATS.map(({ format, labelKey }) => (
                 <Button
                   key={format}
                   variant={format === '3mf' ? 'primary' : 'secondary'}
                   size="sm"
-                  disabled={exporting !== null || textBlocksExport}
+                  disabled={exporting !== null || decorationsBlockExport}
                   onClick={() => void exportBook(format)}
                 >
                   {t(labelKey)}
@@ -325,6 +352,17 @@ export function BookPanel() {
           </PanelSection>
         </StickyGroupHeader>
       </div>
+      {editorOpen && (
+        <Suspense fallback={null}>
+          <BookJacketEditor
+            plan={plan}
+            updateBook={updateBook}
+            lettering={lettering}
+            measurer={measurer}
+            onClose={() => setEditorOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

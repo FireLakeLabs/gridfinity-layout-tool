@@ -8,7 +8,7 @@
 import { BOOK_HINGE_AXIS_Z_MM } from '@/shared/constants/bookFit';
 import { BOOK_LID_PANEL_DEPTH_MM } from '@/shared/constants/bookShell';
 import type { BookShellRole } from '@/shared/types/book';
-import { listBookShellBodies } from './bookBodies';
+import { listBookShellBodies, mergedBookShellRole } from './bookBodies';
 import { joinBookParts } from './bookMesh';
 import type { BookJoinedMesh, BookPartMesh } from './bookMesh';
 import type { BookPlan } from './bookPlan';
@@ -157,6 +157,12 @@ function proxyBoxes(plan: BookPlan): { readonly [R in BookShellRole]: readonly B
 export function buildBookProxyMesh(plan: BookPlan): BookJoinedMesh {
   const boxes = proxyBoxes(plan);
   return joinBookParts(
-    listBookShellBodies(plan.structure).map((body) => boxesMesh(boxes[body.role]))
+    listBookShellBodies(plan.structure).map(({ role }) =>
+      boxesMesh(
+        (Object.keys(boxes) as BookShellRole[])
+          .filter((part) => mergedBookShellRole(part, plan.structure) === role)
+          .flatMap((part) => boxes[part])
+      )
+    )
   );
 }

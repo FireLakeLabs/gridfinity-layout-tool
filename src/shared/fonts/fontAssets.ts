@@ -19,6 +19,9 @@ import barlowCondensedUrl from './assets/BarlowCondensed-SemiBold.ttf?url';
 import poppinsUrl from './assets/Poppins-SemiBold.ttf?url';
 import allertaStencilUrl from './assets/AllertaStencil-Regular.ttf?url';
 
+import sourceSerifUrl from './assets/SourceSerif4-Semibold.ttf?url';
+import sourceSerifItalicUrl from './assets/SourceSerif4-SemiboldIt.ttf?url';
+
 export const TEXT_FONT_URLS: Record<TextFontFamily, string> = {
   atkinson: atkinsonUrl,
   'atkinson-bold': atkinsonBoldUrl,
@@ -27,4 +30,6 @@ export const TEXT_FONT_URLS: Record<TextFontFamily, string> = {
   'barlow-condensed': barlowCondensedUrl,
   poppins: poppinsUrl,
   'allerta-stencil': allertaStencilUrl,
+  'source-serif': sourceSerifUrl,
+  'source-serif-italic': sourceSerifItalicUrl,
 };

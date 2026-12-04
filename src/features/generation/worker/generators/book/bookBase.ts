@@ -14,6 +14,7 @@ import { getPocketTemplate } from '../baseplatePockets';
 import { COPLANAR_MARGIN } from '../generatorConstants';
 import { buildHingedPlate } from './pinHinge';
 import type { HingedEdge, KnuckleOwner } from './pinHinge';
+import { cutPageTexture } from './bookTexture';
 import { boxBetween } from './solids';
 
 const M = COPLANAR_MARGIN;
@@ -122,5 +123,8 @@ function buildPageBlock(scope: DisposalScope, plan: BookPlan): Shape3D {
 
 /** Both bodies are registered on `scope`. */
 export function buildBookBase(scope: DisposalScope, plan: BookPlan): BookBaseBodies {
-  return { cover: buildBackCover(scope, plan), pageBlock: buildPageBlock(scope, plan) };
+  return {
+    cover: buildBackCover(scope, plan),
+    pageBlock: cutPageTexture(scope, plan, buildPageBlock(scope, plan)),
+  };
 }

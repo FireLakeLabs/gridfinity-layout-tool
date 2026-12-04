@@ -17,6 +17,11 @@ import {
   exportMeshStats,
   volumeMm3,
 } from '@/features/generation/worker/generators/__kernel-tests__/solidProbes';
+import { cutBookInlays } from '@/features/generation/worker/generators/book/bookInlaySolids';
+import { cutSpineBandRelief } from '@/features/generation/worker/generators/book/bookTexture';
+import type { BookFace, BookJacket } from '@/shared/types/bookJacket';
+import type { BookInkRole } from '@/shared/utils/bookInlays';
+import { planBookInlays } from '@/shared/utils/bookInlays';
 import { buildBookBase } from '@/features/generation/worker/generators/book/bookBase';
 import { buildBookLid, buildBookSpine } from '@/features/generation/worker/generators/book/bookLid';
 import { BOOK_MAGNET_SIZES } from '@/shared/constants/bookFit';
@@ -25,6 +30,43 @@ import { resolveBookPlan } from '@/shared/utils/bookPlan';
 
 const SPINE_GROUP = 'spine';
 const VOLUME_TOLERANCE = 1e-3;
+
+const JACKET: BookJacket = {
+  bands: 4,
+  pageTexture: true,
+  decorations: [
+    { face: 'frontCover', x: 50, y: 50, turn: 0, kind: 'frame', scale: 100, toolhead: 4 },
+    { face: 'backCover', x: 50, y: 50, turn: 0, kind: 'guards', scale: 100, toolhead: 4 },
+    {
+      face: 'backCover',
+      x: 50,
+      y: 50,
+      turn: 90,
+      kind: 'art',
+      sizeMm: 14,
+      toolhead: 3,
+      regions: [
+        {
+          outer: [
+            { x: 0, y: 0.5 },
+            { x: 0.5, y: 0 },
+            { x: 1, y: 0.5 },
+            { x: 0.5, y: 1 },
+          ],
+          holes: [
+            [
+              { x: 0.3, y: 0.5 },
+              { x: 0.5, y: 0.3 },
+              { x: 0.7, y: 0.5 },
+              { x: 0.5, y: 0.7 },
+            ],
+          ],
+        },
+      ],
+    },
+    { face: 'spine', x: 50, y: 50, turn: 0, kind: 'rule', scale: 70, toolhead: 3 },
+  ],
+};
 
 type Named = readonly [name: string, solid: Shape3D];
 
@@ -72,14 +114,38 @@ class Sweep {
   }
 }
 
+function decorated(
+  scope: DisposalScope,
+  plan: ReturnType<typeof resolveBookPlan>,
+  face: BookFace,
+  host: Shape3D
+): Named[] {
+  const { inlays, issues } = planBookInlays(plan, null);
+  if (Object.keys(issues).length) throw new Error(JSON.stringify(issues));
+  const inks = new Map<BookInkRole, Shape3D>();
+  const solid = cutBookInlays(
+    scope,
+    plan,
+    host,
+    inlays.filter((inlay) => inlay.face === face),
+    inks
+  );
+  return [[face, solid], ...inks];
+}
+
 /** A spine's shape follows the rows and the height alone. */
 function sweepSpines(sweep: Sweep): void {
   for (const rows of steps(BOOK_ROWS_RANGE)) {
     for (const heightUnits of steps(BOOK_HEIGHT_UNITS_RANGE)) {
-      const plan = resolveBookPlan({ rows, heightUnits });
-      sweep.run(`${rows} rows, ${heightUnits}U`, (scope) => [
-        ['spine', buildBookSpine(scope, plan)],
-      ]);
+      const plan = resolveBookPlan({ rows, heightUnits, jacket: JACKET });
+      sweep.run(`${rows} rows, ${heightUnits}U`, (scope) =>
+        decorated(
+          scope,
+          plan,
+          'spine',
+          cutSpineBandRelief(scope, plan, buildBookSpine(scope, plan))
+        )
+      );
     }
   }
 }
@@ -93,14 +159,14 @@ function sweepCovers(sweep: Sweep, magnetId: string): void {
   for (const columns of steps(BOOK_COLUMNS_RANGE)) {
     for (const rows of steps(BOOK_ROWS_RANGE)) {
       const heightUnits = heights[(columns + rows) % heights.length];
-      const plan = resolveBookPlan({ columns, rows, heightUnits, magnetId });
+      const plan = resolveBookPlan({ columns, rows, heightUnits, magnetId, jacket: JACKET });
       sweep.run(`${columns}x${rows}x${heightUnits}U, ${magnetId} magnets`, (scope) => {
         const lid = buildBookLid(scope, plan);
         const base = buildBookBase(scope, plan);
         return [
-          ['front cover', lid.cover],
+          ...decorated(scope, plan, 'frontCover', lid.cover),
           ['lid panel', lid.panel],
-          ['back cover', base.cover],
+          ...decorated(scope, plan, 'backCover', base.cover),
           ['page block', base.pageBlock],
         ];
       });

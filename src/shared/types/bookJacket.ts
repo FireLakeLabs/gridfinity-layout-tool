@@ -1,0 +1,51 @@
+import type { TextFontFamily } from './bin';
+import type { BookToolhead } from './book';
+
+export const BOOK_FACES = ['backCover', 'spine', 'frontCover'] as const;
+export type BookFace = (typeof BOOK_FACES)[number];
+
+export interface BookPlacement {
+  readonly face: BookFace;
+  /** Percent of the travel between the two safe edges, after allowing for the artwork size. */
+  readonly x: number;
+  readonly y: number;
+  readonly turn: 0 | 90;
+}
+
+export interface BookArtPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** Closed rings, with vertices in jacket reading order (+Y down). */
+export interface BookArtRegion {
+  readonly outer: BookArtPoint[];
+  readonly holes: BookArtPoint[][];
+}
+
+export interface BookLettering {
+  readonly text: string;
+  readonly capHeightMm: number;
+  readonly font?: TextFontFamily;
+}
+
+export const BOOK_MARKS = ['frame', 'guards', 'rule'] as const;
+export type BookMark = (typeof BOOK_MARKS)[number];
+
+export type BookDecoration = BookPlacement & { readonly toolhead: BookToolhead } & (
+    | ({ readonly kind: 'text' } & BookLettering)
+    | { readonly kind: 'art'; readonly sizeMm: number; readonly regions: BookArtRegion[] }
+    | { readonly kind: BookMark; readonly scale: number }
+  );
+
+export interface BookJacket {
+  readonly decorations: BookDecoration[];
+  readonly bands: BookToolhead | null;
+  readonly pageTexture: boolean;
+}
+
+export const BOOK_DECORATION_LIMIT = 16;
+export const BOOK_ART_VERTEX_LIMIT = 640;
+export const BOOK_ART_REGION_LIMIT = 32;
+export const BOOK_ART_MAX_MM = 300;
+export const EMPTY_BOOK_JACKET: BookJacket = { decorations: [], bands: null, pageTexture: false };

@@ -1,6 +1,6 @@
 ---
 name: book-box
-description: 'Book boxes: pinned hinges, fit clearances, bed-face inlays, toolhead assignments, preview and export. Load for bookPlan, the Book Fit Kit, src/features/generation/worker/generators/book/, src/features/bin-designer/components/Book/, or when a book part does not fit, close, swing, seat a bin, show its exact mesh, or slice in the right colors.'
+description: 'Book boxes: pinned hinges, fit, jackets, SVG inlays, preview and export. Load for bookPlan, the Book Fit Kit, src/features/generation/worker/generators/book/, src/features/bin-designer/components/Book/, or when a book part does not fit, close, swing, seat a bin, show its exact mesh, or slice in the right colors.'
 ---
 
 # Book box
@@ -22,7 +22,7 @@ A hinge joins the spine to each cover (`pinHinge.ts`). A cover holds the end knu
 - `resolveBookPlan` owns every dimension. A builder that derives a size of its own will disagree with a readout.
 - Three frames, described at the top of `bookPlan.ts`: the assembled frame (base) and a print frame each for lid and spine. `spineInBook` and `lidInBook` carry a printed solid into the book; prefer them to a new transform.
 - Clearances belong to the printer and live in `BookFitProfile`. The panel changes and saves it per design. Its Fit Kit button writes the same mechanical and color plates as the CLI.
-- Bodies of one piece touch and never overlap, so each can take its own toolhead. Do not fuse them for a 3MF.
+- Bodies of one piece touch and never overlap. Fuse touching regions on the same toolhead and preserve different toolheads as separate 3MF parts.
 - The pocket floor is the back cover. A bin's foot is taller than the pocket profile, so it lands there, and the interior height follows. `bookBox.test.ts` seats a real bin; change the stack only with that test.
 - Build a solid as primitives fused oversize and trimmed last. Two solids fused while ending on one plane is what OCCT gets wrong.
 - Edges are rounded by cutting (`edgeRelief.ts`): the kernel's fillet refuses a hinge leaf. Cutters must cross or nest, never touch: a round tangent to a face, or to another round at a corner, passes at most sizes and leaves an open mesh at a few. After changing a cutter, build every size (`scripts/sweep-book-sizes.ts`).
@@ -31,9 +31,9 @@ A hinge joins the spine to each cover (`pinHinge.ts`). A cover holds the end knu
 
 The `book` item kind, behind the `book_box` labs flag, kept out of the layout's bin registry.
 
-- **One mesh, a face group per body.** `tag = BOOK_FACE_TAG_BASE + index` in `listBookBodies` order. A pose is a `bookGroupMove` on each rigid group. Color and toolhead edits reuse the geometry.
+- **One mesh, a face group per body.** `tag = BOOK_FACE_TAG_BASE + index` in `listBookBodies` order. A pose is a `bookGroupMove` on each rigid group. Palette edits reuse geometry. Toolhead edits rebuild when they change which bodies fuse.
 - **Boxes stand in** for the shell (`bookProxy.ts`). The exact mesh must carry the current `bookGeometryKey` and its shell must pass `bookPartsMatch`. The 3MF waits for that mesh. A second generation request would cancel the one the preview is waiting on.
-- **Inlays** share `planBookInlays` between the panel and worker. Ink and cutters are clipped from the same prism, reflected to read from the bed face. STL and STEP use the uncut shell as the union.
+- **Inlays** share `planBookInlays` between editor and worker. Jacket coordinates read from the outside. Cut and fill the same prism in print coordinates. SVG imports store bounded polygon rings with holes and reject geometry that cannot be printed. STL and STEP use the uncut shell as the union, with band and page relief included. Band shoulders use 45° channels beside the colored crests so the spine still prints flat.
 - **3MF** keeps per-body toolhead numbers. `bookFirstLayer` orders inks before their hosts per plate. Free assignment can create a cycle, which the panel reports. Open the file to apply its first-layer order.
 - **A book's saved row is a book from its first save** (`useDesignerInit`), and `useBookAutoSave` writes through `designSaveGate`.
 

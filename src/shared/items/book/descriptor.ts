@@ -9,8 +9,6 @@ import {
   BOOK_COLUMNS_RANGE,
   BOOK_HEIGHT_UNITS_RANGE,
   BOOK_ROWS_RANGE,
-  BOOK_TEXT_CAP_RANGE,
-  BOOK_TEXT_MAX_LENGTH,
   BOOK_TEXT_ROLES,
   DEFAULT_BOOK_STRUCTURE,
 } from '@/shared/types/book';
@@ -23,15 +21,17 @@ import {
   BOOK_COLOR_PATTERN,
   normalizeBookSettings,
 } from '@/shared/utils/bookSettings';
+import {
+  bookJacketSchema,
+  bookLetteringSchema,
+  bookPlacementSchema,
+} from '@/shared/utils/bookJacketSchema';
 import { isRecord } from '@/shared/utils/isRecord';
 
 const defaults = DEFAULT_BOOK_STRUCTURE;
 const toolheadSchema = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]);
 const colorSchema = z.string().regex(BOOK_COLOR_PATTERN);
-const textSettingSchema = z.object({
-  text: z.string().max(BOOK_TEXT_MAX_LENGTH),
-  capHeightMm: z.number().min(BOOK_TEXT_CAP_RANGE.min).max(BOOK_TEXT_CAP_RANGE.max),
-});
+const textSettingSchema = bookLetteringSchema.extend({ placement: bookPlacementSchema.optional() });
 
 export const bookSchema: z.ZodType<BookItemStructure> = z.object({
   kind: z.literal('book'),
@@ -56,6 +56,7 @@ export const bookSchema: z.ZodType<BookItemStructure> = z.object({
     .default(defaults.colors),
   toolheads: z.record(z.enum(BOOK_BODY_ROLES), toolheadSchema).default(defaults.toolheads),
   text: z.record(z.enum(BOOK_TEXT_ROLES), textSettingSchema).default(defaults.text),
+  jacket: bookJacketSchema.default(defaults.jacket),
 });
 
 function fitField(key: keyof BookStructure['fit']) {

@@ -1,3 +1,5 @@
+import { EMPTY_BOOK_JACKET } from './bookJacket';
+import type { BookJacket, BookLettering, BookPlacement } from './bookJacket';
 import { DEFAULT_BOOK_FIT_PROFILE } from '@/shared/constants/bookFit';
 import type { BookFitProfile } from '@/shared/constants/bookFit';
 
@@ -14,11 +16,11 @@ export const BOOK_SHELL_ROLES = [
 export type BookShellRole = (typeof BOOK_SHELL_ROLES)[number];
 export const BOOK_TEXT_ROLES = ['title', 'author', 'spineText'] as const;
 export type BookTextRole = (typeof BOOK_TEXT_ROLES)[number];
-export type BookBodyRole = BookShellRole | BookTextRole;
+export type BookFixedRole = BookShellRole | BookTextRole;
+export type BookBodyRole = BookFixedRole | 'bands' | `jacket:${number}`;
 
-export interface BookTextSetting {
-  readonly text: string;
-  readonly capHeightMm: number;
+export interface BookTextSetting extends BookLettering {
+  readonly placement?: BookPlacement;
 }
 
 export const BOOK_TEXT_MAX_LENGTH = 80;
@@ -36,8 +38,9 @@ export interface BookStructure {
   readonly magnetId: string;
   readonly fit: BookFitProfile;
   readonly colors: Readonly<Record<BookToolhead, string>>;
-  readonly toolheads: Readonly<Record<BookBodyRole, BookToolhead>>;
+  readonly toolheads: Readonly<Record<BookFixedRole, BookToolhead>>;
   readonly text: Readonly<Record<BookTextRole, BookTextSetting>>;
+  readonly jacket: BookJacket;
 }
 
 export const BOOK_STRUCTURE_KEYS = [
@@ -49,6 +52,7 @@ export const BOOK_STRUCTURE_KEYS = [
   'colors',
   'toolheads',
   'text',
+  'jacket',
 ] as const satisfies readonly (keyof BookStructure)[];
 
 export const BOOK_COLUMNS_RANGE = { min: 1, max: 6 } as const;
@@ -61,6 +65,7 @@ export const DEFAULT_BOOK_STRUCTURE: BookStructure = {
   heightUnits: 4,
   magnetId: '4x3',
   fit: DEFAULT_BOOK_FIT_PROFILE,
+  jacket: EMPTY_BOOK_JACKET,
   colors: { 1: '#3d5a80', 2: '#e9e1cd', 3: '#f7f2e8', 4: '#d9a441' },
   toolheads: {
     backCover: 1,

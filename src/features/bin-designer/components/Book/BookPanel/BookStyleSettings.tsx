@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { Input, Select } from '@/design-system';
+import { Button, Input, Select } from '@/design-system';
 import { useTranslation } from '@/i18n';
 import { PanelSection } from '@/shared/components/PanelSection';
 import { SettingsRow } from '@/shared/components/SettingsRow';
@@ -12,38 +12,22 @@ import {
   BOOK_TOOLHEADS,
 } from '@/shared/types/book';
 import type {
-  BookBodyRole,
+  BookFixedRole,
   BookStructure,
   BookTextRole,
   BookTextSetting,
 } from '@/shared/types/book';
-import { listBookBodies } from '@/shared/utils/bookBodies';
+import { bookDecorationIndex, listBookPaintBodies } from '@/shared/utils/bookBodies';
 import type { BookInlayIssue } from '@/shared/utils/bookInlays';
+import { BODY_LABELS, bookRoleLabel, INLAY_MESSAGES } from '../BookJacketEditor/labels';
 import { FieldLabel, Hint, StepperField } from '../../panel/shared';
-
-const BODY_LABELS = {
-  backCover: 'bookBox.part.backCover',
-  pageBlock: 'bookBox.part.pageBlock',
-  spine: 'bookBox.part.spine',
-  frontCover: 'bookBox.part.frontCover',
-  lidPanel: 'bookBox.part.lidPanel',
-  title: 'bookBox.part.title',
-  author: 'bookBox.part.author',
-  spineText: 'bookBox.part.spineText',
-} as const satisfies Record<BookBodyRole, string>;
-
-const INLAY_MESSAGES = {
-  capHeight: 'bookBox.inlay.tooSmall',
-  glyphs: 'bookBox.inlay.unsupported',
-  fit: 'bookBox.inlay.tooLong',
-  stroke: 'bookBox.inlay.tooThin',
-} as const satisfies Record<BookInlayIssue, string>;
 
 interface BookStyleSettingsProps {
   readonly book: BookStructure;
   readonly updateBook: (partial: Partial<BookStructure>) => void;
   readonly issues: Readonly<Partial<Record<BookTextRole, BookInlayIssue>>>;
   readonly fontFailed: boolean;
+  readonly openEditor: () => void;
   readonly orderConflict: boolean;
 }
 
@@ -52,6 +36,7 @@ export function BookStyleSettings({
   updateBook,
   issues,
   fontFailed,
+  openEditor,
   orderConflict,
 }: BookStyleSettingsProps) {
   const t = useTranslation();
@@ -68,6 +53,9 @@ export function BookStyleSettings({
       <StickyGroupHeader title={t('bookBox.inlay.section')} expanded onExpandedChange={() => {}}>
         <PanelSection>
           <div className="space-y-3">
+            <Button variant="secondary" size="sm" onClick={openEditor}>
+              {t('bookBox.jacket.editor')}
+            </Button>
             <Hint>
               {t('bookBox.inlay.minimums', {
                 cap: BOOK_INLAY_MIN_CAP_HEIGHT_MM,
@@ -146,21 +134,40 @@ export function BookStyleSettings({
             ))}
           </div>
           <div className="mt-3 space-y-2">
-            {listBookBodies(book).map(({ role, toolhead }) => (
-              <SettingsRow key={role} label={t(BODY_LABELS[role])}>
-                <Select
-                  aria-label={t('bookBox.color.partToolhead', { part: t(BODY_LABELS[role]) })}
-                  options={options}
-                  size="sm"
-                  value={String(toolhead)}
-                  colorSwatch={book.colors[toolhead]}
-                  onValueChange={(value) => {
-                    const tool = BOOK_TOOLHEADS.find((candidate) => String(candidate) === value);
-                    if (tool) updateBook({ toolheads: { ...book.toolheads, [role]: tool } });
-                  }}
-                />
-              </SettingsRow>
-            ))}
+            {listBookPaintBodies(book).map(({ role, toolhead }) => {
+              const index = bookDecorationIndex(role);
+              const name = t(bookRoleLabel(role, book));
+              const label = index === null ? name : `${name} ${index + 1}`;
+              return (
+                <SettingsRow key={role} label={label}>
+                  <Select
+                    aria-label={t('bookBox.color.partToolhead', { part: label })}
+                    options={options}
+                    size="sm"
+                    value={String(toolhead)}
+                    colorSwatch={book.colors[toolhead]}
+                    onValueChange={(value) => {
+                      const tool = BOOK_TOOLHEADS.find((candidate) => String(candidate) === value);
+                      if (!tool) return;
+                      if (role === 'bands') updateBook({ jacket: { ...book.jacket, bands: tool } });
+                      else if (index !== null)
+                        updateBook({
+                          jacket: {
+                            ...book.jacket,
+                            decorations: book.jacket.decorations.map((item, at) =>
+                              index === at ? { ...item, toolhead: tool } : item
+                            ),
+                          },
+                        });
+                      else
+                        updateBook({
+                          toolheads: { ...book.toolheads, [role as BookFixedRole]: tool },
+                        });
+                    }}
+                  />
+                </SettingsRow>
+              );
+            })}
           </div>
           {orderConflict && (
             <p role="alert" className="mt-2 text-label text-warning">
