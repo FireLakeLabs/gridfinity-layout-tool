@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { artBounds, bookArtIssue } from '@/shared/utils/bookArt';
 import { placeBookArt } from '@/shared/utils/bookInlays';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
@@ -9,10 +9,20 @@ const svg = (markup: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${markup}</svg>`;
 
 describe('book SVG import', () => {
+  it('extracts geometry without passing the file to a browser markup parser', () => {
+    const parser = vi.spyOn(DOMParser.prototype, 'parseFromString');
+    try {
+      expect(parseBookSvg(svg('<rect width="20" height="20"/>'))).toHaveProperty('regions');
+      expect(parser).not.toHaveBeenCalled();
+    } finally {
+      parser.mockRestore();
+    }
+  });
+
   it('applies inherited transforms, normalizes to the ink bounds and preserves holes', () => {
     const result = parseBookSvg(
       svg(
-        '<g transform="translate(40,10) rotate(90)" fill-rule="evenodd">' +
+        '<g transform="translate( 40,10 ) rotate(90)" fill-rule="evenodd">' +
           '<path d="M0 0H40V20H0Z M10 5H30V15H10Z"/></g>'
       )
     );
@@ -43,6 +53,7 @@ describe('book SVG import', () => {
   it.each([
     ['<path d="M0 0L20 0L20 20"/>', 'open'],
     ['<path d="M0 0L20 0L20 20Z M30 30L40 40"/>', 'open'],
+    ['<path d="M0 0L20 0L20 20Z L30 30Z"/>', 'open'],
     ['<path d="M0 0L20 20L0 20L20 0Z"/>', 'topology'],
     ['<rect width="20" height="20"/><rect x="10" width="20" height="20"/>', 'topology'],
     ['<text>Convert me</text><rect width="20" height="20"/>', 'text'],
@@ -52,15 +63,20 @@ describe('book SVG import', () => {
     ['<rect width="20" height="20" style="stroke:black;fill:none"/>', 'unsupported'],
     ['<rect width="20" height="20"/><rect x="30" width="20" height="20" fill="red"/>', 'colors'],
     ['<image href="https://example.invalid/no-load.svg"/>', 'unsupported'],
+    ['<g xmlns="urn:other"><rect width="20" height="20"/></g>', 'unsupported'],
+    ['<other:rect width="20" height="20"/>', 'unsupported'],
     ['<script>alert(1)</script>', 'unsupported'],
     ['<path d="!!!"/>', 'xml'],
   ])('rejects %s with a reason', (markup, error) => {
     expect(parseBookSvg(svg(markup))).toEqual({ error });
   });
 
-  it('rejects oversized files and XML entities before parsing', () => {
+  it('rejects oversized files, entity declarations and stylesheet references', () => {
     expect(parseBookSvg(' '.repeat(BOOK_SVG_MAX_BYTES + 1))).toEqual({ error: 'size' });
     expect(parseBookSvg('<!DOCTYPE svg [<!ENTITY test "a">]>' + svg(''))).toEqual({ error: 'xml' });
+    expect(
+      parseBookSvg('<?xml-stylesheet href="https://example.invalid/art.css"?>' + svg(''))
+    ).toEqual({ error: 'xml' });
   });
 
   it('tests real line thickness at the selected millimeter size', () => {

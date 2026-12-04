@@ -29,7 +29,6 @@ import type { BookPlan } from '@/shared/utils/bookPlan';
 import { bookTemplate } from '@/shared/utils/bookTemplates';
 import type { TypeMeasurer } from '@/shared/utils/typePlan';
 import { StepperField } from '../../panel/shared';
-import { BOOK_SVG_MAX_BYTES, parseBookSvg } from './bookSvg';
 import type { BookSvgError } from './bookSvg';
 import { JacketBoard } from './JacketBoard';
 import {
@@ -126,12 +125,13 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
     const request = ++fileRequest.current;
     setPendingArt(null);
     setSvgError(null);
-    if (file.size > BOOK_SVG_MAX_BYTES) {
-      setSvgError(SVG_ERRORS.size);
-      return;
-    }
     try {
-      const parsed = parseBookSvg(await file.text());
+      const { BOOK_SVG_MAX_BYTES, parseBookSvg } = await import('./bookSvg');
+      if (request !== fileRequest.current) return;
+      const parsed =
+        file.size > BOOK_SVG_MAX_BYTES
+          ? { error: 'size' as const }
+          : parseBookSvg(await file.text());
       if (request !== fileRequest.current) return;
       if ('error' in parsed) setSvgError(SVG_ERRORS[parsed.error]);
       else setPendingArt(parsed.regions);

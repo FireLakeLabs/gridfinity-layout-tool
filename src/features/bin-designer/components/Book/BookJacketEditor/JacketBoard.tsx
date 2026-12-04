@@ -227,7 +227,8 @@ export function JacketBoard({
                     }}
                   >
                     <path
-                      {...path}
+                      d={path.d}
+                      transform={path.transform}
                       fill={plan.structure.colors[inkTool(plan.structure, ink.role)]}
                       fillRule={ink.kind === 'shape' ? 'evenodd' : 'nonzero'}
                       className={

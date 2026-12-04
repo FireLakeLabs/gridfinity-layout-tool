@@ -73,7 +73,8 @@ export function DesignImportView({ onImport, onCancel, onStlFile }: DesignImport
         }
         const result = validateBookFile(raw);
         if ('errors' in result) {
-          setErrors(result.errors.map(({ path }) => t('bookBox.file.invalidField', { path })));
+          const paths = new Set(result.errors.map(({ path }) => path));
+          setErrors(Array.from(paths, (path) => t('bookBox.file.invalidField', { path })));
           return;
         }
         const { file } = result;

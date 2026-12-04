@@ -44,7 +44,10 @@ function parseTransformFunction(fn: string): Matrix {
   if (!match) return IDENTITY;
 
   const name = match[1];
-  const args = match[2].split(/[\s,]+/).map(Number);
+  const args = match[2]
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
 
   switch (name) {
     case 'translate':
@@ -85,7 +88,7 @@ function parseTransformFunction(fn: string): Matrix {
 }
 
 /** Parse the full `transform` attribute (may contain multiple functions). */
-function parseTransformAttr(transformAttr: string): Matrix {
+export function parseTransformAttr(transformAttr: string): Matrix {
   const functions = transformAttr.match(/\w+\([^)]*\)/g);
   if (!functions) return IDENTITY;
 

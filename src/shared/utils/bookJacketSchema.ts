@@ -67,7 +67,13 @@ export const bookMarkDecorationSchema = item.extend({
 
 export const bookJacketSchema = z.strictObject({
   decorations: z
-    .array(z.union([bookTextDecorationSchema, bookArtDecorationSchema, bookMarkDecorationSchema]))
+    .array(
+      z.discriminatedUnion('kind', [
+        bookTextDecorationSchema,
+        bookArtDecorationSchema,
+        bookMarkDecorationSchema,
+      ])
+    )
     .max(BOOK_DECORATION_LIMIT),
   bands: item.shape.toolhead.nullable(),
   pageTexture: z.boolean(),

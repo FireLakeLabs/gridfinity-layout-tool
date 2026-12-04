@@ -14,6 +14,7 @@ export {
   applyMatrix,
   isIdentityOrTranslate,
   multiplyMatrices,
+  parseTransformAttr,
   resolveTransformChain,
   transformPoint,
   IDENTITY,

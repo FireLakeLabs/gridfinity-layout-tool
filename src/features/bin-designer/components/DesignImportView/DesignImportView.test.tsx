@@ -1,8 +1,102 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { useLabsStore } from '@/core/store';
+import { bookItemStructure } from '@/shared/items/book/descriptor';
+import { BOOK_DESIGN_TYPE, BOOK_SERIES_TYPE } from '@/shared/items/book/serializeBookDesign';
 import { DesignImportView } from './DesignImportView';
 import { exportDesignJSON } from '../../utils/designJson';
 import { DEFAULT_BIN_PARAMS } from '../../constants/defaults';
+
+describe('book artwork imports', () => {
+  const structure = bookItemStructure({});
+  const art = {
+    kind: 'art',
+    face: 'frontCover',
+    toolhead: 3,
+    x: 50,
+    y: 50,
+    turn: 0,
+    sizeMm: 20,
+  };
+  const markup = '<svg onload="void 0"><script id="imported-node">void 0</script></svg>';
+  const validRegions = {
+    outer: [
+      { x: 0, y: 0 },
+      { x: 1, y: 0 },
+      { x: 0, y: 1 },
+    ],
+    holes: [],
+  };
+  const bookJson = (decoration: unknown) =>
+    JSON.stringify({
+      type: BOOK_DESIGN_TYPE,
+      version: '1.0',
+      name: 'Atlas',
+      structure: { ...structure, jacket: { ...structure.jacket, decorations: [decoration] } },
+    });
+  const seriesJson = (decoration: unknown) =>
+    JSON.stringify({
+      type: BOOK_SERIES_TYPE,
+      version: '1.0',
+      name: 'Atlas',
+      rootIndex: 0,
+      books: [
+        { name: 'I', structure },
+        {
+          name: 'II',
+          structure,
+          overrides: { decorations: [decoration] },
+        },
+      ],
+    });
+
+  const previous = useLabsStore.getState().preferences;
+  beforeEach(() => {
+    useLabsStore.setState({
+      preferences: {
+        ...previous,
+        enabledFeatures: { ...previous.enabledFeatures, book_box: true },
+      },
+    });
+  });
+  afterEach(() => {
+    cleanup();
+    useLabsStore.setState({ preferences: previous });
+  });
+
+  it.each([
+    [
+      'SVG markup as regions',
+      bookJson({ ...art, regions: markup }),
+      '/structure/jacket/decorations/0/regions',
+    ],
+    [
+      'SVG markup as coordinates',
+      bookJson({
+        ...art,
+        regions: [{ ...validRegions, outer: [{ x: markup, y: 0 }, ...validRegions.outer] }],
+      }),
+      '/structure/jacket/decorations/0/regions/0/outer/0/x',
+    ],
+    [
+      'SVG markup in a series override',
+      seriesJson({ ...art, regions: [validRegions], svg: markup }),
+      '/books/1/overrides/decorations/0/svg',
+    ],
+  ])('refuses %s before preview and persistence', (_name, json, path) => {
+    const onImport = vi.fn();
+    const { container } = render(<DesignImportView onImport={onImport} onCancel={() => {}} />);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: json } });
+
+    expect(screen.getByText(`• Check the field ${path}.`)).toBeInTheDocument();
+    expect(screen.queryByText('Ready to import design')).toBeNull();
+    const importButton = screen.getByRole('button', { name: 'Import & load' });
+    expect(importButton).toBeDisabled();
+    fireEvent.click(importButton);
+    expect(onImport).not.toHaveBeenCalled();
+    expect(container.querySelector('script, svg[onload]')).toBeNull();
+  });
+});
 
 // Mock FileReader for file drop tests
 class MockFileReader {
