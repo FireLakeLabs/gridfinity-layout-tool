@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import * as mini from 'zod/mini';
 import { BOOK_FIT_KEYS, BOOK_FIT_RANGES, BOOK_MAGNET_SIZES } from '@/shared/constants/bookFit';
 import {
   BOOK_COLUMNS_RANGE,
@@ -22,8 +23,9 @@ import {
 const defaults = DEFAULT_BOOK_STRUCTURE;
 const color = z.string().regex(BOOK_COLOR_PATTERN);
 const magnet = z.enum(BOOK_MAGNET_SIZES.map(({ id }) => id));
-export const bookTextSettingSchema = bookLetteringSchema.extend({
-  placement: bookPlacementSchema.optional(),
+export const bookTextSettingSchema = z.strictObject({
+  ...bookLetteringSchema.shape,
+  placement: mini.optional(bookPlacementSchema),
 });
 
 function fitField(key: keyof BookItemStructure['fit']) {
@@ -68,7 +70,7 @@ export const bookSchema = z.strictObject({
   colors: bookColorsSchema.default(defaults.colors),
   toolheads: bookToolsSchema.default(LEGACY_BOOK_TOOLHEADS),
   text: bookTextSchema.default(defaults.text),
-  jacket: bookJacketSchema.default(defaults.jacket),
+  jacket: mini._default(bookJacketSchema, defaults.jacket),
   halfPockets: z.boolean().default(defaults.halfPockets),
   binMagnets: z.boolean().default(defaults.binMagnets),
   bins: bookBinsSchema,
@@ -76,7 +78,7 @@ export const bookSchema = z.strictObject({
 
 type Prefixed<P extends string, K extends string | number, V> = Record<`${P}.${K}`, V>;
 
-function prefixed<P extends string, K extends string | number, V extends z.ZodType>(
+function prefixed<P extends string, K extends string | number, V extends z.core.$ZodType>(
   prefix: P,
   keys: readonly K[],
   field: (key: K) => V

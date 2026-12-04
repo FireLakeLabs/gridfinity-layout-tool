@@ -51,13 +51,13 @@ const definitions = {
   BookMarkDecoration: bookMarkDecorationSchema,
   BookTextDecoration: bookTextDecorationSchema,
   BookOverrides: bookOverridesSchema,
-} satisfies Record<keyof typeof BOOK_SCHEMA_MANIFESTS, z.ZodType>;
+} satisfies Record<keyof typeof BOOK_SCHEMA_MANIFESTS, z.core.$ZodType>;
 
 export function generateBookSchema() {
   const metadata = z.registry<{ id?: string; 'x-constant'?: Record<string, string> }>();
-  const bounds = (schema: z.ZodType, annotation: Record<string, string>) =>
+  const bounds = (schema: z.core.$ZodType, annotation: Record<string, string>) =>
     metadata.add(schema, { 'x-constant': annotation });
-  const range = (schema: z.ZodType, name: string) =>
+  const range = (schema: z.core.$ZodType, name: string) =>
     bounds(schema, { minimum: `${name}.min`, maximum: `${name}.max` });
   range(bookSchema.shape.columns, 'BOOK_COLUMNS_RANGE');
   range(bookSchema.shape.rows, 'BOOK_ROWS_RANGE');

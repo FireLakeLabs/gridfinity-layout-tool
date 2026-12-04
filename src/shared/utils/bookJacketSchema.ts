@@ -1,4 +1,5 @@
-import { z } from 'zod';
+// Book generation uses these schemas in a separate worker bundle.
+import { z } from 'zod/mini';
 import { BOOK_TEXT_CAP_RANGE, BOOK_TEXT_MAX_LENGTH, BOOK_TOOLHEADS } from '@/shared/types/book';
 import {
   BOOK_ART_MAX_MM,
@@ -15,54 +16,56 @@ export const bookToolheadSchema = z.literal(BOOK_TOOLHEADS);
 
 export const bookPlacementSchema = z.strictObject({
   face: z.enum(BOOK_FACES),
-  x: z.number().min(0).max(100),
-  y: z.number().min(0).max(100),
+  x: z.number().check(z.gte(0), z.lte(100)),
+  y: z.number().check(z.gte(0), z.lte(100)),
   turn: z.union([z.literal(0), z.literal(90)]),
 });
 
 export const bookLetteringSchema = z.strictObject({
-  text: z.string().max(BOOK_TEXT_MAX_LENGTH),
-  capHeightMm: z.number().min(BOOK_TEXT_CAP_RANGE.min).max(BOOK_TEXT_CAP_RANGE.max),
-  font: z.enum(BOOK_FONTS).optional(),
+  text: z.string().check(z.maxLength(BOOK_TEXT_MAX_LENGTH)),
+  capHeightMm: z.number().check(z.gte(BOOK_TEXT_CAP_RANGE.min), z.lte(BOOK_TEXT_CAP_RANGE.max)),
+  font: z.optional(z.enum(BOOK_FONTS)),
 });
 
 export const bookArtPointSchema = z.strictObject({
-  x: z.number().min(0).max(1),
-  y: z.number().min(0).max(1),
+  x: z.number().check(z.gte(0), z.lte(1)),
+  y: z.number().check(z.gte(0), z.lte(1)),
 });
 
-const ring = z.array(bookArtPointSchema).min(3).max(BOOK_ART_VERTEX_LIMIT);
-const item = bookPlacementSchema.extend({
+const ring = z.array(bookArtPointSchema).check(z.minLength(3), z.maxLength(BOOK_ART_VERTEX_LIMIT));
+const item = z.extend(bookPlacementSchema, {
   toolhead: bookToolheadSchema,
 });
 export const bookArtRegionSchema = z.strictObject({
   outer: ring,
-  holes: z.array(ring).max(BOOK_ART_REGION_LIMIT),
+  holes: z.array(ring).check(z.maxLength(BOOK_ART_REGION_LIMIT)),
 });
 
-export const bookArtDecorationSchema = item
-  .extend({
+export const bookArtDecorationSchema = z
+  .extend(item, {
     kind: z.literal('art'),
-    sizeMm: z.number().min(1).max(BOOK_ART_MAX_MM),
-    regions: z.array(bookArtRegionSchema).min(1).max(BOOK_ART_REGION_LIMIT),
+    sizeMm: z.number().check(z.gte(1), z.lte(BOOK_ART_MAX_MM)),
+    regions: z.array(bookArtRegionSchema).check(z.minLength(1), z.maxLength(BOOK_ART_REGION_LIMIT)),
   })
-  .refine(
-    (value) =>
-      value.regions.reduce(
-        (count, region) =>
-          count + region.outer.length + region.holes.reduce((n, hole) => n + hole.length, 0),
-        0
-      ) <= BOOK_ART_VERTEX_LIMIT,
-    { path: ['regions'], message: 'too many artwork vertices' }
+  .check(
+    z.refine(
+      (value) =>
+        value.regions.reduce(
+          (count, region) =>
+            count + region.outer.length + region.holes.reduce((n, hole) => n + hole.length, 0),
+          0
+        ) <= BOOK_ART_VERTEX_LIMIT,
+      { path: ['regions'], message: 'too many artwork vertices' }
+    )
   );
 
-export const bookTextDecorationSchema = item.extend({
+export const bookTextDecorationSchema = z.extend(item, {
   kind: z.literal('text'),
   ...bookLetteringSchema.shape,
 });
-export const bookMarkDecorationSchema = item.extend({
+export const bookMarkDecorationSchema = z.extend(item, {
   kind: z.enum(BOOK_MARKS),
-  scale: z.number().min(15).max(100),
+  scale: z.number().check(z.gte(15), z.lte(100)),
 });
 
 export const bookJacketSchema = z.strictObject({
@@ -74,8 +77,8 @@ export const bookJacketSchema = z.strictObject({
         bookMarkDecorationSchema,
       ])
     )
-    .max(BOOK_DECORATION_LIMIT),
-  bands: item.shape.toolhead.nullable(),
+    .check(z.maxLength(BOOK_DECORATION_LIMIT)),
+  bands: z.nullable(bookToolheadSchema),
   pageTexture: z.boolean(),
 });
 

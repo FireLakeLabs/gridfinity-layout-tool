@@ -10,6 +10,7 @@
 import { z } from 'zod';
 import { MAX_MESH_ASSET_TRIANGLES, MAX_MESH_OUTLINE_POINTS } from '@/shared/generation/meshAsset';
 import type { MeshAsset, MeshAssetRef } from '@/shared/generation/meshAsset';
+import { importedMeshExportFileName } from '@/shared/items/exportFileNames';
 import type { ItemTypeDescriptor } from '@/shared/items/registry';
 import type { ImportedMeshStructure, ItemEnvelope } from '@/shared/types/item';
 
@@ -90,14 +91,6 @@ function migrateImportedMesh(raw: unknown): ImportedMeshStructure {
   return parsed.success ? parsed.data : PLACEHOLDER_STRUCTURE;
 }
 
-function sanitizeFileStem(name: string): string {
-  const stem = name
-    .replace(/\.[^.]+$/, '')
-    .replace(/[^a-zA-Z0-9_-]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-  return stem.slice(0, 48);
-}
-
 export const importedMeshDescriptor: ItemTypeDescriptor<ImportedMeshStructure> = {
   kind: 'importedMesh',
   schema: importedMeshSchema,
@@ -108,6 +101,5 @@ export const importedMeshDescriptor: ItemTypeDescriptor<ImportedMeshStructure> =
   migrate: (raw: unknown, _envelope: ItemEnvelope) => migrateImportedMesh(raw),
   labelKey: 'binDesigner.itemKind.importedMesh',
   descriptionKey: 'binDesigner.itemKind.importedMesh.description',
-  exportFileName: (envelope, structure) =>
-    sanitizeFileStem(structure.asset.name) || `imported_bin_${envelope.width}x${envelope.depth}`,
+  exportFileName: importedMeshExportFileName,
 };

@@ -7,5 +7,4 @@ export {
   SyncDimensionsDialog,
   DeleteDesignWarningDialog,
   LinkDesignDialog,
-  MakeBentoDialog,
 } from './Dialogs';

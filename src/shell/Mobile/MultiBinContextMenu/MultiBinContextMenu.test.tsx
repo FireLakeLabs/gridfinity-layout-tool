@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MultiBinContextMenu } from './MultiBinContextMenu';
 import { resetAllStores } from '@/test/testUtils';
 import { useLayoutStore } from '@/core/store/layout';
+import { useSelectionStore } from '@/core/store/selection';
 import { STAGING_ID } from '@/core/constants';
 import type { BinId, LayerId } from '@/core/types';
 import { binId, categoryId, gridUnits, heightUnits, layerId } from '@/core/types';
@@ -11,7 +12,11 @@ vi.mock('@/shared/components/ContextMenu', () => ({
   ContextMenuContainer: ({ children }: { children: React.ReactNode }) => (
     <div data-testid="context-menu">{children}</div>
   ),
-  ContextMenuItem: ({ label }: { label: string }) => <div>{label}</div>,
+  ContextMenuItem: ({ label, onClick }: { label: string; onClick: () => void }) => (
+    <button type="button" onClick={onClick}>
+      {label}
+    </button>
+  ),
   ContextMenuDivider: () => <div data-testid="divider" />,
 }));
 
@@ -49,11 +54,11 @@ describe('MultiBinContextMenu', () => {
     vi.clearAllMocks();
   });
 
-  function addTestBin(targetLayerId: LayerId): BinId {
+  function addTestBin(targetLayerId: LayerId, x = 0): BinId {
     const { addBin, layout } = useLayoutStore.getState();
     addBin({
       layerId: targetLayerId,
-      x: gridUnits(0),
+      x: gridUnits(x),
       y: gridUnits(0),
       width: gridUnits(1),
       depth: gridUnits(1),
@@ -62,7 +67,7 @@ describe('MultiBinContextMenu', () => {
       label: '',
       notes: '',
     });
-    return useLayoutStore.getState().layout.bins[0]?.id ?? binId('bin1');
+    return useLayoutStore.getState().layout.bins.at(-1)?.id ?? binId('bin1');
   }
 
   function activeLayerId(): LayerId {
@@ -94,5 +99,26 @@ describe('MultiBinContextMenu', () => {
       <MultiBinContextMenu binIds={[firstBinId]} position={{ x: 0, y: 0 }} onClose={vi.fn()} />
     );
     expect(screen.queryByText('mobile.binMenu.expandToFit')).not.toBeInTheDocument();
+  });
+
+  it('loads the merge dialog with the live selection and closes the menu on cancel', async () => {
+    const layer = activeLayerId();
+    const ids = [addTestBin(layer), addTestBin(layer, 1)];
+    useSelectionStore.getState().setActiveLayer(layer);
+    useSelectionStore.getState().setSelectedBins(ids);
+    const onClose = vi.fn();
+    render(<MultiBinContextMenu binIds={ids} position={{ x: 0, y: 0 }} onClose={onClose} />);
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'mobile.binMenu.mergeIntoOne' }));
+      await vi.dynamicImportSettled();
+    });
+
+    expect(screen.getByRole('dialog', { name: 'designLinking.bento.title' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'designLinking.bento.confirm' })).toBeEnabled();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'common.cancel' }));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });

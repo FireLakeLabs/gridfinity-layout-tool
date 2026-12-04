@@ -70,9 +70,4 @@ export { useLinkingStore } from './store';
 export { useBinLinking, useLinkedDesign, useLinkedBins } from './hooks';
 export { useBento } from './hooks/useBento';
 
-export {
-  CreateDesignDialog,
-  SyncDimensionsDialog,
-  DeleteDesignWarningDialog,
-  MakeBentoDialog,
-} from './components';
+export { CreateDesignDialog, SyncDimensionsDialog, DeleteDesignWarningDialog } from './components';
