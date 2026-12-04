@@ -90,6 +90,7 @@
     "docs:build": "pnpm --filter gridfinity-docs build",
     "docs:llms": "tsx --tsconfig tsconfig.app.json scripts/build-docs-llms.ts",
     "docs:ask-eval": "tsx --tsconfig tsconfig.app.json scripts/docs-ask-eval/run.ts",
+    "gridfinity": "tsx --no-cache --tsconfig tsconfig.app.json scripts/cli/main.ts",
     "validate:json": "tsx --tsconfig tsconfig.app.json scripts/validate-schema-json.ts",
     "gen:schema-docs": "tsx --tsconfig tsconfig.app.json scripts/gen-schema-docs.ts"
   },
