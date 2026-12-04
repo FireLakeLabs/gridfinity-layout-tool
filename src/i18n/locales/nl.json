@@ -2067,7 +2067,7 @@
   "bookBox.inlay.tooSmall": "Vergroot de hoofdletterhoogte om deze tekst te printen.",
   "bookBox.inlay.unsupported": "In het lettertype voor de inleg ontbreken tekens.",
   "bookBox.inlay.tooLong": "Kort de tekst in of maak hem lager zodat hij past.",
-  "bookBox.inlay.tooThin": "Sommige lijnen zijn te dun. Vergroot de hoogte of pas de tekst aan.",
+  "bookBox.inlay.tooThin": "Sommige lijnen zijn te dun. Vergroot de hoogte of pas de tekst aan. ({glyph})",
   "bookBox.inlay.fontFailed": "Het lettertype voor de inleg kan niet worden geladen. Laad de ontwerper opnieuw.",
   "bookBox.color.section": "Kleuren",
   "bookBox.color.toolhead": "T{tool}",

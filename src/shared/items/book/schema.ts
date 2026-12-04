@@ -7,6 +7,7 @@ import {
   BOOK_TEXT_ROLES,
   BOOK_TOOLHEADS,
   DEFAULT_BOOK_STRUCTURE,
+  LEGACY_BOOK_TOOLHEADS,
 } from '@/shared/types/book';
 import type { BookItemStructure } from '@/shared/types/book';
 import { bookBinsSchema } from '@/shared/utils/bookBinSchema';
@@ -65,7 +66,7 @@ export const bookSchema = z.strictObject({
   volume: z.string().max(12).default(defaults.volume),
   fit: bookFitSchema.default(defaults.fit),
   colors: bookColorsSchema.default(defaults.colors),
-  toolheads: bookToolsSchema.default(defaults.toolheads),
+  toolheads: bookToolsSchema.default(LEGACY_BOOK_TOOLHEADS),
   text: bookTextSchema.default(defaults.text),
   jacket: bookJacketSchema.default(defaults.jacket),
   halfPockets: z.boolean().default(defaults.halfPockets),

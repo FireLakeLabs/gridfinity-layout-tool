@@ -114,13 +114,13 @@
         "toolheads": {
           "default": {
             "backCover": 1,
-            "pageBlock": 2,
+            "pageBlock": 1,
             "frontCover": 1,
-            "lidPanel": 2,
+            "lidPanel": 1,
             "spine": 1,
-            "title": 3,
-            "author": 3,
-            "spineText": 3
+            "title": 1,
+            "author": 1,
+            "spineText": 1
           },
           "$ref": "#/$defs/BookToolheads"
         },

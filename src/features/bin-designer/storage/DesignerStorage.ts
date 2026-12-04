@@ -269,6 +269,10 @@ export async function loadDesign(id: DesignId): Promise<Result<SavedDesign, Stor
     // Structure migration runs later in the designer store on load, so this
     // layer returns the row unchanged.
     if (design.kind && design.kind !== 'bin') {
+      if (design.kind === 'book' && design.variantOf) {
+        const { readBookWithSeriesSize } = await import('./bookSeriesStorage');
+        return ok(await readBookWithSeriesSize(db, design));
+      }
       return ok(design);
     }
 
@@ -455,12 +459,17 @@ export async function deleteDesign(id: DesignId): Promise<Result<void, StorageEr
     }
 
     if ((exists as SavedDesign).seriesName) {
+      const { alignBookVolume, isBook } = await import('./bookSeriesStorage');
       const tx = db.transaction(DESIGNS_STORE, 'readwrite');
-      const children = (await tx.store.index('variantOf').getAll(id)) as SavedDesign[];
-      const detached = children.map(({ variantOf: _parent, overrides: _overrides, ...child }) => ({
-        ...child,
-        updatedAt: isoStampAfter(child.updatedAt),
-      }));
+      const rows = (await tx.store.getAll()) as SavedDesign[];
+      const root = rows.find((row) => row.id === id);
+      const detached = rows
+        .filter((row) => row.variantOf === id)
+        .map((row) => {
+          const aligned = isBook(row) ? alignBookVolume(row, root) : row;
+          const { variantOf: _parent, overrides: _overrides, ...child } = aligned;
+          return { ...child, updatedAt: isoStampAfter(child.updatedAt) };
+        });
       await Promise.all([tx.store.delete(id), ...detached.map((child) => tx.store.put(child))]);
       await tx.done;
       for (const child of detached)

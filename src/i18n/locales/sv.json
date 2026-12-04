@@ -2067,7 +2067,7 @@
   "bookBox.inlay.tooSmall": "Öka versalhöjden för att skriva ut texten.",
   "bookBox.inlay.unsupported": "Typsnittet för inlägget saknar ett eller flera tecken.",
   "bookBox.inlay.tooLong": "Korta texten eller minska höjden så att den får plats.",
-  "bookBox.inlay.tooThin": "Vissa streck är för tunna. Öka höjden eller redigera texten.",
+  "bookBox.inlay.tooThin": "Vissa streck är för tunna. Öka höjden eller redigera texten. ({glyph})",
   "bookBox.inlay.fontFailed": "Typsnittet för inlägget kunde inte laddas. Ladda om designverktyget och försök igen.",
   "bookBox.color.section": "Färger",
   "bookBox.color.toolhead": "T{tool}",

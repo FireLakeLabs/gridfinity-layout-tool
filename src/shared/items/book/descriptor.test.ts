@@ -36,7 +36,9 @@ describe('bookDescriptor', () => {
       magnetId: '6x3',
     };
     const saved = bookDescriptor.migrate(old, envelope);
-    expect(saved).toEqual({ ...DEFAULT_BOOK_STRUCTURE, ...old });
+    expect(saved).toEqual({ ...DEFAULT_BOOK_STRUCTURE, ...old, toolheads: saved.toolheads });
+    expect(new Set(Object.values(saved.toolheads))).toEqual(new Set([1]));
+    expect(bookDescriptor.defaults().toolheads).toMatchObject({ pageBlock: 2, lidPanel: 2 });
     expect(bookSchema.parse(old)).toEqual(saved);
   });
 

@@ -144,6 +144,6 @@ export function buildBookBase(scope: DisposalScope, plan: BookPlan): BookBaseBod
   const pageBlock = cutPageTexture(scope, plan, buildPageBlock(scope, plan));
   return {
     cover: buildBackCover(scope, plan),
-    pageBlock: plan.latch ? addLatchProfile(scope, pageBlock, plan.latch.catch) : pageBlock,
+    pageBlock: plan.latch ? addLatchProfile(scope, pageBlock, plan.latch.spring) : pageBlock,
   };
 }

@@ -75,13 +75,13 @@ Round magnets hold the lid shut. Under <Ui k="bookBox.closure.title" />, pick th
 
 The panel shows how many magnets the book needs. Turn off <Ui k="bookBox.closure.magnets" /> to omit the bores.
 
-<Ui k="bookBox.closure.latch" /> adds a tab to the lid and a catch to the fore-edge wall. Use it with the magnets or on its own. Press the lid shut until the tab snaps under the catch. Pull the tab outward while lifting the lid to open it. The latch prints as part of the same three pieces on their usual plates.
+<Ui k="bookBox.closure.latch" /> adds a flexible tab to the fore-edge wall and a recessed catch to the lid. Use it with the magnets or on its own. Press the lid shut until the tab snaps over the catch. Pull the tab outward while lifting the lid to open it. The latch prints in the wall and lid colors. It keeps the three-piece assembly and uses the same plates.
 
 ## Add lettering and colors
 
 Use <Ui k="bookBox.inlay.section" /> for the title and author on the front cover and a separate line along the spine. Leave a field blank to omit it. The lettering fills matching pockets and prints flush with the outer face. You can change each field's capital height. If the text is too small, too fine or too large for its space, the panel shows what to fix before export.
 
-Under <Ui k="bookBox.color.section" />, click a swatch to set the preview color for each of the four toolheads. The covers and spine start on T1 (Cover), the page block and inner lid panel on T2 (Paper), and the text on T3 (Ink). T4 (Accent) is available for any part. Use the picker beside a part to assign it to any toolhead, including the three text inlays.
+Under <Ui k="bookBox.color.section" />, click a swatch to set the preview color for each of the four toolheads. The covers and spine start on T1 (Cover), the page block and inner lid panel on T2 (Paper), and the text on T3 (Ink). T4 (Accent) is available for any part. Books saved before toolhead settings still open with their original single-toolhead assignment. Use the picker beside a part to assign it to any toolhead, including the three text inlays.
 
 ## Design the jacket
 
@@ -99,7 +99,7 @@ To import an SVG, select a face, use <Ui k="bookBox.jacket.chooseSvg" />, then p
 
 Under <Ui k="bookBox.fit.title" />, adjust the gaps between hinge knuckles and above the bins, the lid side clearance, and the extra diameter of the pin and magnet bores. The settings save with this book. <Ui k="bookBox.fit.reset" /> restores the default clearances.
 
-<Ui k="bookBox.fit.exportKit" /> downloads a ZIP containing two 3MF plates. Print the mechanical plate to try different pin and magnet bore diameters, then enter the matching extra diameters from the coupons. The mechanical plate also includes a spring and catch at the default <Ui k="bookBox.fit.latchClearance" /> of 0.25 mm. Hold the coupon blocks together with their inside faces aligned as on a closed book. Try snapping them together and releasing the tab before printing a loaded book. The color plate helps you check small lettering, lines and alignment between toolheads.
+<Ui k="bookBox.fit.exportKit" /> downloads a ZIP containing two 3MF plates. Print the mechanical plate to try different pin and magnet bore diameters, then enter the matching extra diameters from the coupons. The mechanical plate includes four matching pairs of spring and catch coupons, marked 0.15, 0.25, 0.35, and 0.50 mm. The smaller numbers grip more deeply. Turn the catch over and hold it over the spring block with the fore-edges aligned, as on a closed book. Try snapping each pair together and opening it repeatedly. Set <Ui k="bookBox.fit.latchClearance" /> to the value on the pair that holds securely and releases comfortably. The color plate helps you check small lettering, lines and alignment between toolheads.
 
 ## Look at the book
 
@@ -162,9 +162,9 @@ The 3MF export uses the exact shape. If you click the button while the shape is 
 
 Open <Ui k="bookBox.shelf.title" /> from the tool switcher or search for it in the command palette. Select a spine to open its controls. You can open, duplicate, move, or delete that book. Use the search field and page controls to browse a large collection.
 
-To start a series, select a book, enter a <Ui k="bookBox.series.name" />, and choose <Ui k="bookBox.series.create" />. This book supplies the shared artwork, lettering style, colors, toolheads and fit. Select another book and use <Ui k="bookBox.series.add" /> to inherit those settings. Each volume keeps its own title, spine wording, volume number, size and bins. Set the volume number in the book editor to print it on the spine.
+To start a series, select a book, enter a <Ui k="bookBox.series.name" />, and choose <Ui k="bookBox.series.create" />. This book supplies the shelf height and depth, artwork, lettering style, colors, toolheads, and fit. Select another book and use <Ui k="bookBox.series.add" /> to inherit those settings. Each volume keeps its own thickness so it can hold different bin heights. It also keeps its title, spine wording, volume number, pocket grid, and bins. Set the volume number in the book editor to print it on the spine.
 
-Edit the original book to change the shared design. Editing a shared setting on a volume overrides it for that volume. Choose <Ui k="bookBox.series.reset" /> beside an override to restore the current series setting. Deleting the shared book leaves the other volumes as standalone books with their current appearance.
+Edit the original book to resize the whole series or change its magnet size, magnet bore clearance, or latch settings. These settings determine how far the fore-edge reaches. A smaller shelf footprint can leave some bins outside the pockets. Move or remove those bins before exporting them. Editing a shared style or fit setting on a volume overrides it for that volume. Choose <Ui k="bookBox.series.reset" /> beside an override to restore the current series setting. Deleting the shared book leaves the other volumes as standalone books with their current appearance.
 
 Choose 3MF, STL, or STEP next to a series to export all its volumes. To export a custom selection, check books on the shelf and use the format buttons above it. The ZIP contains one file per 270 × 270 mm plate. Plates may combine book pieces and bins from several volumes. 3MF keeps the toolhead assignments and reserves space for the U1 prime tower on multicolor plates. Open each 3MF individually in your slicer. Use <Ui k="common.cancel" /> to stop an export in progress.
 

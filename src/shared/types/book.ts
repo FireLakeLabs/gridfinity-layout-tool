@@ -87,6 +87,17 @@ export const BOOK_COLUMNS_RANGE = { min: 1, max: 6 } as const;
 export const BOOK_ROWS_RANGE = { min: 1, max: 7 } as const;
 export const BOOK_HEIGHT_UNITS_RANGE = { min: 3, max: 9 } as const;
 
+export const LEGACY_BOOK_TOOLHEADS: BookStructure['toolheads'] = {
+  backCover: 1,
+  pageBlock: 1,
+  frontCover: 1,
+  lidPanel: 1,
+  spine: 1,
+  title: 1,
+  author: 1,
+  spineText: 1,
+};
+
 export const DEFAULT_BOOK_STRUCTURE: BookStructure = {
   columns: 2,
   rows: 3,

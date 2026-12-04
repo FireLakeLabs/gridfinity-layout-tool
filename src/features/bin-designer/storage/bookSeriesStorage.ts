@@ -1,4 +1,4 @@
-import type { IDBPObjectStore } from 'idb';
+import type { IDBPDatabase, IDBPObjectStore } from 'idb';
 import { generateId } from '@/core/constants';
 import { DEFAULT_BIN_PARAMS } from '@/shared/constants/bin';
 import { designId } from '@/core/types';
@@ -9,9 +9,12 @@ import type { ItemEnvelope } from '@/shared/types/item';
 import { createDefaultEnvelope } from '@/shared/items/defaultEnvelope';
 import { BOOK_DESIGN_TYPE } from '@/shared/items/book/serializeBookDesign';
 import type { BookFile } from '@/shared/items/book/designFile';
-import { bookItemStructure, migrateBook } from '@/shared/items/book/descriptor';
+import { bookDescriptor, bookItemStructure, migrateBook } from '@/shared/items/book/descriptor';
 import {
   applyBookSeries,
+  bookVolumeOverrides,
+  inheritBookSeriesSize,
+  sameBookSeriesSize,
   sameBookSeriesStyle,
   updateBookOverrides,
 } from '@/shared/utils/bookSeries';
@@ -26,7 +29,7 @@ export type SavedBook = SavedDesign & {
   readonly envelope: ItemEnvelope;
 };
 
-function isBook(row: SavedDesign | undefined): row is SavedBook {
+export function isBook(row: SavedDesign | undefined): row is SavedBook {
   return row?.kind === 'book' && row.structure?.kind === 'book' && Boolean(row.envelope);
 }
 
@@ -37,13 +40,68 @@ export function compareShelfOrder(a: SavedBook, b: SavedBook): number {
   );
 }
 
+function withStructure(row: SavedBook, structure: BookItemStructure): SavedBook {
+  return {
+    ...row,
+    structure,
+    envelope: bookDescriptor.syncEnvelope?.(structure, row.envelope) ?? row.envelope,
+    thumbnailVersion: undefined,
+  };
+}
+
+export function alignBookVolume(row: SavedBook, root: SavedDesign | undefined): SavedBook {
+  if (!isBook(root) || !root.seriesName || root.variantOf) return row;
+  const overrides = row.overrides?.book ?? {};
+  const local = bookVolumeOverrides(overrides);
+  const structure = migrateBook(row.structure);
+  const rootSize = migrateBook(root.structure);
+  if (
+    sameBookSeriesSize(structure, rootSize) &&
+    row.envelope.width === rootSize.columns &&
+    row.envelope.depth === rootSize.rows &&
+    Object.keys(local).length === Object.keys(overrides).length
+  ) {
+    return row;
+  }
+  return withStructure(
+    { ...row, overrides: { ...row.overrides, book: local } },
+    inheritBookSeriesSize(structure, rootSize)
+  );
+}
+
+export async function readBookWithSeriesSize<T extends SavedDesign>(
+  db: IDBPDatabase,
+  row: T
+): Promise<T | SavedBook> {
+  if (!isBook(row) || !row.variantOf) return row;
+  const root = (await db.get(DESIGNS_STORE, row.variantOf)) as SavedDesign | undefined;
+  if (alignBookVolume(row, root) === row) return row;
+  let latest: SavedBook = row;
+  const settled = await changeBooks(async (store) => {
+    const current = (await store.get(row.id)) as SavedDesign | undefined;
+    if (!isBook(current)) return [];
+    latest = current;
+    if (!current.variantOf) return [];
+    const root = (await store.get(current.variantOf)) as SavedDesign | undefined;
+    const aligned = alignBookVolume(current, root);
+    return aligned === current ? [] : [aligned];
+  }, db);
+  return settled[0] ?? latest;
+}
+
 export async function listShelfBooks(): Promise<SavedBook[]> {
   const db = await getDb();
-  const rows = (await db.getAllFromIndex(DESIGNS_STORE, 'kind', 'book')) as SavedDesign[];
-  return rows
-    .filter(isBook)
-    .map((row) => ({ ...row, thumbnail: null, structure: migrateBook(row.structure) }))
-    .sort(compareShelfOrder);
+  const rows = ((await db.getAll(DESIGNS_STORE)) as SavedDesign[]).filter(isBook);
+  const roots = new Map(rows.map((row) => [row.id, row]));
+  return (
+    await Promise.all(
+      rows.map(async (row) => {
+        const candidate = row.variantOf ? alignBookVolume(row, roots.get(row.variantOf)) : row;
+        const current = candidate === row ? row : await readBookWithSeriesSize(db, row);
+        return { ...current, thumbnail: null, structure: migrateBook(current.structure) };
+      })
+    )
+  ).sort(compareShelfOrder);
 }
 
 type BookStore = IDBPObjectStore<
@@ -54,9 +112,10 @@ type BookStore = IDBPObjectStore<
 >;
 
 async function changeBooks(
-  change: (store: BookStore) => Promise<readonly SavedBook[]>
+  change: (store: BookStore) => Promise<readonly SavedBook[]>,
+  dbOverride?: IDBPDatabase
 ): Promise<readonly SavedBook[]> {
-  const db = await getDb();
+  const db = dbOverride ?? (await getDb());
   const tx = db.transaction(DESIGNS_STORE, 'readwrite');
   try {
     const next = await change(tx.store);
@@ -86,7 +145,9 @@ async function readBook(store: BookStore, id: DesignId): Promise<SavedBook> {
 }
 
 async function volumes(store: BookStore, id: DesignId): Promise<SavedBook[]> {
-  return ((await store.index('variantOf').getAll(id)) as SavedDesign[]).filter(isBook);
+  return ((await store.getAll()) as SavedDesign[]).filter(
+    (row): row is SavedBook => isBook(row) && row.variantOf === id
+  );
 }
 
 export async function nameBookSeries(id: DesignId, name: string): Promise<void> {
@@ -122,12 +183,9 @@ export async function addBookToSeries(id: DesignId, seriesId: DesignId): Promise
     );
     while (used.has(String(number))) number += 1;
     return [
-      {
-        ...volume,
-        variantOf: seriesId,
-        parentDesignId: seriesId,
-        overrides: { book: {} },
-        structure: applyBookSeries(
+      withStructure(
+        { ...volume, variantOf: seriesId, parentDesignId: seriesId, overrides: { book: {} } },
+        applyBookSeries(
           {
             ...volume.structure,
             volume:
@@ -137,16 +195,19 @@ export async function addBookToSeries(id: DesignId, seriesId: DesignId): Promise
           },
           series.structure,
           {}
-        ),
-        thumbnailVersion: undefined,
-      },
+        )
+      ),
     ];
   });
 }
 
 export async function detachBookFromSeries(id: DesignId): Promise<void> {
   await changeBooks(async (store) => {
-    const { variantOf: _parent, overrides: _overrides, ...volume } = await readBook(store, id);
+    const row = await readBook(store, id);
+    const root = row.variantOf
+      ? ((await store.get(row.variantOf)) as SavedDesign | undefined)
+      : undefined;
+    const { variantOf: _parent, overrides: _overrides, ...volume } = alignBookVolume(row, root);
     return [volume];
   });
 }
@@ -181,36 +242,30 @@ export async function saveSeriesBook(
     if (current.variantOf) {
       const parent = (await store.get(current.variantOf)) as SavedDesign | undefined;
       if (isBook(parent)) {
-        const series = bookItemStructure(parent.structure);
+        const series = migrateBook(parent.structure);
         const book = updateBookOverrides(current.overrides?.book ?? {}, series, before, structure);
         if (reset) Reflect.deleteProperty(book, reset);
         return [
-          {
-            ...current,
-            envelope,
-            structure: applyBookSeries(structure, series, book),
-            overrides: { book },
-            thumbnailVersion: undefined,
-          },
+          withStructure(
+            { ...current, envelope, overrides: { book } },
+            applyBookSeries(structure, series, book)
+          ),
         ];
       }
     }
-    const root = { ...current, envelope, structure };
+    const root = withStructure({ ...current, envelope }, structure);
     const children =
       current.seriesName && !sameBookSeriesStyle(current.structure, structure)
         ? await volumes(store, id)
         : [];
     return [
       root,
-      ...children.map((volume) => ({
-        ...volume,
-        structure: applyBookSeries(
-          bookItemStructure(volume.structure),
-          structure,
-          volume.overrides?.book ?? {}
-        ),
-        thumbnailVersion: undefined,
-      })),
+      ...children.map((volume) =>
+        withStructure(
+          volume,
+          applyBookSeries(migrateBook(volume.structure), structure, volume.overrides?.book ?? {})
+        )
+      ),
     ];
   });
   return saved;
@@ -226,13 +281,15 @@ export async function importBookFile(file: BookFile): Promise<SavedBook> {
     const latestOrder =
       file.type === BOOK_DESIGN_TYPE
         ? 0
-        : ((await store.index('kind').getAll('book')) as SavedDesign[]).reduce(
-            (order, row) => Math.max(order, row.shelfOrder ?? Date.parse(row.createdAt)),
-            Date.parse(now)
-          );
+        : ((await store.getAll()) as SavedDesign[])
+            .filter(isBook)
+            .reduce(
+              (order, row) => Math.max(order, row.shelfOrder ?? Date.parse(row.createdAt)),
+              Date.parse(now)
+            );
     return entries.map((entry, index): SavedBook => {
       const root = index === rootIndex;
-      const overrides = 'overrides' in entry ? (entry.overrides ?? {}) : {};
+      const overrides = bookVolumeOverrides('overrides' in entry ? (entry.overrides ?? {}) : {});
       const structure = root
         ? rootStructure
         : bookItemStructure(applyBookSeries(entry.structure, rootStructure, overrides));

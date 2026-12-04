@@ -2067,7 +2067,7 @@
   "bookBox.inlay.tooSmall": "Aumenta l’altezza delle maiuscole per stampare il testo.",
   "bookBox.inlay.unsupported": "Nel carattere per l’intarsio mancano uno o più simboli.",
   "bookBox.inlay.tooLong": "Abbrevia il testo o riduci la sua altezza per farlo entrare.",
-  "bookBox.inlay.tooThin": "Alcuni tratti sono troppo sottili. Aumenta l’altezza o modifica il testo.",
+  "bookBox.inlay.tooThin": "Alcuni tratti sono troppo sottili. Aumenta l’altezza o modifica il testo. ({glyph})",
   "bookBox.inlay.fontFailed": "Impossibile caricare il carattere per l’intarsio. Ricarica il designer per riprovare.",
   "bookBox.color.section": "Colori",
   "bookBox.color.toolhead": "T{tool}",

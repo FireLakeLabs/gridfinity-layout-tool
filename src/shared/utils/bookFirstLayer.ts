@@ -64,12 +64,12 @@ export function bookToolChangeHeight(plan: BookPlan, pieces: readonly BookPieceI
   if (pieces.includes('base')) {
     zones.push(
       [0, shellTop, shell.backCover],
-      [plan.coverThicknessMm, plan.z.wallTop, shell.pageBlock]
+      [plan.coverThicknessMm, plan.latch?.zMax ?? plan.z.wallTop, shell.pageBlock]
     );
   }
   if (pieces.includes('lid')) {
     zones.push(
-      [0, Math.max(shellTop, plan.latch?.zMax ?? 0), shell.frontCover],
+      [0, shellTop, shell.frontCover],
       [plan.coverThicknessMm, plan.coverThicknessMm + BOOK_LID_PANEL_DEPTH_MM, shell.lidPanel]
     );
   }

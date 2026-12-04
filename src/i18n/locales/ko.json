@@ -2035,7 +2035,7 @@
   "bookBox.inlay.tooSmall": "이 텍스트를 인쇄하려면 대문자 높이를 늘리세요.",
   "bookBox.inlay.unsupported": "상감 글꼴에서 일부 문자를 지원하지 않습니다.",
   "bookBox.inlay.tooLong": "공간에 맞게 텍스트를 줄이거나 높이를 낮추세요.",
-  "bookBox.inlay.tooThin": "일부 획이 너무 가늡니다. 높이를 늘리거나 텍스트를 수정하세요.",
+  "bookBox.inlay.tooThin": "일부 획이 너무 가늡니다. 높이를 늘리거나 텍스트를 수정하세요. ({glyph})",
   "bookBox.inlay.fontFailed": "상감 글꼴을 불러오지 못했습니다. 디자이너를 새로고침하세요.",
   "bookBox.color.section": "색상",
   "bookBox.color.toolhead": "T{tool}",

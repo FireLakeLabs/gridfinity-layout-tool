@@ -33,7 +33,7 @@ import { BOOK_SVG_MAX_BYTES, parseBookSvg } from './bookSvg';
 import type { BookSvgError } from './bookSvg';
 import { JacketBoard } from './JacketBoard';
 import {
-  bookIssueLabel,
+  bookIssueMessage,
   bookRoleLabel,
   DECORATION_LABELS,
   FACE_LABELS,
@@ -457,7 +457,7 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
                 )}
                 {selected && selectedIssue && (
                   <p role="alert" className="text-label text-warning">
-                    {t(bookIssueLabel(selected, selectedIssue, book))}
+                    {bookIssueMessage(t, selected, selectedIssue, book)}
                   </p>
                 )}
                 <div className="grid grid-cols-2 gap-2">

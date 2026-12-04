@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { rolldown } from 'rolldown';
+import { posix } from 'node:path';
+import { rolldown, RolldownMagicString } from 'rolldown';
 import type { Plugin } from 'vite';
 
 async function buildFontParser() {
@@ -51,7 +52,20 @@ export function sharedFontParser() {
     async resolveId(id) {
       if (id !== 'opentype.js') return;
       const { fileName } = await parser();
-      return { id: `/${fileName}`, external: true };
+      return { id: fileName, external: true };
+    },
+    async renderChunk(code, chunk) {
+      if (!compiled) return;
+      const { fileName } = await compiled;
+      if (!chunk.imports.includes(fileName) && !chunk.dynamicImports.includes(fileName)) return;
+      // A chunk-relative URL works under both a configured sub-path and a
+      // relative Vite base. The worker and main chunks load the same asset.
+      const path = posix.relative(posix.dirname(chunk.fileName), fileName);
+      const url = path.startsWith('.') ? path : `./${path}`;
+      const rewritten = new RolldownMagicString(code)
+        .replaceAll(`"${fileName}"`, `"${url}"`)
+        .replaceAll(`'${fileName}'`, `'${url}'`);
+      return { code: rewritten.toString(), map: rewritten.generateMap({ hires: 'boundary' }) };
     },
     async generateBundle() {
       if (emit && compiled) this.emitFile({ type: 'asset', ...(await compiled) });

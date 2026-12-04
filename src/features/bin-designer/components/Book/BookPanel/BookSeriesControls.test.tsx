@@ -7,7 +7,7 @@ it('sets the volume number independently of the jacket wording', () => {
   useDesignerStore.getState().newDesign('book');
   const book = useDesignerStore.getState().structure;
   if (book?.kind !== 'book') throw new Error('Book missing');
-  render(<BookSeriesControls book={book} />);
+  render(<BookSeriesControls book={book} current={undefined} />);
   fireEvent.change(screen.getByRole('textbox', { name: 'Volume number' }), {
     target: { value: 'IV' },
   });

@@ -3,10 +3,11 @@ import { Button, Checkbox, Dialog } from '@/design-system';
 import { useSettingsStore } from '@/core/store/settings';
 import { useViewStore } from '@/core/store/view';
 import { useTranslation } from '@/i18n';
+import { useFeatureFlag } from '@/shared/hooks/useFeatureFlag';
 import { GITHUB_RELEASES_URL } from '@/shared/constants/links';
 import { markAllSeen, shownEntries, useLocalDay } from '@/features/whats-new';
 import { getSeenState } from '@/features/whats-new/seenState';
-import { WHATS_NEW_ENTRIES } from '@/features/whats-new/entries';
+import { BOOK_BOX_ARCHIVE_ENTRY, WHATS_NEW_ENTRIES } from '@/features/whats-new/entries';
 import { buildDigest, splitLead } from '@/features/whats-new/digest';
 import { DigestList, DigestSubtitle } from './WhatsNewDigest';
 import { ArchiveList, KindFilterControl, type KindFilter } from './WhatsNewArchive';
@@ -41,11 +42,13 @@ export function WhatsNewModal() {
  */
 function WhatsNewContent({ close }: { close: () => void }) {
   const t = useTranslation();
+  const bookEnabled = useFeatureFlag('book_box');
   const [view, setView] = useState<View>('digest');
   const [filter, setFilter] = useState<KindFilter>('all');
 
   const day = useLocalDay();
   const entries = useMemo(() => shownEntries(WHATS_NEW_ENTRIES, day), [day]);
+  const archive = bookEnabled ? [BOOK_BOX_ARCHIVE_ENTRY, ...entries] : entries;
 
   // The marker as it stood on opening, before markAllSeen() below moves it: the
   // digest must not blank out underneath the reader. The digest itself follows
@@ -83,14 +86,14 @@ function WhatsNewContent({ close }: { close: () => void }) {
       />
       <Dialog.SubHeader className={view === 'archive' ? 'py-2' : undefined}>
         {view === 'archive' ? (
-          <KindFilterControl entries={entries} value={filter} onChange={setFilter} />
+          <KindFilterControl entries={archive} value={filter} onChange={setFilter} />
         ) : (
           <DigestSubtitle digest={digest} />
         )}
       </Dialog.SubHeader>
       <Dialog.Body>
         {view === 'archive' ? (
-          <ArchiveList entries={entries} filter={filter} activate={activate} />
+          <ArchiveList entries={archive} filter={filter} activate={activate} />
         ) : (
           <DigestList
             headline={lead.headline}

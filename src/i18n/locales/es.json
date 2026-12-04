@@ -2067,7 +2067,7 @@
   "bookBox.inlay.tooSmall": "Aumenta la altura de las mayúsculas para imprimir este texto.",
   "bookBox.inlay.unsupported": "La fuente de la incrustación no incluye uno o más caracteres.",
   "bookBox.inlay.tooLong": "Acorta el texto o reduce su altura para que quepa.",
-  "bookBox.inlay.tooThin": "Algunos trazos son demasiado finos. Aumenta la altura o edita el texto.",
+  "bookBox.inlay.tooThin": "Algunos trazos son demasiado finos. Aumenta la altura o edita el texto. ({glyph})",
   "bookBox.inlay.fontFailed": "No se pudo cargar la fuente de la incrustación. Vuelve a cargar el diseñador.",
   "bookBox.color.section": "Colores",
   "bookBox.color.toolhead": "T{tool}",

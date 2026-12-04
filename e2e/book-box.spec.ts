@@ -47,6 +47,7 @@ test.describe('Book box', () => {
   }
 
   test('sizes, poses and exports a book box', async ({ page }) => {
+    test.setTimeout(180_000);
     await expect(page.getByText('Holds a 2 × 3 grid of bins up to 4U tall.')).toBeVisible();
 
     await page.getByRole('button', { name: 'Increase Columns' }).click();

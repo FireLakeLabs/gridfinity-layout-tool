@@ -2099,7 +2099,7 @@
   "bookBox.inlay.tooSmall": "Pro tisk textu zvětšete výšku velkých písmen.",
   "bookBox.inlay.unsupported": "V písmu pro vykládání některé znaky chybí.",
   "bookBox.inlay.tooLong": "Zkraťte text nebo zmenšete jeho výšku, aby se vešel.",
-  "bookBox.inlay.tooThin": "Některé tahy jsou příliš tenké. Zvětšete výšku nebo upravte text.",
+  "bookBox.inlay.tooThin": "Některé tahy jsou příliš tenké. Zvětšete výšku nebo upravte text. ({glyph})",
   "bookBox.inlay.fontFailed": "Písmo pro vykládání se nepodařilo načíst. Zkuste znovu načíst návrhář.",
   "bookBox.color.section": "Barvy",
   "bookBox.color.toolhead": "T{tool}",

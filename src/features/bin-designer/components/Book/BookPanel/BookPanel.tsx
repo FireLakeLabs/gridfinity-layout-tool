@@ -29,9 +29,10 @@ import { invalidBookBins } from '@/shared/utils/bookBins';
 import { lazyWithRetry } from '@/shared/utils/lazyWithRetry';
 import { clamp } from '@/shared/utils/math';
 import { FieldLabel, Hint, Readout, StepperField } from '../../panel/shared';
-import { bookIssueLabel } from '../BookJacketEditor/labels';
+import { bookIssueMessage } from '../BookJacketEditor/labels';
 import { BookStyleSettings } from './BookStyleSettings';
 import { BookSeriesControls } from './BookSeriesControls';
+import { useBookSeriesLink } from './useBookSeriesLink';
 import { FIT_LABELS } from './fitLabels';
 import { useBookExport } from './useBookExport';
 import type { BookExportFormat } from './useBookExport';
@@ -66,6 +67,9 @@ export function BookPanel() {
       building: s.generation.status !== 'complete' || s.generation.isDraft,
     }))
   );
+  const id = useDesignerStore((s) => s.currentDesignId);
+  const series = useBookSeriesLink(id);
+  const inheritsSize = Boolean(series?.parent);
   const updateBook = useDesignerStore((s) => s.updateBook);
   const newDesign = useDesignerStore((s) => s.newDesign);
   const pose = useBookViewStore((s) => s.view.pose);
@@ -118,6 +122,7 @@ export function BookPanel() {
   const closed = plan.closedSizeMm;
   const magnetOptions: SegmentedControlOption<string>[] = BOOK_MAGNET_SIZES.map((size) => ({
     value: size.id,
+    disabled: inheritsSize,
     label: `${size.diameterMm} × ${size.heightMm} mm`,
   }));
   const setBed = (width: number, depth?: number): void => {
@@ -143,7 +148,7 @@ export function BookPanel() {
       </div>
 
       <div className="relative flex-1 overflow-y-auto overflow-x-hidden scroll-pt-10 scrollbar-thin">
-        <BookSeriesControls book={book} />
+        <BookSeriesControls book={book} current={series} />
         <StickyGroupHeader title={t('common.size')} expanded onExpandedChange={() => {}}>
           <PanelSection>
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3">
@@ -152,6 +157,7 @@ export function BookPanel() {
                 label={t('bookBox.size.columns')}
                 info={t('bookBox.size.columnsInfo')}
                 value={columns}
+                disabled={inheritsSize}
                 onChange={(value) =>
                   updateBook({
                     columns: clamp(value, BOOK_COLUMNS_RANGE.min, BOOK_COLUMNS_RANGE.max),
@@ -169,6 +175,7 @@ export function BookPanel() {
                 label={t('bookBox.size.rows')}
                 info={t('bookBox.size.rowsInfo')}
                 value={rows}
+                disabled={inheritsSize}
                 onChange={(value) =>
                   updateBook({ rows: clamp(value, BOOK_ROWS_RANGE.min, BOOK_ROWS_RANGE.max) })
                 }
@@ -229,6 +236,7 @@ export function BookPanel() {
           <PanelSection>
             <Checkbox
               checked={book.snapLatch}
+              disabled={inheritsSize}
               onChange={(snapLatch) => updateBook({ snapLatch })}
               label={t('bookBox.closure.latch')}
             />
@@ -282,6 +290,9 @@ export function BookPanel() {
                     label={label}
                     unit="mm"
                     value={value}
+                    disabled={
+                      inheritsSize && (key === 'magnetBoreExtraMm' || key === 'latchClearanceMm')
+                    }
                     onChange={update}
                     onStep={(delta) => update(value + delta * 0.05)}
                     {...BOOK_FIT_RANGES[key]}
@@ -298,7 +309,17 @@ export function BookPanel() {
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={() => updateBook({ fit: DEFAULT_BOOK_FIT_PROFILE })}
+                onClick={() =>
+                  updateBook({
+                    fit: inheritsSize
+                      ? {
+                          ...DEFAULT_BOOK_FIT_PROFILE,
+                          magnetBoreExtraMm: book.fit.magnetBoreExtraMm,
+                          latchClearanceMm: book.fit.latchClearanceMm,
+                        }
+                      : DEFAULT_BOOK_FIT_PROFILE,
+                  })
+                }
               >
                 {t('bookBox.fit.reset')}
               </Button>
@@ -348,7 +369,7 @@ export function BookPanel() {
             )}
             {jacketIssue && jacketMessage && (
               <p className="mt-3 text-label text-warning" role="alert">
-                {t(bookIssueLabel(jacketIssue, jacketMessage, book))}
+                {bookIssueMessage(t, jacketIssue, jacketMessage, book)}
               </p>
             )}
             <div className="mt-3 grid grid-cols-3 gap-2">

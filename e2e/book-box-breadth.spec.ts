@@ -45,7 +45,6 @@ test('edits the book panel, bin plan, jacket and Bookshelf on touch screens', as
   await page.goto('/designer');
   await openDesignList(page);
   await page.getByRole('button', { name: 'New book box' }).tap();
-  await page.getByRole('button', { name: 'Dismiss notification' }).tap();
 
   const panel = page.getByTestId('book-panel');
   const add = panel.getByRole('button', { name: 'Add matching bin' });
@@ -87,6 +86,32 @@ test('edits the book panel, bin plan, jacket and Bookshelf on touch screens', as
   await expectPageFits(page);
   await open.tap();
   await expect(page.getByTestId('book-panel')).toBeVisible();
+});
+
+test('leaves room for a long design name at 1024 px with Bookshelf enabled', async ({
+  page,
+  viewport,
+}) => {
+  test.skip((viewport?.width ?? 0) < 900, 'desktop header');
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await enableBooks(page);
+  await page.goto('/designer');
+  const rename = page.getByTitle('Click to rename design');
+  await rename.click();
+  const input = page.getByRole('textbox', { name: 'Design name' });
+  const name = 'Field guides for all the workshop hardware';
+  await input.fill(name);
+  await input.press('Enter');
+  await expect(rename).toContainText(name);
+  const shelf = page.getByRole('tab', { name: 'Bookshelf' });
+  await expect(shelf).toBeVisible();
+  await expect(shelf).toHaveText('Bookshelf');
+  await expect(shelf.getByText('Bookshelf')).toBeHidden();
+  const [nameBox, shelfBox] = await Promise.all([rename.boundingBox(), shelf.boundingBox()]);
+  if (!nameBox || !shelfBox) throw new Error('Missing header controls');
+  expect(nameBox.width).toBeGreaterThan(160);
+  expect(shelfBox.x + shelfBox.width).toBeLessThanOrEqual(nameBox.x);
+  await expectPageFits(page);
 });
 
 test('validates a hand-written book series, then exports and imports it again', async ({

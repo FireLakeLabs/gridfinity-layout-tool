@@ -116,7 +116,9 @@ export function resolveBookJacketPlan(plan: Dimensions): BookJacketPlan {
         });
   const levels: number[] = [];
   if (plan.structure.jacket.pageTexture) {
-    for (let z = plan.z.gridTop + PAGE_PITCH; z <= plan.z.wallTop - PAGE_PITCH; z += PAGE_PITCH) {
+    const boreDepth = plan.magnets.centers.length ? plan.magnets.pocketDepthMm : 0;
+    const topLevel = plan.z.wallTop - Math.max(PAGE_PITCH, boreDepth + PAGE_RELIEF);
+    for (let z = plan.z.gridTop + PAGE_PITCH; z <= topLevel; z += PAGE_PITCH) {
       levels.push(z);
     }
   }

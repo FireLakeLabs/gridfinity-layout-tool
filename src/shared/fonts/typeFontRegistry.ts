@@ -40,10 +40,12 @@ function notify(): void {
 function textModule(): Promise<BrepText> {
   // A rejected import is not cached: offline, the chunk fails once, and a
   // retry has to fetch it again rather than await the same rejection.
-  modulePromise ??= import('brepjs/text').catch((error: unknown) => {
-    modulePromise = null;
-    throw error;
-  });
+  modulePromise ??= import('brepjs/text')
+    .then(({ loadFont, getFont }) => ({ loadFont, getFont }))
+    .catch((error: unknown) => {
+      modulePromise = null;
+      throw error;
+    });
   return modulePromise;
 }
 

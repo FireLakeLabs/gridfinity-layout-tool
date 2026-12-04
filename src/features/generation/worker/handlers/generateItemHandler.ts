@@ -26,7 +26,11 @@ export async function handleGenerateItem(message: GenerateItemMessage): Promise<
   const { item, requestId } = message.payload;
   const isBook = item.structure.kind === 'book';
   pendingBookRequest = isBook ? requestId : undefined;
-  const superseded = (): boolean => isBook && pendingBookRequest !== requestId;
+  const superseded = (): boolean => {
+    if (!isBook || pendingBookRequest === requestId) return false;
+    respond({ type: 'ERROR', requestId, error: 'Generation cancelled' });
+    return true;
+  };
   if (isBook) {
     // Synchronous booleans can leave several edits queued. Yield to the
     // message queue before starting another book so its CANCEL can land.

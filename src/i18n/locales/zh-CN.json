@@ -2035,7 +2035,7 @@
   "bookBox.inlay.tooSmall": "请增大大写字母高度以打印此文字。",
   "bookBox.inlay.unsupported": "镶嵌字体缺少一个或多个字符。",
   "bookBox.inlay.tooLong": "请缩短文字或减小高度，使其适合此区域。",
-  "bookBox.inlay.tooThin": "部分笔画太细。请增加高度或修改文字。",
+  "bookBox.inlay.tooThin": "部分笔画太细。请增加高度或修改文字。 ({glyph})",
   "bookBox.inlay.fontFailed": "无法加载镶嵌字体。请重新加载设计器后重试。",
   "bookBox.color.section": "颜色",
   "bookBox.color.toolhead": "T{tool}",

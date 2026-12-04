@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react';
-import { isOk } from '@/core/result';
+import { useState } from 'react';
 import { useToastStore } from '@/core/store/toast';
 import { designId } from '@/core/types';
 import { Button, Input } from '@/design-system';
@@ -8,13 +7,11 @@ import { useDesignerRouting } from '@/shared/hooks/useDesignerRouting';
 import type { BookItemStructure, BookFixedRole } from '@/shared/types/book';
 import type { BookSeriesField } from '@/shared/utils/bookSeries';
 import { useDesignerStore } from '../../../store';
-import type { SavedDesign } from '../../../types';
-import { loadDesign } from '../../../storage/DesignerStorage';
 import { saveSeriesBook } from '../../../storage/bookSeriesStorage';
 import { settleDesignSaves } from '../../../hooks/designSaveGate';
 import { BODY_LABELS } from '../BookJacketEditor/labels';
 import { FIT_LABELS } from './fitLabels';
-import { subscribe } from '../../../sync/designerEvents';
+import type { useBookSeriesLink } from './useBookSeriesLink';
 
 const LABELS: Partial<Record<BookSeriesField, string>> = {
   bands: 'bookBox.series.bands',
@@ -28,37 +25,18 @@ const LABELS: Partial<Record<BookSeriesField, string>> = {
   snapLatch: 'bookBox.closure.latch',
 };
 
-export function BookSeriesControls({ book }: { readonly book: BookItemStructure }) {
+export function BookSeriesControls({
+  book,
+  current,
+}: {
+  readonly book: BookItemStructure;
+  readonly current: ReturnType<typeof useBookSeriesLink>;
+}) {
   const t = useTranslation();
   const id = useDesignerStore((s) => s.currentDesignId);
   const updateBook = useDesignerStore((s) => s.updateBook);
   const { navigateToDesign } = useDesignerRouting();
-  const [link, setLink] = useState<{ row: SavedDesign; parent?: SavedDesign }>();
   const [resetting, setResetting] = useState(false);
-
-  useEffect(() => {
-    if (!id) return;
-    let revision = 0;
-    const refresh = async () => {
-      const request = ++revision;
-      const read = await loadDesign(designId(id));
-      if (!isOk(read) || request !== revision) return;
-      const row = read.value;
-      const parent = row.variantOf ? await loadDesign(row.variantOf) : undefined;
-      if (request === revision)
-        setLink({ row, parent: parent && isOk(parent) ? parent.value : undefined });
-    };
-    void refresh();
-    const unsubscribe = subscribe((event) => {
-      if (event.id === id) void refresh();
-    });
-    return () => {
-      revision += 1;
-      unsubscribe();
-    };
-  }, [id]);
-
-  const current = link?.row.id === id ? link : undefined;
   const fields = Object.keys(current?.row.overrides?.book ?? {}) as BookSeriesField[];
   const fieldLabel = (field: BookSeriesField): string => {
     const [group, item] = field.split('.');

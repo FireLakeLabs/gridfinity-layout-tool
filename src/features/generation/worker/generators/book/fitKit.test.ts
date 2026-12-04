@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cylinder, getBounds } from 'brepjs';
 import { strFromU8, unzipSync } from 'fflate';
 import {
+  BOOK_FIT_LATCH_LADDER_MM,
   BOOK_FIT_MAGNET_BORE_LADDER_MM,
   BOOK_FIT_PIN_BORE_LADDER_MM,
   BOOK_HINGE_AXIS_Z_MM,
@@ -86,8 +87,10 @@ describe('book fit kit', () => {
           `Hinge ${extra.toFixed(2)} spine leaf`,
         ]),
         'Magnet bores',
-        'Latch spring',
-        'Latch catch',
+        ...BOOK_FIT_LATCH_LADDER_MM.flatMap((clearance) => [
+          `Latch ${clearance.toFixed(2)} spring`,
+          `Latch ${clearance.toFixed(2)} catch`,
+        ]),
       ]);
       expect(kit.flatMap((p) => p.bodies).every((body) => body.toolhead === 1)).toBe(true);
     });
@@ -267,7 +270,7 @@ describe('book fit kit', () => {
       [
         'mechanical',
         'book_fit_kit_mechanical',
-        2 * BOOK_FIT_PIN_BORE_LADDER_MM.length + 3,
+        1 + 2 * (BOOK_FIT_PIN_BORE_LADDER_MM.length + BOOK_FIT_LATCH_LADDER_MM.length),
         [1],
         undefined,
       ],

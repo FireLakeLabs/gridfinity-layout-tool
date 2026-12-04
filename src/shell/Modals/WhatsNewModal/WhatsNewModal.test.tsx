@@ -13,6 +13,7 @@ import {
   type WhatsNewEntry,
 } from '@/features/whats-new';
 import { getSeenState } from '@/features/whats-new/seenState';
+import { useLabsStore } from '@/core/store/labs';
 import { useSettingsStore } from '@/core/store/settings';
 import { useViewStore } from '@/core/store/view';
 import { resetAllStores } from '@/test/testUtils';
@@ -200,6 +201,19 @@ describe('WhatsNewModal', () => {
     // A full reload would drop in-memory UI state; the routing hooks do not.
     expect(assign).not.toHaveBeenCalled();
     expect(useViewStore.getState().whatsNewOpen).toBe(false);
+  });
+
+  it('shows Book box only in the archive for readers who enabled it in Labs', async () => {
+    const user = userEvent.setup();
+    open();
+    render(<WhatsNewModal />);
+    expect(screen.queryByText('Book box')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /whatsNew.seeAll/ }));
+    expect(screen.queryByText('Book box')).toBeNull();
+    act(() => {
+      useLabsStore.getState().toggleFeature('book_box');
+    });
+    expect(screen.getByRole('button', rowNamed('Book box'))).toBeInTheDocument();
   });
 
   it('narrows the archive by kind', async () => {

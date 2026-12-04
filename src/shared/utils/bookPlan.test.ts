@@ -84,6 +84,16 @@ describe('resolveBookPlan', () => {
     expect(resolveBookPlan({ magnetId: '6x2' }).magnets.pocketDepthMm).toBeCloseTo(2.2, 9);
   });
 
+  it.each(BOOK_MAGNET_SIZES)('keeps the texture below the $id closure bores', ({ id }) => {
+    const jacket = { ...DEFAULT_BOOK_STRUCTURE.jacket, pageTexture: true };
+    const plan = resolveBookPlan({ magnetId: id, jacket });
+    const { levels, depth } = plan.jacket.pages;
+    expect(levels.length).toBeGreaterThan(0);
+    expect(Math.max(...levels) + depth).toBeLessThanOrEqual(
+      plan.z.wallTop - plan.magnets.pocketDepthMm
+    );
+  });
+
   it('takes its clearances from the fit profile', () => {
     const loose = resolveBookPlan(DEFAULT_BOOK_STRUCTURE, {
       ...DEFAULT_BOOK_FIT_PROFILE,

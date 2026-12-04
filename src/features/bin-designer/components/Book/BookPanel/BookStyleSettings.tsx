@@ -19,7 +19,7 @@ import type {
 } from '@/shared/types/book';
 import { bookDecorationIndex, listBookPaintBodies } from '@/shared/utils/bookBodies';
 import type { BookInlayIssue } from '@/shared/utils/bookInlays';
-import { BODY_LABELS, bookRoleLabel, INLAY_MESSAGES } from '../BookJacketEditor/labels';
+import { BODY_LABELS, bookIssueMessage, bookRoleLabel } from '../BookJacketEditor/labels';
 import { FieldLabel, Hint, StepperField } from '../../panel/shared';
 
 interface BookStyleSettingsProps {
@@ -100,7 +100,7 @@ export function BookStyleSettings({
                   )}
                   {issue && (
                     <p id={messageId} className="text-label text-warning" role="alert">
-                      {t(INLAY_MESSAGES[issue])}
+                      {bookIssueMessage(t, role, issue, book)}
                     </p>
                   )}
                 </div>

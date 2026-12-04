@@ -35,7 +35,7 @@ let blank: BookBox;
 
 beforeAll(async () => {
   await initBrepjs();
-  await loadTestFonts(['atkinson']);
+  await loadTestFonts(['atkinson', 'atkinson-bold', 'source-serif']);
   decorated = buildBookBox(plan);
   blank = buildBookBox(plan, true);
 }, 120_000);
@@ -66,7 +66,22 @@ describe('book lettering', () => {
     const thin = resolveBookPlan({
       text: { ...defaults.text, title: { text: 'Q', capHeightMm: 6 } },
     });
-    expect(planBookInlays(thin, getTypeMeasurer()).issues).toEqual({ title: 'stroke' });
+    expect(planBookInlays(thin, getTypeMeasurer()).issues).toEqual({ title: { glyph: 'Q' } });
+  });
+
+  it('measures the volume separator by diameter while still rejecting serif hairlines', () => {
+    const structure = {
+      volume: '2',
+      text: {
+        ...defaults.text,
+        spineText: { text: 'Atlas', font: 'atkinson-bold', capHeightMm: 6 },
+      },
+    } as const;
+    expect(planBookInlays(resolveBookPlan(structure), getTypeMeasurer()).issues).toEqual({});
+    const serif = resolveBookPlan({
+      text: { ...defaults.text, title: { text: 'A', font: 'source-serif', capHeightMm: 7.5 } },
+    });
+    expect(planBookInlays(serif, getTypeMeasurer()).issues).toEqual({ title: { glyph: 'A' } });
   });
 
   it('keeps every glyph body flush and closed and the cut hosts valid', () => {

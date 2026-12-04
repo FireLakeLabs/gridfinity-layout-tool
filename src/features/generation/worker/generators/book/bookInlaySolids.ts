@@ -11,11 +11,12 @@ import { boxBetween, polygon } from './solids';
 
 export function validateBookInlays(plan: BookPlan): readonly BookInlay[] {
   const { inlays, issues } = planBookInlays(plan, getTypeMeasurer());
-  const invalid = Object.entries(issues);
-  if (invalid.length)
-    throw new Error(
-      `The book has unprintable inlays: ${invalid.map(([role, issue]) => `${role} (${issue})`).join(', ')}`
-    );
+  const invalid = Object.entries(issues).flatMap(([role, issue]) =>
+    issue
+      ? [`${role} (${typeof issue === 'string' ? issue : `thin stroke in "${issue.glyph}"`})`]
+      : []
+  );
+  if (invalid.length) throw new Error(`The book has unprintable inlays: ${invalid.join(', ')}`);
   return inlays;
 }
 

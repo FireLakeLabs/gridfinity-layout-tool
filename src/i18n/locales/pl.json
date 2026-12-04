@@ -2131,7 +2131,7 @@
   "bookBox.inlay.tooSmall": "Zwiększ wysokość wielkich liter, aby wydrukować tekst.",
   "bookBox.inlay.unsupported": "W kroju pisma inkrustacji brakuje niektórych znaków.",
   "bookBox.inlay.tooLong": "Skróć tekst lub zmniejsz jego wysokość, aby się zmieścił.",
-  "bookBox.inlay.tooThin": "Niektóre kreski są zbyt cienkie. Zwiększ wysokość lub zmień tekst.",
+  "bookBox.inlay.tooThin": "Niektóre kreski są zbyt cienkie. Zwiększ wysokość lub zmień tekst. ({glyph})",
   "bookBox.inlay.fontFailed": "Nie udało się wczytać kroju do inkrustacji. Odśwież projektant.",
   "bookBox.color.section": "Kolory",
   "bookBox.color.toolhead": "T{tool}",

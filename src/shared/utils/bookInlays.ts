@@ -18,7 +18,14 @@ import { planTypeBlock, planToPathData } from './typePlan';
 import type { TypeBlockPlan, TypeMeasurer } from './typePlan';
 
 export const BOOK_INLAY_FONT = 'atkinson';
-export type BookInlayIssue = 'capHeight' | 'glyphs' | 'fit' | 'stroke' | 'topology' | 'overlap';
+export type BookInlayIssue =
+  | 'capHeight'
+  | 'glyphs'
+  | 'fit'
+  | 'stroke'
+  | 'topology'
+  | 'overlap'
+  | { readonly glyph: string };
 export type BookInkRole = Exclude<
   BookBodyRole,
   'backCover' | 'frontCover' | 'spine' | 'pageBlock' | 'lidPanel'
@@ -128,20 +135,21 @@ function planText(
     measurer
   );
   if (!type || type.shrunk) return 'fit';
-  const tooThin = type.lines.some((line) =>
-    line.glyphs.some(({ char }) => {
-      if (!char.trim()) return false;
+  for (const line of type.lines) {
+    for (const { char } of line.glyphs) {
+      if (!char.trim()) continue;
       const ink = measurer.run(char, type.font);
-      if (!ink) return true;
+      if (!ink) return { glyph: char };
+      // The series separator is a round dot. A scanline near its rim
+      // measures a short chord even when the diameter prints cleanly.
       const width = Math.min(
         ink.inkMaxX - ink.inkMinX,
         ink.inkMaxY - ink.inkMinY,
-        measurer.stem(char, type.font) ?? Infinity
+        char === '·' ? Infinity : (measurer.stem(char, type.font) ?? Infinity)
       );
-      return width * line.fontSize < BOOK_INLAY_MIN_LINE_MM;
-    })
-  );
-  if (tooThin) return 'stroke';
+      if (width * line.fontSize < BOOK_INLAY_MIN_LINE_MM) return { glyph: char };
+    }
+  }
   const { width, height } = typeBounds(type);
   const center = placement
     ? centered(placement, host, turn ? height : width, turn ? width : height)
@@ -255,7 +263,7 @@ export function planBookInlays(plan: BookPlan, measurer: TypeMeasurer | null) {
   const inlays: BookInlay[] = [];
   const issues: Partial<Record<BookInkRole, BookInlayIssue>> = {};
   const offer = (role: BookInkRole, candidate: BookInlay | BookInlayIssue) => {
-    if (typeof candidate === 'string') issues[role] = candidate;
+    if (typeof candidate === 'string' || 'glyph' in candidate) issues[role] = candidate;
     else if (!insideFace(candidate, plan.jacket.faces[candidate.face])) issues[role] = 'fit';
     else inlays.push(candidate);
   };

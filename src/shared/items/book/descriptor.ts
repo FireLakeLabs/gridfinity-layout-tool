@@ -1,5 +1,5 @@
 import type { ItemTypeDescriptor } from '@/shared/items/registry';
-import { DEFAULT_BOOK_STRUCTURE } from '@/shared/types/book';
+import { DEFAULT_BOOK_STRUCTURE, LEGACY_BOOK_TOOLHEADS } from '@/shared/types/book';
 import type { BookItemStructure, BookStructure } from '@/shared/types/book';
 import { bookFileStem } from '@/shared/utils/bookBodies';
 import { normalizeBookStructure } from '@/shared/utils/bookSettings';
@@ -11,7 +11,10 @@ export function bookItemStructure(structure: Partial<BookStructure>): BookItemSt
 }
 
 export function migrateBook(raw: unknown): BookItemStructure {
-  return { kind: 'book', schemaVersion: 1, ...normalizeBookStructure(isRecord(raw) ? raw : {}) };
+  if (!isRecord(raw)) return bookItemStructure({});
+  // Before colour assignment, the exporter put every body on the first tool.
+  const toolheads = raw.toolheads ?? (raw.kind === 'book' ? LEGACY_BOOK_TOOLHEADS : undefined);
+  return { kind: 'book', schemaVersion: 1, ...normalizeBookStructure({ ...raw, toolheads }) };
 }
 
 export const bookDescriptor: ItemTypeDescriptor<BookItemStructure> = {

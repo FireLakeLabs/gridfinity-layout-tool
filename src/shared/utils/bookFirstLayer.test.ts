@@ -44,6 +44,13 @@ describe('book tool-change height', () => {
     expect(bookToolChangeHeight(plan, ['spine'])).toBe(0);
   });
 
+  it('keeps the latch in the page block and lid tool-change band', () => {
+    const pieces = ['base', 'lid', 'spine'] as const;
+    expect(bookToolChangeHeight(resolveBookPlan({ snapLatch: true }), pieces)).toBe(
+      bookToolChangeHeight(resolveBookPlan({ snapLatch: false }), pieces)
+    );
+  });
+
   it('keeps relief and same-tool inlays out of the color-change band', () => {
     const book = DEFAULT_BOOK_STRUCTURE;
     const plan = resolveBookPlan({

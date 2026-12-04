@@ -1,14 +1,22 @@
-import { fuse, unwrap } from 'brepjs';
+import { draw, fuse, unwrap } from 'brepjs';
 import type { DisposalScope, Shape3D, ValidSolid } from 'brepjs';
 import type { BookLatchProfile } from '@/shared/utils/bookLatchPlan';
-import { polygon } from './solids';
 
 export function buildLatchProfile(
   scope: DisposalScope,
-  { points, halfWidth }: BookLatchProfile
+  { points, halfWidth, rootArc }: BookLatchProfile
 ): Shape3D {
+  let pen = draw([...points[0]]);
+  for (let i = 1; i < points.length; i++) {
+    const point: [number, number] = [...points[i]];
+    pen =
+      rootArc?.endIndex === i
+        ? pen.threePointsArcTo(point, [...rootArc.through])
+        : pen.lineTo(point);
+  }
   return scope.register(
-    polygon(points)
+    pen
+      .close()
       .sketchOnPlane('XZ', -halfWidth)
       .extrude(2 * halfWidth)
   );

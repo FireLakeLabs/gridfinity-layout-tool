@@ -45,40 +45,85 @@ type BookSeriesStyle = ReturnType<typeof bookSeriesStyle>;
 export type BookSeriesField = keyof BookSeriesStyle;
 export type BookOverrides = Partial<BookSeriesStyle>;
 
+// Magnet bores set the fore-edge wall width, and the latch changes its
+// reach. Both need to follow the footprint to keep a series physically aligned.
+export function inheritBookSeriesSize(
+  volume: BookItemStructure,
+  series: BookItemStructure
+): BookItemStructure {
+  const { columns, rows, magnetId, snapLatch } = series;
+  const { magnetBoreExtraMm, latchClearanceMm } = series.fit;
+  return {
+    ...volume,
+    columns,
+    rows,
+    magnetId,
+    snapLatch,
+    fit: { ...volume.fit, magnetBoreExtraMm, latchClearanceMm },
+  };
+}
+
+export function sameBookSeriesSize(volume: BookItemStructure, series: BookItemStructure): boolean {
+  return (
+    volume.columns === series.columns &&
+    volume.rows === series.rows &&
+    volume.magnetId === series.magnetId &&
+    volume.snapLatch === series.snapLatch &&
+    volume.fit.magnetBoreExtraMm === series.fit.magnetBoreExtraMm &&
+    volume.fit.latchClearanceMm === series.fit.latchClearanceMm
+  );
+}
+
+export function bookVolumeOverrides(overrides: BookOverrides): BookOverrides {
+  const {
+    magnetId: _magnetId,
+    snapLatch: _snapLatch,
+    'fit.magnetBoreExtraMm': _magnetBore,
+    'fit.latchClearanceMm': _latchClearance,
+    ...local
+  } = overrides;
+  return local;
+}
+
 export function applyBookSeries(
   volume: BookItemStructure,
   series: BookItemStructure,
   overrides: BookOverrides
 ): BookItemStructure {
-  return {
-    ...volume,
-    magnetId: overrides.magnetId ?? series.magnetId,
-    closureMagnets: overrides.closureMagnets ?? series.closureMagnets,
-    snapLatch: overrides.snapLatch ?? series.snapLatch,
-    fit: mergeFields('fit', series.fit, overrides),
-    colors: mergeFields('color', series.colors, overrides),
-    toolheads: mergeFields('tool', series.toolheads, overrides),
-    jacket: {
-      bands: overrides.bands !== undefined ? overrides.bands : series.jacket.bands,
-      pageTexture: overrides.pageTexture ?? series.jacket.pageTexture,
-      decorations: overrides.decorations ?? series.jacket.decorations,
-    },
-    text: {
-      title: {
-        ...(overrides.titleStyle ?? letteringStyle(series.text.title)),
-        text: volume.text.title.text,
+  return inheritBookSeriesSize(
+    {
+      ...volume,
+      closureMagnets: overrides.closureMagnets ?? series.closureMagnets,
+      fit: mergeFields('fit', series.fit, overrides),
+      colors: mergeFields('color', series.colors, overrides),
+      toolheads: mergeFields('tool', series.toolheads, overrides),
+      jacket: {
+        bands: overrides.bands !== undefined ? overrides.bands : series.jacket.bands,
+        pageTexture: overrides.pageTexture ?? series.jacket.pageTexture,
+        decorations: overrides.decorations ?? series.jacket.decorations,
       },
-      author: overrides.author ?? series.text.author,
-      spineText: {
-        ...(overrides.spineStyle ?? letteringStyle(series.text.spineText)),
-        text: volume.text.spineText.text,
+      text: {
+        title: {
+          ...(overrides.titleStyle ?? letteringStyle(series.text.title)),
+          text: volume.text.title.text,
+        },
+        author: overrides.author ?? series.text.author,
+        spineText: {
+          ...(overrides.spineStyle ?? letteringStyle(series.text.spineText)),
+          text: volume.text.spineText.text,
+        },
       },
     },
-  };
+    series
+  );
 }
 
 export function sameBookSeriesStyle(a: BookStructure, b: BookStructure): boolean {
-  return JSON.stringify(bookSeriesStyle(a)) === JSON.stringify(bookSeriesStyle(b));
+  return (
+    a.columns === b.columns &&
+    a.rows === b.rows &&
+    JSON.stringify(bookSeriesStyle(a)) === JSON.stringify(bookSeriesStyle(b))
+  );
 }
 
 export function updateBookOverrides(
@@ -97,5 +142,5 @@ export function updateBookOverrides(
       Reflect.deleteProperty(next, field);
     else Object.assign(next, { [field]: edit[field] });
   }
-  return next;
+  return bookVolumeOverrides(next);
 }

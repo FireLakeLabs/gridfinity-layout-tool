@@ -16,7 +16,7 @@ const DB_NAME = 'gridfinity-designer-v1';
  * v2 added {@link DESIGN_VERSIONS_STORE}. The upgrade is additive and guarded,
  * so a v1 database gains the store without touching the designs already in it.
  */
-const DB_VERSION = 3;
+const DB_VERSION = 2;
 
 export const DESIGNS_STORE = 'designs';
 export const DESIGN_VERSIONS_STORE = 'designVersions';
@@ -24,14 +24,13 @@ export const DESIGN_VERSIONS_STORE = 'designVersions';
 const designerDb = createDbAccessor({
   name: DB_NAME,
   version: DB_VERSION,
-  upgrade(db, _oldVersion, _newVersion, tx) {
+  // The experimental v3 added only optional indexes. Existing profiles can
+  // keep them, while new profiles retain the upstream v2 schema.
+  compatibleVersion: 3,
+  upgrade(db) {
     if (!db.objectStoreNames.contains(DESIGNS_STORE)) {
       const store = db.createObjectStore(DESIGNS_STORE, { keyPath: 'id' });
       store.createIndex('updatedAt', 'updatedAt');
-    }
-    const designs = tx.objectStore(DESIGNS_STORE);
-    for (const key of ['kind', 'variantOf']) {
-      if (!designs.indexNames.contains(key)) designs.createIndex(key, key);
     }
     if (!db.objectStoreNames.contains(DESIGN_VERSIONS_STORE)) {
       const store = db.createObjectStore(DESIGN_VERSIONS_STORE, { keyPath: 'id' });

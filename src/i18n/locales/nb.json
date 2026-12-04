@@ -2067,7 +2067,7 @@
   "bookBox.inlay.tooSmall": "Øk versalhøyden for å skrive ut denne teksten.",
   "bookBox.inlay.unsupported": "Skriften for innlegget mangler ett eller flere tegn.",
   "bookBox.inlay.tooLong": "Forkort teksten eller reduser høyden slik at den får plass.",
-  "bookBox.inlay.tooThin": "Noen streker er for tynne. Øk høyden eller rediger teksten.",
+  "bookBox.inlay.tooThin": "Noen streker er for tynne. Øk høyden eller rediger teksten. ({glyph})",
   "bookBox.inlay.fontFailed": "Kunne ikke laste inn skriften for innlegget. Last inn designeren på nytt.",
   "bookBox.color.section": "Farger",
   "bookBox.color.toolhead": "T{tool}",

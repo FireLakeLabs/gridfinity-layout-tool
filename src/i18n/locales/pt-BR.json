@@ -2067,7 +2067,7 @@
   "bookBox.inlay.tooSmall": "Aumente a altura das maiúsculas para imprimir este texto.",
   "bookBox.inlay.unsupported": "A fonte do texto embutido não contém um ou mais caracteres.",
   "bookBox.inlay.tooLong": "Encurte o texto ou reduza a altura para caber no espaço.",
-  "bookBox.inlay.tooThin": "Alguns traços são finos demais. Aumente a altura ou edite o texto.",
+  "bookBox.inlay.tooThin": "Alguns traços são finos demais. Aumente a altura ou edite o texto. ({glyph})",
   "bookBox.inlay.fontFailed": "Não foi possível carregar a fonte do texto embutido. Recarregue o editor para tentar novamente.",
   "bookBox.color.section": "Cores",
   "bookBox.color.toolhead": "T{tool}",

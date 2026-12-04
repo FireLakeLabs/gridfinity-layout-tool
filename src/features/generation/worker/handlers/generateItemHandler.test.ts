@@ -75,6 +75,13 @@ describe('handleGenerateItem', () => {
 
     await Promise.all([first, second]);
     expect(runGeneration).not.toHaveBeenCalled();
+    expect(respond.mock.calls.map(([reply]) => reply)).toEqual(
+      ['old', 'second'].map((requestId) => ({
+        type: 'ERROR',
+        requestId,
+        error: 'Generation cancelled',
+      }))
+    );
 
     await handleGenerateItem({ ...old, payload: { item, requestId: 'latest' } });
     expect(runGeneration.mock.calls.map((call) => call[1])).toEqual(['latest']);

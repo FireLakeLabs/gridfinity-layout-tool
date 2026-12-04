@@ -1,3 +1,8 @@
+/**
+ * Layout, Bins and Baseplate share the drawer editor switcher. The Bookshelf
+ * Labs tab keeps its icon at laptop widths so the design name has room.
+ * Destinations outside these editors share the switcher with no active tab.
+ */
 import { Button } from '@/design-system';
 import { useDesignerRouting } from '@/shared/hooks/useDesignerRouting';
 import { useBaseplateRouting } from '@/shared/hooks/useBaseplateRouting';
@@ -26,8 +31,16 @@ type Tool = 'planner' | 'designer' | 'baseplate' | 'bookshelf';
 
 interface ToolConfig {
   id: Tool;
-  labelKey: string;
-  switchKey: string;
+  labelKey:
+    | 'toolSwitcher.layout'
+    | 'toolSwitcher.binDesigner'
+    | 'toolSwitcher.baseplateGenerator'
+    | 'bookBox.shelf.title';
+  switchKey:
+    | 'toolSwitcher.switchToPlanner'
+    | 'toolSwitcher.switchToDesigner'
+    | 'toolSwitcher.switchToBaseplate'
+    | 'bookBox.shelf.title';
   iconPaths: readonly string[];
 }
 
@@ -144,7 +157,7 @@ export function ToolSwitcher({
               key={id}
               variant="ghost"
               role="tab"
-              touchTarget={available}
+              touchTarget={id === 'bookshelf'}
               aria-selected={activeTool === id}
               aria-label={t(labelKey)}
               onClick={() => handleSwitch(id)}
@@ -164,7 +177,7 @@ export function ToolSwitcher({
                 ))}
               </svg>
               {!iconOnly &&
-                (labelsFromXl ? (
+                (labelsFromXl || id === 'bookshelf' ? (
                   <span className="hidden xl:inline">{t(labelKey)}</span>
                 ) : (
                   t(labelKey)

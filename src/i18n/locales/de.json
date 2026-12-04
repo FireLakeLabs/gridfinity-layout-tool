@@ -2067,7 +2067,7 @@
   "bookBox.inlay.tooSmall": "Erhöhe die Versalhöhe, um diesen Text zu drucken.",
   "bookBox.inlay.unsupported": "In der Einlegeschrift fehlen Zeichen.",
   "bookBox.inlay.tooLong": "Kürze den Text oder verringere seine Höhe, damit er in den Bereich passt.",
-  "bookBox.inlay.tooThin": "Einige Striche sind zu dünn. Erhöhe die Höhe oder ändere den Text.",
+  "bookBox.inlay.tooThin": "Einige Striche sind zu dünn. Erhöhe die Höhe oder ändere den Text. ({glyph})",
   "bookBox.inlay.fontFailed": "Die Einlegeschrift konnte nicht geladen werden. Lade den Designer erneut.",
   "bookBox.color.section": "Farben",
   "bookBox.color.toolhead": "T{tool}",

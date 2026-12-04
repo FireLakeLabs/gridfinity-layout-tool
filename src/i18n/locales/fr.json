@@ -2067,7 +2067,7 @@
   "bookBox.inlay.tooSmall": "Augmentez la hauteur des capitales pour imprimer ce texte.",
   "bookBox.inlay.unsupported": "Il manque des caractères dans la police d’incrustation.",
   "bookBox.inlay.tooLong": "Raccourcissez le texte ou réduisez sa hauteur pour qu’il tienne.",
-  "bookBox.inlay.tooThin": "Certains traits sont trop fins. Augmentez la hauteur ou modifiez le texte.",
+  "bookBox.inlay.tooThin": "Certains traits sont trop fins. Augmentez la hauteur ou modifiez le texte. ({glyph})",
   "bookBox.inlay.fontFailed": "Impossible de charger la police d’incrustation. Rechargez le concepteur pour réessayer.",
   "bookBox.color.section": "Couleurs",
   "bookBox.color.toolhead": "T{tool}",

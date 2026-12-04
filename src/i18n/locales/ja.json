@@ -2035,7 +2035,7 @@
   "bookBox.inlay.tooSmall": "この文字を印刷するには大文字の高さを増やしてください。",
   "bookBox.inlay.unsupported": "埋め込み用フォントにない文字が含まれています。",
   "bookBox.inlay.tooLong": "収まるよう文字を短くするか、高さを下げてください。",
-  "bookBox.inlay.tooThin": "細すぎる線があります。高さを増やすか、文字を変更してください。",
+  "bookBox.inlay.tooThin": "細すぎる線があります。高さを増やすか、文字を変更してください。 ({glyph})",
   "bookBox.inlay.fontFailed": "埋め込み用フォントを読み込めませんでした。デザイナーを再読み込みしてください。",
   "bookBox.color.section": "色",
   "bookBox.color.toolhead": "T{tool}",

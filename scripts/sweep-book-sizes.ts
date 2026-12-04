@@ -26,6 +26,9 @@ import { buildBookBase } from '@/features/generation/worker/generators/book/book
 import { buildBookLid, buildBookSpine } from '@/features/generation/worker/generators/book/bookLid';
 import { BOOK_MAGNET_SIZES } from '@/shared/constants/bookFit';
 import { BOOK_COLUMNS_RANGE, BOOK_HEIGHT_UNITS_RANGE, BOOK_ROWS_RANGE } from '@/shared/types/book';
+import { DEFAULT_BOOK_STRUCTURE } from '@/shared/types/book';
+import { loadTestFonts } from '@/test/loadTestFonts';
+import { getTypeMeasurer } from '@/features/generation/worker/generators/textBuilder';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
 
 const SPINE_GROUP = 'spine';
@@ -65,9 +68,15 @@ const JACKET: BookJacket = {
         },
       ],
     },
-    { face: 'spine', x: 50, y: 50, turn: 0, kind: 'rule', scale: 70, toolhead: 3 },
+    { face: 'spine', x: 50, y: 20, turn: 0, kind: 'rule', scale: 70, toolhead: 3 },
   ],
 };
+
+const TEXT = {
+  ...DEFAULT_BOOK_STRUCTURE.text,
+  title: { text: 'T', capHeightMm: 7 },
+  spineText: { text: 'L', font: 'atkinson-bold', capHeightMm: 6 },
+} as const;
 
 type Named = readonly [name: string, solid: Shape3D];
 
@@ -121,7 +130,7 @@ function decorated(
   face: BookFace,
   host: Shape3D
 ): Named[] {
-  const { inlays, issues } = planBookInlays(plan, null);
+  const { inlays, issues } = planBookInlays(plan, getTypeMeasurer());
   if (Object.keys(issues).length) throw new Error(JSON.stringify(issues));
   const inks = new Map<BookInkRole, Shape3D>();
   const solid = cutBookInlays(
@@ -138,7 +147,7 @@ function decorated(
 function sweepSpines(sweep: Sweep): void {
   for (const rows of steps(BOOK_ROWS_RANGE)) {
     for (const heightUnits of steps(BOOK_HEIGHT_UNITS_RANGE)) {
-      const plan = resolveBookPlan({ rows, heightUnits, jacket: JACKET });
+      const plan = resolveBookPlan({ rows, heightUnits, jacket: JACKET, text: TEXT });
       sweep.run(`${rows} rows, ${heightUnits}U`, (scope) =>
         decorated(
           scope,
@@ -167,6 +176,7 @@ function sweepCovers(sweep: Sweep, magnetId: string, snapLatch = false): void {
         magnetId,
         snapLatch,
         jacket: JACKET,
+        text: TEXT,
       });
       sweep.run(`${columns}x${rows}x${heightUnits}U, ${magnetId} magnets`, (scope) => {
         const lid = buildBookLid(scope, plan);
@@ -219,6 +229,7 @@ async function main(): Promise<void> {
   }
   const groups = asked.length > 0 ? asked : known;
   await initOcctWasmKernel();
+  await loadTestFonts(['atkinson', 'atkinson-bold']);
   let bad = 0;
   for (const group of groups) {
     const sweep = new Sweep();

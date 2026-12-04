@@ -39,8 +39,8 @@ The `book` item kind, behind the `book_box` labs flag, kept out of the layout's 
 - **3MF** serializes the exact preview arrays on the generation worker. It keeps per-body toolhead numbers. `bookFirstLayer` orders inks before their hosts per plate. Free assignment can create a cycle, which the panel reports. Open the file to apply its first-layer order.
 - **Files:** `designFile.ts` validates structure before import. Series files retain shelf order and overrides with fresh IDs. Run `pnpm run gen:schema-docs` after schema edits. Use the descriptor migration for saved rows.
 - **Preview cost:** derive outlines only below the triangle budget and share matching-bin geometry by size.
-- **Latch:** the fore-edge catch and lid spring fuse to the wall and front cover. Their profiles come from the plan and also make the Fit Kit coupon.
-- **Bookshelf:** series reuse `variantOf` and the design library. Shared edits and materialized volumes commit together. Batch export uses a dedicated generation bridge and one file per plate.
+- **Latch:** the wall carries the radiused spring, and the lid edge carries the catch. The plan sets engagement and the Fit Kit clearance ladder. The spring stays on the page-block toolhead.
+- **Bookshelf:** series reuse `variantOf` and the design library. Volumes inherit rows and columns and keep their thickness. Root edits and materialized volumes commit together. Batch export uses a dedicated generation bridge and one file per plate.
 - **A book's saved row is a book from its first save** (`useDesignerInit`), and `useBookAutoSave` writes through `designSaveGate`.
 
 ## Traps

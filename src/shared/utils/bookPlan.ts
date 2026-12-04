@@ -244,7 +244,7 @@ export function resolveBookPlan(
     : [];
 
   const latch = structure.snapLatch
-    ? planBookLatch(pageBlock.xMax, coverRect.xMax, axisX, wallTop, cover, fit.latchClearanceMm)
+    ? planBookLatch(pageBlock.xMax, coverRect.xMax, axisX, top, cover, fit.latchClearanceMm)
     : null;
 
   const shell = {
@@ -261,7 +261,7 @@ export function resolveBookPlan(
       Boolean(structure.text.author.text.trim())
     ),
     closedSizeMm: {
-      x: (latch ? latch.xMax + axisX : coverRect.xMax) - coverRect.xMin,
+      x: (latch?.xMax ?? coverRect.xMax) - coverRect.xMin,
       y: coverRect.yMax - coverRect.yMin,
       z: top,
     },
@@ -357,10 +357,10 @@ export function bookPrintFootprints(plan: BookPlan): { readonly [P in BookPieceI
     base: plan.latch
       ? {
           ...plan.cover,
-          xMax: Math.max(plan.cover.xMax, ...plan.latch.catch.points.map(([x]) => x)),
+          xMax: plan.latch.xMax,
         }
       : plan.cover,
     spine: { xMin: -plan.spineSpanMm - reach, xMax: reach, yMin, yMax },
-    lid: { xMin: -reach, xMax: plan.latch?.xMax ?? plan.coverLeafMm, yMin, yMax },
+    lid: { xMin: -reach, xMax: plan.coverLeafMm, yMin, yMax },
   };
 }

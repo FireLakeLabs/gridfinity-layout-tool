@@ -63,6 +63,9 @@ export const BOOK_FIT_PIN_BORE_LADDER_MM: readonly number[] = [0.05, 0.15, 0.25,
 /** Added to the magnet's diameter. */
 export const BOOK_FIT_MAGNET_BORE_LADDER_MM: readonly number[] = [-0.1, 0, 0.1, 0.2];
 
+/** Resting clearance, ordered from deepest to shallowest engagement. */
+export const BOOK_FIT_LATCH_LADDER_MM: readonly number[] = [0.15, 0.25, 0.35, 0.5];
+
 /** One printer's mating clearances, read off its Book Fit Kit. */
 export interface BookFitProfile {
   /** Between the facing ends of two knuckles. */
@@ -75,7 +78,7 @@ export interface BookFitProfile {
   readonly lidClearanceMm: number;
   /** Between the lid's inner panel and the top of the tallest bin. */
   readonly padGapMm: number;
-  /** Resting gap alongside and below the latch catch. */
+  /** Resting gap alongside the latch catch. Increasing it reduces tooth engagement. */
   readonly latchClearanceMm: number;
 }
 

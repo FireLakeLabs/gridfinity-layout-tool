@@ -14,6 +14,7 @@ import { clone, cut, cutAll, cylinder, translate, unwrap, withScope } from 'brep
 import type { DisposalScope, Shape3D, ValidSolid } from 'brepjs';
 import {
   BOOK_COVER_THICKNESS_MM,
+  BOOK_FIT_LATCH_LADDER_MM,
   BOOK_FIT_MAGNET_BORE_LADDER_MM,
   BOOK_FIT_PIN_BORE_LADDER_MM,
   BOOK_HINGE_LEAF_EDGE_MM,
@@ -34,7 +35,7 @@ import type { BookText } from './labels';
 import { buildHingedPlate, pinHingeLengthMm } from './pinHinge';
 import type { KnuckleOwner, PinHingeSpec } from './pinHinge';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
-import { addLatchProfile } from './bookLatch';
+import { addLatchProfile, buildLatchProfile } from './bookLatch';
 import { boxBetween } from './solids';
 
 const M = COPLANAR_MARGIN;
@@ -174,37 +175,41 @@ function buildMagnetBlock(fontMm: number): BookFitPiece {
   });
 }
 
-function buildLatchCoupon(): BookFitPiece[] {
-  const plan = resolveBookPlan({ columns: 1, rows: 1, heightUnits: 3, snapLatch: true });
+function buildLatchCoupon(clearance: number, fontMm: number): BookFitPiece[] {
+  const plan = resolveBookPlan({
+    columns: 1,
+    rows: 1,
+    heightUnits: 3,
+    snapLatch: true,
+    fit: { ...DEFAULT_BOOK_FIT_PROFILE, latchClearanceMm: clearance },
+  });
   const { latch } = plan;
   if (!latch) throw new Error('Missing latch coupon plan');
   return withScope((scope) => {
     const wallX = plan.pageBlock.xMax;
+    const lidX = plan.coverLeafMm;
+    const half = latch.catchCut.halfWidth + 1.5;
+    const width = fontMm + 5;
     const spring = scope.register(
-      boxBetween([plan.coverLeafMm - 8, -12, 0], [plan.coverLeafMm, 12, T])
+      boxBetween([wallX - width, -half, 0], [wallX, half, plan.z.wallTop])
     );
-    const catchBlock = scope.register(boxBetween([wallX - 8, -12, 0], [wallX, 12, plan.z.wallTop]));
+    const catchBlank = scope.register(boxBetween([lidX - width, -half, 0], [lidX, half, T]));
+    const tag = clearance.toFixed(2);
+    const catchCut = buildLatchProfile(scope, latch.catchCut);
+    const coupon = (part: string, solid: Shape3D, x: number, z: number): BookFitPiece => {
+      const name = `Latch ${tag} ${part}`;
+      const label = engraved(scope, tag, fontMm, x - width + 1 + fontMm / 2, 0, z, UPRIGHT);
+      const marked = scope.register(unwrap(cut(solid as ValidSolid, label as ValidSolid)));
+      return { name, bodies: [{ name, toolhead: 1, solid: owned(marked) }] };
+    };
     return [
-      {
-        name: 'Latch spring',
-        bodies: [
-          {
-            name: 'Latch spring',
-            toolhead: 1,
-            solid: owned(addLatchProfile(scope, spring, latch.spring)),
-          },
-        ],
-      },
-      {
-        name: 'Latch catch',
-        bodies: [
-          {
-            name: 'Latch catch',
-            toolhead: 1,
-            solid: owned(addLatchProfile(scope, catchBlock, latch.catch)),
-          },
-        ],
-      },
+      coupon('spring', addLatchProfile(scope, spring, latch.spring), wallX, plan.z.wallTop),
+      coupon(
+        'catch',
+        scope.register(unwrap(cut(catchBlank as ValidSolid, catchCut as ValidSolid))),
+        lidX,
+        T
+      ),
     ];
   });
 }
@@ -250,7 +255,7 @@ export function buildBookFitKit(
   return arrangeInRows([
     ...BOOK_FIT_PIN_BORE_LADDER_MM.flatMap((extraMm) => buildHingeCoupon(extraMm, fontMm)),
     buildMagnetBlock(fontMm),
-    ...buildLatchCoupon(),
+    ...BOOK_FIT_LATCH_LADDER_MM.flatMap((clearance) => buildLatchCoupon(clearance, fontMm)),
   ]);
 }
 

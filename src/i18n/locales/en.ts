@@ -3221,7 +3221,8 @@ const en: Record<string, string> = {
   'bookBox.inlay.tooSmall': 'Increase the capital height to print this text.',
   'bookBox.inlay.unsupported': 'The inlay font lacks one or more characters.',
   'bookBox.inlay.tooLong': 'Shorten the text or reduce its height to fit this space.',
-  'bookBox.inlay.tooThin': 'Some strokes are too thin. Increase the height or edit the text.',
+  'bookBox.inlay.tooThin':
+    'The stroke in “{glyph}” is too thin. Increase the height or edit the text.',
   'bookBox.inlay.fontFailed': 'The inlay font failed to load. Reload the designer to retry.',
   'bookBox.color.section': 'Colors',
   'bookBox.color.toolhead': 'T{tool}',
