@@ -41,6 +41,7 @@ export function parseGcode(gcode: string): GcodeFacts {
   let supportsGenerated = false;
   let primeTowerUsed = false;
   let layerHeight: number | null = null;
+  let customGcode = false;
   let activeTool: string | undefined;
   let observedChanges = 0;
   let reportedChanges: number | null = null;
@@ -51,7 +52,7 @@ export function parseGcode(gcode: string): GcodeFacts {
     if (!line.startsWith(';')) {
       const tool = /^T(\d+)\s*(?:;.*)?$/i.exec(line)?.[1];
       if (tool === undefined || activeTool === tool) continue;
-      if (activeTool !== undefined && layerHeight !== null) {
+      if (activeTool !== undefined && layerHeight !== null && !customGcode) {
         observedChanges++;
         lastToolChangeHeightMm = layerHeight;
       }
@@ -60,9 +61,13 @@ export function parseGcode(gcode: string): GcodeFacts {
     }
 
     const comment = line.slice(1).trim();
-    if (comment === 'LAYER_CHANGE' || comment === 'CHANGE_LAYER') layerMarkers++;
+    if (comment === 'LAYER_CHANGE' || comment === 'CHANGE_LAYER') {
+      layerMarkers++;
+      customGcode = false;
+    }
     const feature = /^(?:TYPE|FEATURE):\s*(.+)$/i.exec(comment)?.[1];
     if (feature) {
+      customGcode = feature.toLowerCase() === 'custom';
       supportsGenerated ||= /^support(?:\s|$)/i.test(feature);
       primeTowerUsed ||= /^(?:prime|wipe) tower$/i.test(feature);
     }

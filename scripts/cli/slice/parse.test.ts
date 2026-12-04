@@ -17,6 +17,10 @@ T2 ; change filament
 ;Z:0.45
 G1 Z0.85 ; travel hop
 T0
+;LAYER_CHANGE
+;Z:0.65
+;TYPE:Custom
+T1 ; select tool for end macro
 ; filament used [mm] = 1297.79, 1650.50, 324.45, 0.00
 ; filament used [g] = 3.87, 4.92, 0.97, 0.00
 ; total filament change = 2
