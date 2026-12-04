@@ -1,5 +1,5 @@
 import { clone, compound, exportSTEP, mesh, unwrap, withScope } from 'brepjs';
-import { matchingBookBin } from '@/shared/utils/bookBinParams';
+import { BOOK_U1_BED, matchingBookBin } from '@/shared/utils/bookBinParams';
 import { bookFirstLayerEdges, orderBookPlateTools } from '@/shared/utils/bookFirstLayer';
 import { bookInlayFonts } from '@/shared/utils/bookInlays';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
@@ -75,6 +75,7 @@ export async function exportBookBatchPlate({
         }));
         const bytes = build3MFMultiPartBuffer(pieces, {
           name: 'Book boxes',
+          bedCenter: { x: BOOK_U1_BED.x / 2, y: BOOK_U1_BED.y / 2 },
           firstLayerOrder: orderBookPlateTools(
             parts.flatMap(({ edges }) => edges),
             tools

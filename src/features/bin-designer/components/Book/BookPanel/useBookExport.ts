@@ -111,7 +111,7 @@ export function useBookExport(bed: BookBedSize): BookExport {
           if (layout.bins.length > 0 && !layout.view.fits)
             throw new Error('The book exceeds the print bed');
           const parts = await waitForBookParts(structure);
-          const files = buildBookPlateFiles(plan, parts, layout.shell);
+          const files = buildBookPlateFiles(plan, parts, layout.shell, bed);
           if (layout.bins.length > 0) {
             const bridge = await bridgeManager.acquire();
             acquired = true;

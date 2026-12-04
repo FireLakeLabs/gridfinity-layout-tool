@@ -46,7 +46,7 @@ async function main(): Promise<void> {
   if (!layout.fits) {
     process.stdout.write(`  a piece is larger than the ${bed.x} x ${bed.y} mm bed\n`);
   }
-  buildBookPlateFiles(plan, parts, layout).forEach((file, index) => {
+  buildBookPlateFiles(plan, parts, layout, bed).forEach((file, index) => {
     const path = resolve(outDir, file.fileName);
     writeFileSync(path, file.data);
     const size = layout.plates[index].sizeMm;

@@ -21,7 +21,7 @@ import { bookTriangleSoup } from '@/shared/utils/bookMesh';
 import type { BookPartMesh } from '@/shared/utils/bookMesh';
 import { bookPlacementMove } from '@/shared/utils/bookMoves';
 import type { BookPlan } from '@/shared/utils/bookPlan';
-import type { BookPlate, BookPlateLayout } from '@/shared/utils/bookPlates';
+import type { BookBedSize, BookPlate, BookPlateLayout } from '@/shared/utils/bookPlates';
 
 export interface BookPlateFile {
   readonly fileName: string;
@@ -60,7 +60,8 @@ export function bookPlatePieces(
 export function buildBookPlateFiles(
   plan: BookPlan,
   parts: readonly BookPartMesh[],
-  layout: BookPlateLayout
+  layout: BookPlateLayout,
+  bed?: BookBedSize
 ): BookPlateFile[] {
   const stem = bookFileStem(plan.structure);
   return layout.plates.map((plate) => {
@@ -72,6 +73,7 @@ export function buildBookPlateFiles(
       fileName: `${stem}${suffix}.3mf`,
       data: build3MFMultiPartBuffer(bookPlatePieces(plan, parts, plate), {
         name: 'Book box',
+        bedCenter: bed && { x: bed.x / 2, y: bed.y / 2 },
         firstLayerOrder: bookFirstLayer(
           plan.structure,
           plate.placements.map((p) => p.piece)

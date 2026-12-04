@@ -39,6 +39,7 @@ export interface ThreeMFPiece {
 }
 
 export interface ThreeMFMultiPartOptions extends ThreeMFOptions {
+  readonly bedCenter?: { readonly x: number; readonly y: number };
   /**
    * Also write each part's filament as a paint code on every triangle, for a
    * slicer that does not read part settings. Off by default: BambuStudio and
@@ -188,7 +189,10 @@ function buildMultiPartModelXML(
   // With no plate layout the pieces share one offset and keep the positions
   // they were built in. A placed export positions each piece on its own.
   const placed = pieces.some((piece) => piece.placement !== undefined);
-  const shared = centeringTranslation(mergeBBoxes(pieces.map((piece) => piece.bbox)));
+  const shared = centeringTranslation(
+    mergeBBoxes(pieces.map((piece) => piece.bbox)),
+    options.bedCenter
+  );
   for (const piece of pieces) {
     const t = placed ? placedTranslation(piece) : shared;
     xml += `    <item objectid="${piece.objectId}" transform="1 0 0 0 1 0 0 0 1 ${formatFloat(t.x)} ${formatFloat(t.y)} ${formatFloat(t.z)}" />\n`;

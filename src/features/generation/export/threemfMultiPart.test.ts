@@ -125,6 +125,16 @@ describe('build3MFMultiPartBuffer', () => {
     expect(itemTransforms(model).map((item) => item.objectId)).toEqual([7]);
   });
 
+  it('centers the whole plate on the selected bed', () => {
+    const { model } = read(
+      build3MFMultiPartBuffer([coupon()], {
+        name: 'U1',
+        bedCenter: { x: 135, y: 135 },
+      })
+    );
+    expect(itemTransforms(model)).toEqual([{ objectId: 7, x: 105, y: 115, z: 0 }]);
+  });
+
   it('names the filament of every part in model_settings.config', () => {
     const { settings } = read(build3MFMultiPartBuffer([coupon()], { name: 'coupon' }));
 
