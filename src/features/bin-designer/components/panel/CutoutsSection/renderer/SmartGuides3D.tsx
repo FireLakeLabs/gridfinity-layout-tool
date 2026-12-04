@@ -1,15 +1,18 @@
 /**
  * WebGL alignment guide lines for the cutout editor.
  *
- * Renders dashed lines when dragging cutouts to show alignment
- * with stationary cutouts (edges and centers).
+ * While cutouts move, a faint dashed line marks an edge or centre that is
+ * close to lining up with another shape or the bin, and a solid line with a
+ * small circle at each end marks one that lines up exactly. A bracket with its
+ * size in mm marks each space that matches another space in the row.
  * World coordinates: mm, Y-up.
  */
 
-import { useMemo } from 'react';
-import * as THREE from 'three';
+import { useEffect, useMemo } from 'react';
+import { Html } from '@react-three/drei';
 import type { AlignmentGuide } from '../geometry';
-import { RENDER_ORDER, ACCENT_COLOR_HEX } from './constants';
+import { HTML_OVERLAY_Z_INDEX_RANGE } from './constants';
+import { disposeGuideLines, gapChips, smartGuideLines } from './smartGuideLines';
 
 interface SmartGuides3DProps {
   readonly guides: readonly AlignmentGuide[];
@@ -18,97 +21,38 @@ interface SmartGuides3DProps {
   readonly zoom: number;
 }
 
-const ACCENT_COLOR = new THREE.Color(ACCENT_COLOR_HEX);
-const MARKER_SIZE_PX = 3;
-
 export function SmartGuides3D({ guides, binWidth, binDepth, zoom }: SmartGuides3DProps) {
-  const lineGeometry = useMemo(() => {
-    if (guides.length === 0) return null;
+  const lines = useMemo(
+    () => smartGuideLines(guides, binWidth, binDepth, zoom),
+    [guides, binWidth, binDepth, zoom]
+  );
+  const chips = useMemo(() => gapChips(guides, zoom), [guides, zoom]);
 
-    const positions: number[] = [];
-    for (const guide of guides) {
-      if (guide.axis === 'x') {
-        // Vertical guide line at x = guide.position
-        positions.push(guide.position, 0, 0.03, guide.position, binDepth, 0.03);
-      } else {
-        // Horizontal guide line at y = guide.position (Y-up, no flip needed)
-        positions.push(0, guide.position, 0.03, binWidth, guide.position, 0.03);
-      }
-    }
-
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    return geo;
-  }, [guides, binWidth, binDepth]);
-
-  const markerCircles = useMemo(() => {
-    if (guides.length === 0) return [];
-
-    const mmRadius = MARKER_SIZE_PX / zoom;
-    const segments = 8;
-    const circles: { geometry: THREE.BufferGeometry; key: string }[] = [];
-
-    for (const guide of guides) {
-      if (guide.axis === 'x') {
-        circles.push({
-          geometry: createCircle(guide.position, 0, mmRadius, segments),
-          key: `x-${guide.position}-0`,
-        });
-        circles.push({
-          geometry: createCircle(guide.position, binDepth, mmRadius, segments),
-          key: `x-${guide.position}-${binDepth}`,
-        });
-      } else {
-        circles.push({
-          geometry: createCircle(0, guide.position, mmRadius, segments),
-          key: `y-0-${guide.position}`,
-        });
-        circles.push({
-          geometry: createCircle(binWidth, guide.position, mmRadius, segments),
-          key: `y-${binWidth}-${guide.position}`,
-        });
-      }
-    }
-
-    return circles;
-  }, [guides, binWidth, binDepth, zoom]);
-
-  if (!lineGeometry) return null;
+  // <primitive> does not dispose what it is handed.
+  useEffect(() => () => disposeGuideLines(lines), [lines]);
 
   return (
     <>
-      <lineSegments geometry={lineGeometry} renderOrder={RENDER_ORDER.SMART_GUIDES}>
-        <lineDashedMaterial
-          color={ACCENT_COLOR}
-          dashSize={1.5}
-          gapSize={1.5}
-          transparent
-          opacity={0.5}
-          depthTest={false}
-        />
-      </lineSegments>
-      {markerCircles.map(({ geometry, key }) => (
-        <lineLoop key={key} geometry={geometry} renderOrder={RENDER_ORDER.SMART_GUIDES}>
-          <lineBasicMaterial color={ACCENT_COLOR} transparent opacity={0.6} depthTest={false} />
-        </lineLoop>
+      {lines.map((line) => (
+        <primitive key={line.uuid} object={line} />
+      ))}
+      {chips.map((chip) => (
+        <Html
+          key={chip.key}
+          position={[chip.at[0], chip.at[1], 0.1]}
+          style={{ pointerEvents: 'none' }}
+          zIndexRange={HTML_OVERLAY_Z_INDEX_RANGE}
+        >
+          {/* Html puts the chip's top-left corner on its point. */}
+          <div
+            className={`rounded bg-surface-elevated/80 px-1 text-micro font-mono text-accent whitespace-nowrap ${
+              chip.side === 'above' ? '-translate-x-1/2 -translate-y-full' : '-translate-y-1/2'
+            }`}
+          >
+            {chip.text}
+          </div>
+        </Html>
       ))}
     </>
   );
-}
-
-/** Create a circle as a line loop */
-function createCircle(
-  x: number,
-  y: number,
-  radius: number,
-  segments: number
-): THREE.BufferGeometry {
-  const positions: number[] = [];
-  for (let i = 0; i <= segments; i++) {
-    const angle = (i / segments) * Math.PI * 2;
-    positions.push(x + Math.cos(angle) * radius, y + Math.sin(angle) * radius, 0.03);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  return geo;
 }

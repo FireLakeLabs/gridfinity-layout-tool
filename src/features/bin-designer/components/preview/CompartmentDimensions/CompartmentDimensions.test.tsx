@@ -5,7 +5,7 @@ import { resetAllStores } from '@/test/testUtils';
 import { useDesignerStore } from '@/features/bin-designer/store';
 import { DEFAULT_BIN_PARAMS, DEFAULT_UI_STATE } from '@/features/bin-designer/constants';
 import { createUniformGrid } from '@/features/bin-designer/utils/compartments';
-import { binDimensions } from '@/features/bin-designer/utils/binDimensions';
+import { binDimensions, cutoutInterior } from '@/features/bin-designer/utils/binDimensions';
 import {
   compartmentCavityExact,
   formatCompactMm,
@@ -30,7 +30,13 @@ vi.mock('@react-three/drei', () => ({
     position: [number, number, number];
     anchorX: string;
   }) => (
-    <div data-testid="r3f-text" data-x={position[0]} data-y={position[1]} data-anchor={anchorX}>
+    <div
+      data-testid="r3f-text"
+      data-x={position[0]}
+      data-y={position[1]}
+      data-z={position[2]}
+      data-anchor={anchorX}
+    >
       {children}
     </div>
   ),
@@ -102,6 +108,24 @@ describe('CompartmentDimensions', () => {
     );
   });
 
+  it('lies over the interior as built, which an overhang on one side widens and moves', () => {
+    setStore(0, 2, 2);
+    useDesignerStore.setState((st) => ({
+      params: { ...st.params, overhang: { ...st.params.overhang, right: 10 } },
+    }));
+    const { container } = render(<CompartmentDimensions />);
+    const { params } = useDesignerStore.getState();
+    const interior = cutoutInterior(params);
+    expect(interior.offsetX).not.toBe(0);
+    expect(container.querySelector('group')?.getAttribute('position')).toBe(
+      `${interior.offsetX},${interior.offsetY},0`
+    );
+    const exact = compartmentCavityExact(params.compartments, 0, interior.innerW, interior.innerD);
+    expect(screen.getAllByTestId('r3f-text')[0].textContent).toBe(
+      `${formatCompactMm(exact?.width ?? 0)} mm`
+    );
+  });
+
   it('shows every compartment while Show all sizes is on, each with its width and depth', () => {
     setStore(null, 3, 2);
     useDesignerStore.setState((st) => ({ ui: { ...st.ui, showAllCompartmentSizes: true } }));
@@ -113,7 +137,7 @@ describe('CompartmentDimensions', () => {
     const { innerW, innerD } = binDimensions(params);
     const expected = [0, 1, 2, 3, 4, 5].flatMap((id) => {
       const c = compartmentCavityExact(params.compartments, id, innerW, innerD);
-      return [`${formatCompactMm(c?.width ?? 0)}mm`, `${formatCompactMm(c?.depth ?? 0)}mm`];
+      return [`${formatCompactMm(c?.width ?? 0)} mm`, `${formatCompactMm(c?.depth ?? 0)} mm`];
     });
     expect(screen.getAllByTestId('r3f-text').map((t) => t.textContent)).toEqual(expected);
   });
@@ -131,13 +155,14 @@ describe('CompartmentDimensions', () => {
     const { innerW, innerD } = binDimensions(params);
     const exact = compartmentCavityExact(params.compartments, 0, innerW, innerD);
     expect(width()).not.toBe(straight);
-    expect(width()).toBe(`${formatCompactMm(exact?.width ?? 0)}mm`);
+    expect(width()).toBe(`${formatCompactMm(exact?.width ?? 0)} mm`);
   });
 
   const labels = () =>
     screen.getAllByTestId('r3f-text').map((el) => ({
       x: Number(el.dataset.x),
       y: Number(el.dataset.y),
+      z: Number(el.dataset.z),
       anchor: el.dataset.anchor,
     }));
 
@@ -150,6 +175,19 @@ describe('CompartmentDimensions', () => {
     expect(height.y).toBeGreaterThan(width.y + 3.5);
     expect(height.anchor).toBe('left');
     expect(height.x).toBeGreaterThanOrEqual(depth.x + 3.5);
+  });
+
+  // In one plane the rows keep their gap from any view; a label lower down
+  // slides onto the width label as the camera tips toward the front.
+  it.each([
+    ['a wide', 3],
+    ['a narrow', 6],
+  ])('lays all three labels of %s compartment in one plane', (_, cells) => {
+    setStore(0, cells, cells);
+    render(<CompartmentDimensions />);
+    const [width, depth, height] = labels();
+    expect(depth.z).toBe(width.z);
+    expect(height.z).toBe(width.z);
   });
 
   it('moves the height label in front of a cavity too narrow to hold it', () => {

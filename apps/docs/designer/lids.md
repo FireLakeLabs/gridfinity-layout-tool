@@ -18,6 +18,8 @@ sources:
   - src/shared/utils/hingeLidPlan.ts
   - src/shared/utils/lipGapPlan.ts
   - src/shared/utils/magnetDiameter.ts
+  - src/features/bin-designer/hooks/useExport.ts
+  - src/shared/utils/flatPartSeams.ts
 ---
 
 # Lids
@@ -156,6 +158,16 @@ The lid sweeps across the whole top of the bin, so dividers, label tabs or a sco
 Under <Ui k="binDesigner.lid.hinge.catch" />, pick <Ui k="binDesigner.lid.hinge.catch.magnets" />. Or make <Ui k="binDesigner.lid.extraHeight" /> lower.
 
 On a tall lid, the snap catch can't clear the rim as the lid opens. The bin designer then builds the lid without the catch, and the compatibility notes tell you.
+
+### The lid is too large for your print bed
+
+Export the bin with <Ui k="binDesigner.splitExport.enableSplit" /> on. The export then cuts the lid into parts that fit the bed, as it does for the bin. A layout ZIP cuts the lid of a split bin too.
+
+Small tongues on the cut edge of one part fit grooves in the next part, so the parts line up. Put the parts together on a flat surface, with the top of the lid down. Then glue the joint with a glue for plastic, such as superglue.
+
+If the lid has a separate baseplate for its stackable top, the export cuts that baseplate too. Glue its parts to the lid.
+
+The file names of the lid parts end in `lid-part-1`, `lid-part-2` and so on. The file names of the baseplate parts end in `lid-baseplate-part-1` and so on. If the export can't cut a lid, it writes the lid as one part, with a file name that ends in `lid`. A baseplate that it can't cut has a file name that ends in `lid-baseplate`. [Fitting the print bed](../concepts/print-bed-fit#when-a-bin-is-too-large) explains how a bin splits.
 
 ## Next steps
 

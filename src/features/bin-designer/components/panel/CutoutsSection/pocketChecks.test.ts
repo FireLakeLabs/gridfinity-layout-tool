@@ -1,10 +1,16 @@
-import { describe, it, expect } from 'vitest';
+// @vitest-environment node
+import { afterEach, describe, it, expect } from 'vitest';
 import { DEFAULT_BIN_PARAMS } from '@/shared/constants/bin';
 import type { BinParams, Cutout } from '@/features/bin-designer/types';
 import { cutoutDepthFrame } from '@/shared/utils/cutoutDepth';
 import { clearedProfile } from '@/shared/utils/cutoutFit';
 import { cutoutOutlineRing } from '@/shared/utils/cutoutOutline';
 import type { MeshAsset } from '@/shared/generation/meshAsset';
+import {
+  __clearMeshToolShapesForTests,
+  loadMeshToolShapes,
+} from '@/shared/generation/meshToolShapes';
+import { squareFrustumAsset } from '@/test/meshFixtures';
 import { checkPockets, drawnOverlaps, MIN_FLOOR_MM, type PocketIssue } from './pocketChecks';
 
 const FLAT = {
@@ -277,6 +283,23 @@ describe('checkPockets on a mesh imprint', () => {
   const imprint = (overrides: Partial<Cutout>) =>
     pocket('m', { shape: 'mesh', meshId: 'm', width: 20, depth: 20, ...overrides });
 
+  it('reads a pocket over any piece of an imprint as an overlap on purpose', () => {
+    const piece = (x0: number, x1: number) => [
+      { x: x0, y: 0 },
+      { x: x1, y: 0 },
+      { x: x1, y: 20 },
+      { x: x0, y: 20 },
+    ];
+    const pair: MeshAsset = { ...square, outlines: [piece(0, 8), piece(12, 20)] };
+    const twoPieces = { ...BOARD, meshAssets: { m: pair } };
+    const cutouts = [
+      imprint({ x: 20, y: 20 }),
+      pocket('n', { x: 31, y: 19, width: 10, depth: 22 }),
+    ];
+    expect(drawnOverlaps(cutouts, twoPieces)).toEqual([{ ids: ['m', 'n'], copies: 'm|n' }]);
+    expect(checkPockets(cutouts, bin(), twoPieces)).toEqual([]);
+  });
+
   // The generator dilates an imprint round, so its corner keeps its distance.
   it('grows an imprint round at its corners', () => {
     const corner = imprint({ x: 20, y: 20, clearance: 1 });
@@ -289,6 +312,28 @@ describe('checkPockets on a mesh imprint', () => {
     const near = imprint({ x: 0.5, y: 20, clearance: 3 });
     const [through] = checkPockets([near], bin({ wallThickness: 2 }), board);
     expect(through).toMatchObject({ kind: 'wall', mm: expect.closeTo(-0.5, 6) });
+  });
+
+  describe('once its tool is decoded', () => {
+    afterEach(() => __clearMeshToolShapesForTests());
+
+    // The tool is 10 mm across at the bottom and 20 mm at its 10 mm top. A
+    // clearance copy moved 3 / sqrt(2) down and out shows the section 6.11 mm
+    // up, 2.12 mm further out: a 4 mm cut opens 20.35 mm across, 0.18 mm past
+    // the silhouette. From the fill height, 10 + 3 - 1 = 12 mm, it opens the
+    // whole silhouette grown by the clearance.
+    it('measures a shallow cut from the narrower outline it opens', async () => {
+      const flared = await squareFrustumAsset(10, 20, 10);
+      await loadMeshToolShapes([flared]);
+      const flaredBoard = { ...BOARD, meshAssets: { m: flared } };
+      const near = (cutDepth: number) => [imprint({ x: 0.1, y: 20, clearance: 3, cutDepth })];
+      const past = (20.354 - 20) / 2;
+      const walled = bin({ wallThickness: 1.2 });
+      const [thin] = checkPockets(near(4), walled, flaredBoard);
+      expect(thin).toMatchObject({ kind: 'wall', mm: expect.closeTo(1.2 - (past - 0.1), 2) });
+      const [through] = checkPockets(near(12.5), walled, flaredBoard);
+      expect(through).toMatchObject({ kind: 'wall', mm: expect.closeTo(1.2 - 2.9, 6) });
+    });
   });
 });
 
@@ -346,13 +391,27 @@ describe('checkPockets against the wall', () => {
 
   // Its walls follow the generator's inset perimeter, not the placement grid.
   it("leaves a custom footprint's walls unchecked, but not its pockets", () => {
-    const mask = { cols: 4, rows: 4, cells: Array<0 | 1>(16).fill(1) };
-    const board = { ...BOARD, mask, cellSize: { cellMmX: 20, cellMmY: 20 } };
+    const cells = Array.from({ length: 16 }, (_, i): 0 | 1 => (i === 15 ? 0 : 1));
+    const board = {
+      ...BOARD,
+      mask: { cols: 4, rows: 4, cells },
+      cellSize: { cellMmX: 20, cellMmY: 20 },
+    };
     const withLip = bin({ base: { ...FLAT, stackingLip: true } });
     expect(checkPockets([pocket('a', { x: 1 })], withLip, board)).toEqual([]);
     expect(checkPockets(pair(1), withLip, board)).toEqual([
       expect.objectContaining({ kind: 'thin' }),
     ]);
+  });
+
+  it('checks the walls of a footprint whose mask fills every cell, as a rectangle', () => {
+    const mask = { cols: 4, rows: 4, cells: Array<0 | 1>(16).fill(1) };
+    const board = { ...BOARD, mask, cellSize: { cellMmX: 20, cellMmY: 20 } };
+    const withLip = bin({ base: { ...FLAT, stackingLip: true } });
+    const near = [pocket('a', { x: 1 })];
+    const plain = checkPockets(near, withLip, BOARD);
+    expect(plain).not.toEqual([]);
+    expect(checkPockets(near, withLip, board)).toEqual(plain);
   });
 
   it('warns about a thin wall only where the wall itself is thin', () => {

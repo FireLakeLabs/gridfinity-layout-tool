@@ -14,6 +14,48 @@ import type { WhatsNewEntry } from './types';
  */
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
   {
+    id: 'cutout-keep-apart',
+    date: '2026-12-03',
+    kind: 'new',
+    featured: true,
+    title: { en: 'Keep cutouts a set gap apart' },
+    body: {
+      en: 'Want a firm wall of plastic between pockets? In the cutout editor, turn on Keep cutouts apart under Spacing and set the gap. Each cutout can follow the bin default, keep apart, or overlap. A cutout that keeps apart stops at the gap when you drag, resize or nudge it, and the pocket checks flag it when it comes closer. Hold Ctrl (⌘ on a Mac) to place one past the gap.',
+    },
+    action: { kind: 'openTool', tool: 'designer' },
+  },
+  {
+    id: 'cutout-snap',
+    date: '2026-12-03',
+    kind: 'improved',
+    featured: false,
+    title: { en: 'Cutouts snap to each other' },
+    body: {
+      en: 'Drag a cutout, and its edges and center snap to other cutouts and to the bin. When you resize one, the edge you drag snaps too. A faint dashed line shows when an edge gets close, and the line turns solid when it lines up. In a row, a cutout also snaps to even spacing, and a bracket shows each matching space in mm. Hold Ctrl (⌘ on a Mac) to place a cutout freely.',
+    },
+  },
+  {
+    id: 'lid-split-for-bed',
+    date: '2026-12-02',
+    kind: 'improved',
+    featured: false,
+    title: { en: 'A large lid now splits to fit your print bed' },
+    body: {
+      en: 'Export a bin that is too large for your bed, and its lid now comes in parts that fit too. Small tongues on the cut edges line up the parts for glue. A sliding tray and a handle rest split the same way.',
+    },
+  },
+  {
+    id: 'scan-tool-length',
+    date: '2026-12-02',
+    kind: 'improved',
+    featured: false,
+    title: { en: 'Size a scan from a tool you know' },
+    body: {
+      en: 'No card in the photo? Tap Set length on a tool and type how long it is, and every size in the photo comes from it. The photo now names a card or a sheet of paper that sized the scan. If a card is wrong, That’s not a card stops it from setting the size. Point at a tool in the list to see its size on the photo.',
+    },
+    action: { kind: 'scanTool' },
+  },
+  {
     id: 'sharper-tool-outlines',
     date: '2026-12-01',
     kind: 'new',

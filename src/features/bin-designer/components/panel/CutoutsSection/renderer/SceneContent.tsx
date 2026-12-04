@@ -20,7 +20,7 @@ import { isWithin } from '@/features/bin-designer/utils/cutoutHierarchy';
 import { OffBoardFrames3D } from './OffBoardFrames3D';
 import { IssueFrames3D } from './IssueFrames3D';
 import { SplitLines3D } from './SplitLines3D';
-import { LeanOpenings3D } from './LeanOpenings3D';
+import { SurfaceOpenings3D } from './SurfaceOpenings3D';
 import { KeepoutCircles3D } from './KeepoutCircles3D';
 import { CutoutLabel3D } from './CutoutLabel3D';
 import { CutoutHandles3D } from './CutoutHandles3D';
@@ -53,7 +53,7 @@ export function SceneContent({
   binDepth,
   cellMask,
   taperBand,
-  leanFrame,
+  depthFrame,
   referenceOutline,
   lidWindow,
   binColor,
@@ -92,7 +92,7 @@ export function SceneContent({
   externalZoom,
   externalCameraCenter,
   rulerMeasurement,
-  rulerZoomRef,
+  zoomRef,
 }: SceneContentProps) {
   const colors = useThreeColors();
 
@@ -111,12 +111,11 @@ export function SceneContent({
   // Force R3F invalidation on state changes
   const { camera, invalidate } = useThree();
 
-  // Keep ruler zoom ref in sync with camera zoom
   useEffect(() => {
-    if (rulerZoomRef) {
-      rulerZoomRef.current = camera.zoom;
+    if (zoomRef) {
+      zoomRef.current = camera.zoom;
     }
-  }, [rulerZoomRef, camera.zoom]);
+  }, [zoomRef, camera.zoom]);
   const cameraRef = useRef(camera);
   // Invalidate whenever key props change
   invalidate();
@@ -384,10 +383,9 @@ export function SceneContent({
       />
       <IssueFrames3D cutouts={cutouts} instanceIds={issueInstanceIds} preview={preview} />
       <SplitLines3D cutouts={cutouts} preview={preview} selection={selection} />
-      {leanFrame && <LeanOpenings3D cutouts={cutouts} preview={preview} frame={leanFrame} />}
+      {depthFrame && <SurfaceOpenings3D cutouts={cutouts} preview={preview} frame={depthFrame} />}
 
-      {/* Smart guides during drag */}
-      {isDragging && (
+      {(isDragging || mode.type === 'resizing') && (
         <SmartGuides3D
           guides={activeGuides}
           binWidth={binWidth}

@@ -11,6 +11,7 @@ import type { MeshAssetEntry } from '@/shared/generation/meshAsset';
 import type { CellMask } from '@/shared/utils/cellMask';
 import type { AlignmentGuide } from '../geometry';
 import type { MaskCellSize } from '../maskFit';
+import type { Offset, Rect, ResizeField, SpacingField, SpacingRule } from '../spacingLimit';
 import type { InteractionMode } from '../useCutoutInteraction';
 
 // ── Pointer event context shared by all move handlers ────────────────────────
@@ -21,6 +22,8 @@ export interface PointerMoveEvent {
   readonly mmY: number;
   readonly shiftKey?: boolean;
   readonly altKey?: boolean;
+  /** Ctrl or ⌘ held: this move skips every snap, to the grid and to shapes. */
+  readonly noSnap?: boolean;
 }
 
 // ── Bin dimensions & snapping ────────────────────────────────────────────────
@@ -36,10 +39,18 @@ export interface BinBounds {
   /** Mesh imprint silhouettes, so `mesh` cutouts validate against their outline
    *  rather than their footprint box on a custom footprint. */
   readonly meshAssets?: Readonly<Record<string, MeshAssetEntry>>;
+  /** The keep-apart rule a move stops at; absent where it does not apply, as on a lid. */
+  readonly spacing?: SpacingRule;
 }
 
 /** Snap function that respects the current snap-enabled state. */
 export type SnapFn = (v: number) => number;
+
+export interface GuideOptions {
+  /** Screen pixels per mm, so the guide and snap reach stay the same on screen. */
+  readonly zoom: number;
+  readonly snapToShapes: boolean;
+}
 
 // ── Preview / guide setters ──────────────────────────────────────────────────
 
@@ -67,6 +78,28 @@ export interface PreviewSetters {
 /** Mutable ref tracking whether the dead zone has been exceeded. */
 export interface DeadZoneRef {
   current: boolean;
+}
+
+/** What limits the drag under way, built on its first move, and where it last let it go. */
+export interface SpacingDrag {
+  readonly mode: object;
+  readonly field: SpacingField | null;
+  readonly last: Offset;
+}
+
+export interface SpacingDragRef {
+  current: SpacingDrag | null;
+}
+
+/** What limits the resize under way, built on its first move, and the size it last allowed. */
+export interface SpacingResize {
+  readonly mode: object;
+  readonly field: ResizeField | null;
+  readonly last: Rect;
+}
+
+export interface SpacingResizeRef {
+  current: SpacingResize | null;
 }
 
 // ── Mode transition ──────────────────────────────────────────────────────────

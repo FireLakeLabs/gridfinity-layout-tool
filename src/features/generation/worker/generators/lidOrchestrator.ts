@@ -9,10 +9,17 @@
 import { mesh, meshEdges, getKernelCapabilities, rotate, exportSTEP } from 'brepjs';
 import type { Shape3D } from 'brepjs';
 import type { BinParams } from '@/shared/types/bin';
-import type { LidMeshData, StackPlateMeshData, ExportFormat } from '../../bridge/types';
+import type {
+  LidMeshData,
+  StackPlateMeshData,
+  ExportFormat,
+  CombinedExportPiece,
+} from '../../bridge/types';
 import type { ProgressFn } from './generatorTypes';
 import { buildLid, buildStackPlate } from './lidBuilder';
-import { keepsNaturalOrientation } from '@/shared/utils/lidInputs';
+import { keepsNaturalOrientation, resolveLidInputs } from '@/shared/utils/lidInputs';
+import type { DividerBedFit } from '@/shared/utils/dividerJoint';
+import { exportForBed } from './flatPartExport';
 import { toIndexedMeshData, creaseEdges } from './utils';
 import { EDGE_ANGULAR_TOLERANCE_RAD } from '@/shared/constants/tessellation';
 import { computeTessellationTolerances, EXPORT_ANGULAR_TOLERANCE_RAD } from './utils/tolerances';
@@ -186,13 +193,22 @@ export async function exportLid(
   angularTolerance = EXPORT_ANGULAR_TOLERANCE_RAD
 ): Promise<LidExportResult | null> {
   if (!shouldGenerateLid(params)) return null;
+  const built = buildLid(params, new Map<number, number>());
+  return writeLid(params, built, format, tolerance, angularTolerance);
+}
 
+/** Write a lid built with tags, which consumes it. */
+async function writeLid(
+  params: BinParams,
+  built: Shape3D,
+  format: ExportFormat,
+  tolerance: number,
+  angularTolerance: number
+): Promise<LidExportResult> {
   // Tray friction/magnetic lids export tray-up (unflipped) so the recess
   // prints clean; everything else flips floor-down for a support-free cavity.
   // Tagged build: the export path previously discarded provenance, so the lid
   // could only ever be painted as one flat colour.
-  const originToTag = new Map<number, number>();
-  const built = buildLid(params, originToTag);
   const solid = keepsNaturalOrientation(params) ? built : orientForPrint(built);
   const name = `gridfinity-${params.width}x${params.depth}-lid`;
 
@@ -225,24 +241,19 @@ export async function exportLid(
 }
 
 /**
- * Export the standalone stack-grid baseplate. Returns null unless the lid opts
- * into `separateStackPlate` (via `buildStackPlate`) and `shouldGenerateLid`
- * passes.
+ * Write a built stack-grid baseplate, which consumes it.
  *
  * Unlike {@link exportLid}, the slab is NOT reoriented: it's built glue-face
  * down (flat bottom at Z=0, pockets up), which is already its ideal print
  * orientation. Same STL/STEP format convention as `exportLid`.
  */
-export async function exportStackPlate(
+async function writeStackPlate(
   params: BinParams,
+  solid: Shape3D,
   format: ExportFormat,
-  tolerance = 0.01,
-  angularTolerance = EXPORT_ANGULAR_TOLERANCE_RAD
-): Promise<LidExportResult | null> {
-  if (!shouldGenerateLid(params)) return null;
-
-  const solid = buildStackPlate(params);
-  if (!solid) return null;
+  tolerance: number,
+  angularTolerance: number
+): Promise<LidExportResult> {
   const name = `gridfinity-${params.width}x${params.depth}-lid-baseplate`;
 
   try {
@@ -257,4 +268,75 @@ export async function exportStackPlate(
   } finally {
     solid.delete();
   }
+}
+
+/** How much of the plate, from its bed face, a lid joint needs solid. */
+const JOINT_PLATE_CHECK_MM = 0.6;
+
+/** A tongue stays this far inside the skirt's inner face. */
+const JOINT_SKIRT_MARGIN_MM = 1;
+
+export interface LidPieces {
+  readonly pieces: CombinedExportPiece[];
+  /** Face groups of a whole lid. A lid cut for the bed has none. */
+  readonly lidFaceGroups?: readonly FaceGroupData[];
+}
+
+/**
+ * The lid and its glue-on stack plate for a combined export. With `fit`, a
+ * part too large for that bed comes as jointed parts, labeled `lid-part-1` or
+ * `lid-baseplate-part-1` and so on in X order then Y order.
+ */
+export async function exportLidPieces(
+  params: BinParams,
+  format: ExportFormat,
+  tolerance = 0.01,
+  angularTolerance = EXPORT_ANGULAR_TOLERANCE_RAD,
+  fit?: DividerBedFit
+): Promise<LidPieces> {
+  if (!shouldGenerateLid(params)) return { pieces: [] };
+  const inputs = resolveLidInputs(params);
+  const edgeInsetMm = inputs.cavityInset + JOINT_SKIRT_MARGIN_MM;
+  const lid = await exportForBed(
+    buildLid(params, new Map<number, number>()),
+    fit,
+    {
+      plateZ: [
+        -inputs.topThickness,
+        -inputs.topThickness + Math.min(inputs.topThickness, JOINT_PLATE_CHECK_MM),
+      ],
+      edgeInsetMm,
+    },
+    {
+      label: 'lid',
+      format,
+      tolerance,
+      angularTolerance,
+      orient: keepsNaturalOrientation(params) ? undefined : orientForPrint,
+    },
+    (built) => writeLid(params, built, format, tolerance, angularTolerance)
+  );
+  // The lid comes out grid-less when separateStackPlate is on, because
+  // buildLid skips the fuse; the grid then ships as its own piece.
+  const plateSolid = buildStackPlate(params);
+  const plate = plateSolid
+    ? await exportForBed(
+        plateSolid,
+        fit,
+        { plateZ: [0, JOINT_PLATE_CHECK_MM], edgeInsetMm },
+        { label: 'lid-baseplate', format, tolerance, angularTolerance },
+        (solid) => writeStackPlate(params, solid, format, tolerance, angularTolerance)
+      )
+    : null;
+  return {
+    pieces: [
+      ...('parts' in lid ? lid.parts : [{ data: lid.whole.data, label: 'lid' }]),
+      ...(plate === null
+        ? []
+        : 'parts' in plate
+          ? plate.parts
+          : [{ data: plate.whole.data, label: 'lid-baseplate' }]),
+    ],
+    lidFaceGroups: 'whole' in lid ? lid.whole.faceGroups : undefined,
+  };
 }

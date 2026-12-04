@@ -60,8 +60,8 @@ export interface SceneContentProps {
   readonly cellMask?: CellMask;
   /** Per-side strip a full-depth cutout is trimmed out of; null when untapered. */
   readonly taperBand?: TaperBandSides | null;
-  /** The bin's fill, which sets how deep a leaned pocket cuts; absent on the lid. */
-  readonly leanFrame?: CutoutDepthFrame;
+  /** The bin's fill, which sets how deep a pocket cuts and so where it opens; absent on the lid. */
+  readonly depthFrame?: CutoutDepthFrame;
   /**
    * Another part's footprint, drawn faintly under the board purely so the user can
    * line shapes up with it. Set when the editor is on the LID, whose window is a
@@ -140,6 +140,6 @@ export interface SceneContentProps {
   readonly externalCameraCenter?: { x: number; y: number };
   /** Active ruler measurement */
   readonly rulerMeasurement?: RulerMeasurement | null;
-  /** Ref to keep ruler handler informed of current zoom */
-  readonly rulerZoomRef?: RefObject<number>;
+  /** Kept at the camera zoom, for the snap reaches of the ruler and the guides. */
+  readonly zoomRef?: RefObject<number>;
 }

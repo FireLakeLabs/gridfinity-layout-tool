@@ -55,6 +55,7 @@ export type {
   CutoutDepthMode,
   CutoutEntryProfile,
   CutoutConfig,
+  CutoutSpacing,
   CutoutArrayConfig,
   CutoutScoopEdges,
   CutoutOpenSide,
@@ -128,6 +129,7 @@ export type {
 export {
   MIN_PATH_POINTS,
   MAX_CUTOUT_FLOOR_MM,
+  MAX_LEANED_CUT_DEPTH_MM,
   MAX_PATH_POINTS,
   MAX_CUTOUT_HOLES,
   DEFAULT_KNIFE_SPEC,
@@ -527,6 +529,25 @@ export function edgeCarriesSlot(
 ): boolean {
   if (kind === 'join') return true;
   return allEdgeSlots && kind === 'exterior' && paddingMm === 0;
+}
+
+/**
+ * The connector sites along one split seam, in piece-centered mm on the seam's
+ * boundary axis: its interior cell boundaries, or, for a seam one cell long or
+ * shorter, the middle of that cell when `centerSite` allows it.
+ *
+ * Only the integral styles take the center site (`centerSite` is
+ * `!isSeatedConnectorStyle(style)`). There the neighbour's socket opens to the
+ * full cell at the slab top, and the relieved tongue keeps the wedge under the
+ * socket's taper, which still holds. A seated key or clip needs the four-foot
+ * junction a boundary gives, so it gets no site.
+ */
+export function splitSeamSites(
+  boundaries: readonly number[],
+  centerSite: boolean
+): readonly number[] {
+  if (boundaries.length > 0) return boundaries;
+  return centerSite ? [0] : [];
 }
 
 /** Per-side edge classification for split baseplate pieces. */

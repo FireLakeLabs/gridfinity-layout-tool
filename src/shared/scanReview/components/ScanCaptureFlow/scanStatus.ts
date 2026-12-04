@@ -1,18 +1,22 @@
 import {
+  withCardSize,
   withReference,
   type ImageDataLike,
+  type Point,
+  type SceneReference,
   type SceneTrace,
   type SceneTraceOptions,
 } from '@/shared/scanTrace';
+import type { CardSizeMm } from '../../cardSize';
 import { withPaperChosen, type PaperChoice } from '../../paperChoice';
 import type { SharpenInput } from '../../useServerSharpen';
 
 /**
  * What the undone step did: `edit`, a tap or a removal; `sheet`, a new size
- * for the same sheet; `search`, a new place to look for the tools, which
- * started a new server run.
+ * for the same sheet; `scale`, a scale the reader set from a tool's length;
+ * `search`, a new place to look for the tools, which started a new server run.
  */
-export type UndoStep = 'edit' | 'sheet' | 'search';
+export type UndoStep = 'edit' | 'sheet' | 'scale' | 'search';
 
 /** What an undo puts back. */
 export interface ReviewSnapshot {
@@ -24,6 +28,8 @@ export interface ReviewSnapshot {
   readonly served: SceneTrace | null;
   readonly parked: SceneTrace | null;
   readonly chosen: boolean;
+  readonly notCard: readonly (readonly Point[])[];
+  readonly scale: SceneReference | null;
 }
 
 export interface ReviewState {
@@ -44,6 +50,14 @@ export interface ReviewState {
   readonly parked: SceneTrace | null;
   /** The reader picked the side on screen, so a server trace that comes later waits on the other side. */
   readonly chosen: boolean;
+  /** The corners of each card the reader said is something else; every search of this photo passes over them. */
+  readonly notCard: readonly (readonly Point[])[];
+  /**
+   * A scale the reader set from a tool's length, in place of the photo's own.
+   * It sizes whichever trace shows, a server trace that comes later too, and
+   * a new search drops it.
+   */
+  readonly scale: SceneReference | null;
   /** The scene before the last tap or removal, so a model that grabbed too much can be undone. */
   readonly previous: ReviewSnapshot | null;
   readonly photoUrl: string;
@@ -88,6 +102,8 @@ export const snapshotOf = (
   served: review.served,
   parked: review.parked,
   chosen: review.chosen,
+  notCard: review.notCard,
+  scale: review.scale,
 });
 
 /** The other side on screen, and the one on screen parked with its edits. */
@@ -141,6 +157,8 @@ export function undone(
       };
     case 'sheet':
       return { ...withSheetResized(review, options), previous: null };
+    case 'scale':
+      return { ...review, scale: previous.scale, previous: null };
     case 'search':
       return {
         ...review,
@@ -150,6 +168,8 @@ export function undone(
         served: previous.served,
         parked: previous.parked,
         chosen: previous.chosen,
+        notCard: previous.notCard,
+        scale: previous.scale,
         previous: null,
       };
   }
@@ -196,6 +216,7 @@ export const withSearch = (
   parked: null,
   chosen: false,
   fromServer: false,
+  scale: null,
   canRefine,
   previous,
   resegmenting: false,
@@ -213,6 +234,8 @@ export const reviewOf = (photo: ScanPhotoData, scene: SceneTrace, canRefine: boo
   fromServer: false,
   parked: null,
   chosen: false,
+  notCard: [],
+  scale: null,
   previous: null,
   canRefine,
   resegmenting: false,
@@ -268,4 +291,15 @@ export function withSheetResized(review: Review, options: SceneTraceOptions): Re
         ? device
         : review.parked && along(review.parked);
   return { ...review, scene: resized, device, served, parked };
+}
+
+/**
+ * The scene as the reader sees and sends it: sized by the scale they set from a
+ * tool's length, or else by the card size they gave. Both apply at the point of
+ * use, so the traced outlines never change shape.
+ */
+export function shownScene(review: ReviewState, cardSize: CardSizeMm): SceneTrace {
+  return review.scale
+    ? withReference(review.scene, review.scale)
+    : withCardSize(review.scene, cardSize.longMm, cardSize.shortMm);
 }

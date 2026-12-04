@@ -32,7 +32,7 @@ import { exportLabelPlates } from '../generators/labelPlateBuilder';
 import { exportLabelFitSample } from '../generators/labelFitSample';
 import { exportDividers, exportDividerPiecesSeparately } from '../generators/dividerExport';
 import { buildUniqueDividerPieces } from '../generators/dividerBuilder';
-import { exportLid, exportStackPlate } from '../generators/lidOrchestrator';
+import { exportLidPieces } from '../generators/lidOrchestrator';
 import { slideLidPlanForParams } from '@/shared/types/bin';
 import {
   buildAssembledFeetSolids,
@@ -40,10 +40,10 @@ import {
 } from '../generators/detachableFeetOrchestrator';
 import {
   buildSeatedSlideTray,
-  exportSlideTray,
+  exportSlideTrayPieces,
   shouldGenerateSlideTray,
 } from '../generators/slideOrchestrator';
-import { buildKnifeRestSolid, exportKnifeRest } from '../generators/knifeRestBuilder';
+import { buildKnifeRestSolid, exportKnifeRestPieces } from '../generators/knifeRestBuilder';
 import { knifeRestMatedOffset, planKnifeRest } from '@/shared/utils/knifeRestPlan';
 import { exportSlideFitSample } from '../generators/slideFitSample';
 import { exportDividerFitSample } from '../generators/dividerFitSample';
@@ -357,35 +357,21 @@ async function exportCompanion(
           ? await exportDividerPiecesSeparately(params, format, tolerance, angularTolerance, bedFit)
           : [],
       };
-    case 'lid': {
-      if (!shouldGenerateLid(params)) return { pieces: [] };
-      const lid = await exportLid(params, format, tolerance, angularTolerance);
-      // The lid comes out grid-less when separateStackPlate is on, because
-      // buildLid skips the fuse; the grid then ships as its own piece.
-      const plate = await exportStackPlate(params, format, tolerance, angularTolerance);
-      return {
-        pieces: [
-          ...(lid ? [{ data: lid.data, label: 'lid' }] : []),
-          ...(plate ? [{ data: plate.data, label: 'lid-baseplate' }] : []),
-        ],
-        lidFaceGroups: lid?.faceGroups,
-      };
-    }
+    case 'lid':
+      return exportLidPieces(params, format, tolerance, angularTolerance, bedFit);
     case 'feet':
       return labelled(
         'feet',
         await exportDetachableFeet(params, format, tolerance, angularTolerance)
       );
     case 'slide-tray':
-      return labelled(
-        'slide-tray',
-        await exportSlideTray(params, format, tolerance, angularTolerance)
-      );
+      return {
+        pieces: await exportSlideTrayPieces(params, format, tolerance, angularTolerance, bedFit),
+      };
     case 'knife-rest':
-      return labelled(
-        'knife-rest',
-        await exportKnifeRest(params, format, tolerance, angularTolerance)
-      );
+      return {
+        pieces: await exportKnifeRestPieces(params, format, tolerance, angularTolerance, bedFit),
+      };
     case 'slant-support':
       return labelled(
         'slant-support',

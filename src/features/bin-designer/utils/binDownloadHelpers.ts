@@ -123,16 +123,20 @@ export function buildSinglePiece3MFObject(
 /** A divider, whole or one of the `-part-N` pieces a long divider is cut into for the bed. */
 const DIVIDER_LABEL = /^divider-(horizontal|vertical)(-part-\d+)?$/;
 
+const LID_LABEL = /^lid(-baseplate)?(-part-\d+)?$/;
+const SLIDE_TRAY_LABEL = /^slide-tray(-part-\d+)?$/;
+const KNIFE_REST_LABEL = /^knife-rest(-part-\d+)?$/;
+
 /** Map ancillary piece label → the ColorZone whose color paints the piece. */
 function pieceZone(label: string): ColorZone | null {
   // The glue-on baseplate is part of the lid assembly, so it takes the lid color.
-  if (label === 'lid' || label === 'lid-baseplate') return 'lid';
+  if (LID_LABEL.test(label)) return 'lid';
   if (DIVIDER_LABEL.test(label)) return 'dividers';
   // The feet are the bin's base, printed separately, so they take the Base
   // colour rather than falling through to the default material. The knife
   // block's handle rest has no zone of its own and stands on the same
   // baseplate, so it takes Base too rather than the default material.
-  if (label === 'feet' || label === 'knife-rest' || label === 'slant-support') return 'base';
+  if (label === 'feet' || KNIFE_REST_LABEL.test(label) || label === 'slant-support') return 'base';
   return null;
 }
 
@@ -144,11 +148,10 @@ function isSideLaidOutPiece(label: string): boolean {
   // own origin, would sit inside the bin's floor band; the handle rest is
   // exported centred on itself, so it would land inside the block.
   return (
-    label === 'lid' ||
-    label === 'lid-baseplate' ||
-    label === 'slide-tray' ||
+    LID_LABEL.test(label) ||
+    SLIDE_TRAY_LABEL.test(label) ||
     label === 'feet' ||
-    label === 'knife-rest' ||
+    KNIFE_REST_LABEL.test(label) ||
     label === 'slant-support'
   );
 }
@@ -187,8 +190,8 @@ const PRINT_LAYOUT_GAP_MM = 5;
 
 /**
  * Lay out an ancillary piece (lid, glue-on baseplate) in a row to the right of
- * the bin. Each piece arrives already in print orientation — `exportLid` /
- * `exportStackPlate` orient (or leave) it print-ready — so this only does the
+ * the bin. Each piece arrives already in print orientation — `exportLidPieces`
+ * orients (or leaves) it print-ready — so this only does the
  * layout: align floors, center the piece's Y on the bin's, and slide it
  * `PRINT_LAYOUT_GAP_MM` right of `cursorX` so the unified centering in
  * `build3MFMultiObjectBuffer` doesn't land pieces stacked at the same XY

@@ -1,4 +1,7 @@
 import { useMemo } from 'react';
+import { cn } from '@/design-system';
+import { useTranslation } from '@/i18n';
+import { useMeasureUnit } from '@/shared/hooks/useMeasureUnit';
 import {
   interiorSeed,
   type ImageDataLike,
@@ -6,6 +9,7 @@ import {
   type SceneShape,
   type SceneTrace,
 } from '@/shared/scanTrace';
+import { toolSize } from '../../scanFlow';
 import { useOutlineMorph } from './useOutlineMorph';
 
 interface ScanOverlayProps {
@@ -20,10 +24,33 @@ interface ScanOverlayProps {
   readonly badgeRadius?: number;
   /** Whose trace the tools are; a change moves the outlines from one trace to the other. */
   readonly side?: string;
+  /** Name the reference over its outline; off while the reader marks a new one. */
+  readonly labelled?: boolean;
+  /** The tool the reader points at in the list, drawn stronger and with its size. */
+  readonly pointed?: number | null;
 }
 
 const defaultBadgeRadius = (image: ImageDataLike): number =>
   Math.max(image.width, image.height) * 0.025;
+
+/** A label's width in ems: wide scripts take a full em a character, the rest about 0.6. */
+function labelEms(text: string): number {
+  let ems = 0;
+  for (let i = 0; i < text.length; i++) ems += text.charCodeAt(i) >= 0x2e80 ? 1 : 0.6;
+  return ems;
+}
+
+/** The middle of an outline's highest edge, in image pixels: corner order says nothing about which edge is on top. */
+function labelSpot(points: readonly Point[]): Point {
+  let best: Point | null = null;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    if (!best || middle.y < best.y) best = middle;
+  }
+  return best ?? { x: 0, y: 0 };
+}
 
 const ring = (points: readonly Point[]): string =>
   `M ${points.map((p) => `${p.x} ${p.y}`).join(' L ')} Z`;
@@ -36,7 +63,11 @@ export function ScanOverlay({
   sheet,
   badgeRadius,
   side,
+  labelled = true,
+  pointed = null,
 }: ScanOverlayProps) {
+  const t = useTranslation();
+  const { readoutValue, symbol } = useMeasureUnit();
   const moving = useOutlineMorph(shapes, side);
   // Each badge sits where the tool is widest, so it never lands off the tool.
   const badges = useMemo(
@@ -51,6 +82,14 @@ export function ScanOverlay({
     [shapes, image, keepHoles]
   );
   const radius = badgeRadius ?? defaultBadgeRadius(image);
+  // A caller that draws the sheet itself leaves `sheet` out, but its sheet still gets a name.
+  const outline =
+    scene.card?.corners ??
+    sheet ??
+    (scene.reference?.kind === 'paper' ? scene.reference.paper.corners : undefined);
+  const labelAt = labelled && outline ? labelSpot(outline) : null;
+  const target = pointed === null || moving ? undefined : shapes.at(pointed);
+  const targetSize = target && scene.units === 'mm' ? toolSize(target.outputPoints) : null;
 
   return (
     <svg
@@ -107,11 +146,35 @@ export function ScanOverlay({
               .map(ring)
               .join(' ')}
             fillRule="evenodd"
-            className="fill-accent/15 stroke-accent"
-            strokeWidth={3}
+            className={
+              i === pointed ? 'fill-accent/35 stroke-accent' : 'fill-accent/15 stroke-accent'
+            }
+            strokeWidth={i === pointed ? 5 : 3}
             vectorEffect="non-scaling-stroke"
           />
         ))}
+      {labelAt && (
+        <PhotoPill
+          at={labelAt}
+          radius={radius}
+          frame={image}
+          tone="reference"
+          text={t(scene.card ? 'scan.reference.card' : 'scan.reference.sheet')}
+        />
+      )}
+      {target && targetSize && (
+        <PhotoPill
+          at={bottomSpot(target.imagePoints)}
+          radius={radius}
+          frame={image}
+          tone="tool"
+          text={t('binDesigner.cutouts.scanImport.resultSize', {
+            width: readoutValue(targetSize.long),
+            depth: readoutValue(targetSize.short),
+            unit: symbol,
+          })}
+        />
+      )}
       {!moving &&
         badges.map((at, i) => (
           <g key={i} aria-hidden="true">
@@ -129,5 +192,62 @@ export function ScanOverlay({
           </g>
         ))}
     </svg>
+  );
+}
+
+/** The middle of a tool's lowest point, in image pixels: its size sits under it. */
+function bottomSpot(points: readonly Point[]): Point {
+  const xs = points.map((p) => p.x);
+  return {
+    x: (Math.min(...xs) + Math.max(...xs)) / 2,
+    y: Math.max(...points.map((p) => p.y)),
+  };
+}
+
+/**
+ * A pill like the tools' badges: the reference's name above its top edge, or
+ * a tool's size below it. Either moves inside its outline when the photo ends first.
+ */
+function PhotoPill({
+  at,
+  radius,
+  frame,
+  tone,
+  text,
+}: {
+  readonly at: Point;
+  readonly radius: number;
+  readonly frame: { readonly width: number; readonly height: number };
+  readonly tone: 'reference' | 'tool';
+  readonly text: string;
+}) {
+  const size = radius * 1.1;
+  const height = size * 1.6;
+  const width = size * (labelEms(text) + 1.2);
+  const outside = tone === 'reference' ? at.y - height * 0.7 : at.y + height * 0.7;
+  const inside = tone === 'reference' ? at.y + height * 0.7 : at.y - height * 0.7;
+  const middle = outside - height / 2 < 0 || outside + height / 2 > frame.height ? inside : outside;
+  const x = Math.min(Math.max(at.x, width / 2), frame.width - width / 2);
+  return (
+    <g aria-hidden="true">
+      <rect
+        x={x - width / 2}
+        y={middle - height / 2}
+        width={width}
+        height={height}
+        rx={height / 2}
+        className={tone === 'reference' ? 'fill-success' : 'fill-accent'}
+      />
+      <text
+        x={x}
+        y={middle}
+        textAnchor="middle"
+        dominantBaseline="central"
+        fontSize={size}
+        className={cn('font-semibold', tone === 'reference' ? 'fill-surface' : 'fill-on-accent')}
+      >
+        {text}
+      </text>
+    </g>
   );
 }
