@@ -1,11 +1,11 @@
 ---
 name: book-box
-description: 'Book boxes: hinged, book-shaped cases that hold Gridfinity bins, generated in src/features/generation/worker/generators/book/ from src/shared/utils/bookPlan.ts. Load when touching bookPlan, bookBase, bookLid, bookBox, pinHinge, edgeRelief, the Book Fit Kit, BookFitProfile, scripts/export-book-*.ts or src/features/bin-designer/components/Book/, or when a book part does not fit, close, swing or seat a bin, or its preview stays on plain boxes.'
+description: 'Book boxes: pinned hinges, fit clearances, bed-face inlays, toolhead assignments, preview and export. Load for bookPlan, the Book Fit Kit, src/features/generation/worker/generators/book/, src/features/bin-designer/components/Book/, or when a book part does not fit, close, swing, seat a bin, show its exact mesh, or slice in the right colors.'
 ---
 
 # Book box
 
-This fork's feature, called a "Book box" in the app. "Bookfinity" is another maker's brand: never use it as a name, and never copy a dimension, mesh or layout from that model. Every number here comes from the Gridfinity spec or from this project's own test prints.
+Call it a "Book box". Use the Gridfinity spec and this project's test prints for dimensions. Build the mesh and layout from those inputs.
 
 ## Shape
 
@@ -41,7 +41,7 @@ The `book` item kind, behind the `book_box` labs flag, kept out of the layout's 
 
 | Symptom                                        | Cause                                                                   |
 | ---------------------------------------------- | ----------------------------------------------------------------------- |
-| A bounds check fails by about 0.005 mm         | `getBounds` pads any solid with a curved face                           |
+| Bounds drift by a few hundredths of a mm       | `getBounds` pads curved faces. Check flush inlay depth on the mesh      |
 | An extruded section lands mirrored along Y     | An `XZ` sketch at origin `o` extrudes over y from `−o − length` to `−o` |
 | Zero shared volume where parts plainly collide | `sharedVolumeMm3` reads a failed boolean as zero: add a known hit       |
 | The headless slicer turns or moves the pieces  | The CLI arranges a plain file. The desktop apps keep the layout         |
