@@ -8,12 +8,13 @@
 
 import { cutAll, cylinder, translate, unwrap } from 'brepjs';
 import type { DisposalScope, Shape3D, ValidSolid } from 'brepjs';
-import { GRIDFINITY_SPEC } from '@/shared/printSettings/gridfinityGeometry';
 import type { BookPlan } from '@/shared/utils/bookPlan';
 import { getPocketTemplate } from '../baseplatePockets';
 import { COPLANAR_MARGIN } from '../generatorConstants';
 import { buildHingedPlate } from './pinHinge';
 import type { HingedEdge, KnuckleOwner } from './pinHinge';
+import { cutPageTexture } from './bookTexture';
+import { addLatchProfile } from './bookLatch';
 import { boxBetween } from './solids';
 
 const M = COPLANAR_MARGIN;
@@ -51,7 +52,7 @@ export function bookHingedEdge(
 }
 
 function buildBackCover(scope: DisposalScope, plan: BookPlan): Shape3D {
-  return buildHingedPlate(scope, {
+  const cover = buildHingedPlate(scope, {
     thicknessMm: plan.coverThicknessMm,
     yLo: plan.cover.yMin,
     yHi: plan.cover.yMax,
@@ -60,13 +61,26 @@ function buildBackCover(scope: DisposalScope, plan: BookPlan): Shape3D {
     // The page block's spine wall stands on this edge.
     roundInnerLeafEdge: false,
   });
+  const { centers, boreDiameterMm, pocketDepthMm } = plan.binMagnets;
+  if (centers.length === 0) return cover;
+  return cutBatches(
+    scope,
+    cover,
+    centers.map(({ x, y }) =>
+      scope.register(
+        cylinder(boreDiameterMm / 2, pocketDepthMm + M, {
+          at: [x, y, plan.z.pocketFloor - pocketDepthMm],
+          axis: [0, 0, 1],
+        })
+      )
+    )
+  );
 }
 
 function pocketCutters(scope: DisposalScope, plan: BookPlan): Shape3D[] {
-  const cell = GRIDFINITY_SPEC.GRID_SIZE;
   return plan.cells.map((center) => {
     // Through the grid and on past the raw block's underside.
-    const template = getPocketTemplate(cell, cell, true, 2 * M);
+    const template = getPocketTemplate(plan.cellMm, plan.cellMm, true, 2 * M);
     try {
       return scope.register(translate(template, [center.x, center.y, plan.z.gridTop]));
     } finally {
@@ -75,24 +89,29 @@ function pocketCutters(scope: DisposalScope, plan: BookPlan): Shape3D[] {
   });
 }
 
+function cutBatches(scope: DisposalScope, body: Shape3D, cutters: Shape3D[]): Shape3D {
+  let result = body;
+  for (let i = 0; i < cutters.length; i += POCKET_BATCH) {
+    result = scope.register(
+      unwrap(cutAll(result as ValidSolid, cutters.slice(i, i + POCKET_BATCH) as ValidSolid[]))
+    );
+  }
+  return result;
+}
+
 function buildPageBlock(scope: DisposalScope, plan: BookPlan): Shape3D {
   const { pageBlock, interior, magnets } = plan;
   const floorZ = plan.z.pocketFloor;
   const { wallTop, gridTop } = plan.z;
 
-  let raw: Shape3D = scope.register(
+  const raw = scope.register(
     boxBetween(
       [pageBlock.xMin, pageBlock.yMin, floorZ - M],
       [pageBlock.xMax, pageBlock.yMax, wallTop]
     )
   );
 
-  const pockets = pocketCutters(scope, plan);
-  for (let i = 0; i < pockets.length; i += POCKET_BATCH) {
-    raw = scope.register(
-      unwrap(cutAll(raw as ValidSolid, pockets.slice(i, i + POCKET_BATCH) as ValidSolid[]))
-    );
-  }
+  const pocketed = cutBatches(scope, raw, pocketCutters(scope, plan));
 
   const cutters: Shape3D[] = [
     scope.register(
@@ -117,10 +136,14 @@ function buildPageBlock(scope: DisposalScope, plan: BookPlan): Shape3D {
       )
     ),
   ];
-  return scope.register(unwrap(cutAll(raw as ValidSolid, cutters as ValidSolid[])));
+  return scope.register(unwrap(cutAll(pocketed as ValidSolid, cutters as ValidSolid[])));
 }
 
 /** Both bodies are registered on `scope`. */
 export function buildBookBase(scope: DisposalScope, plan: BookPlan): BookBaseBodies {
-  return { cover: buildBackCover(scope, plan), pageBlock: buildPageBlock(scope, plan) };
+  const pageBlock = cutPageTexture(scope, plan, buildPageBlock(scope, plan));
+  return {
+    cover: buildBackCover(scope, plan),
+    pageBlock: plan.latch ? addLatchProfile(scope, pageBlock, plan.latch.spring) : pageBlock,
+  };
 }

@@ -36,7 +36,11 @@ import {
   handleGenerateBaseplate,
   handleGenerateBaseplateMargin,
 } from './handlers/generateHandler';
-import { handleGenerateItem, handleExportItem } from './handlers/generateItemHandler';
+import {
+  cancelPendingBookGeneration,
+  handleGenerateItem,
+  handleExportItem,
+} from './handlers/generateItemHandler';
 import './items/registerGenerators';
 import {
   handleExport,
@@ -145,6 +149,22 @@ self.addEventListener('message', (event: MessageEvent<WorkerMessage>) => {
         await handleExportItem(message);
         break;
 
+      case 'PLAN_BOOK_BATCH':
+        await (await import('./handlers/bookBatchHandler')).handlePlanBookBatch(message);
+        break;
+
+      case 'EXPORT_BOOK_BATCH_PLATE':
+        await (await import('./handlers/bookBatchHandler')).handleBookBatchPlate(message);
+        break;
+
+      case 'EXPORT_BOOK_MESH':
+        await (await import('./handlers/bookMeshExportHandler')).handleBookMeshExport(message);
+        break;
+
+      case 'EXPORT_BOOK_FIT_KIT':
+        await (await import('./handlers/bookFitKitHandler')).handleExportBookFitKit(message);
+        break;
+
       case 'GENERATE_SPLIT_PREVIEW':
         await handleSplitPreview(message);
         break;
@@ -214,6 +234,7 @@ self.addEventListener('message', (event: MessageEvent<WorkerMessage>) => {
         break;
 
       case 'CANCEL':
+        cancelPendingBookGeneration(message.requestId);
         cancelRequest(message.requestId);
         break;
 

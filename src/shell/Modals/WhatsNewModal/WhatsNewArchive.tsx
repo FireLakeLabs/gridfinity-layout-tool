@@ -89,6 +89,7 @@ export function ArchiveList({
 
 function ArchiveRow({ entry, activate }: { entry: WhatsNewEntry; activate: Activate }) {
   const locale = useCurrentLocale();
+  const t = useTranslation();
   const label = useDestinationLabel(entry);
   const [expanded, setExpanded] = useState(false);
 
@@ -107,7 +108,7 @@ function ArchiveRow({ entry, activate }: { entry: WhatsNewEntry; activate: Activ
           )}
         />
         <span className="min-w-0 flex-1 text-sm leading-snug text-content">
-          {resolveText(entry.title, locale)}
+          {entry.title.key ? t(entry.title.key) : resolveText(entry.title, locale)}
         </span>
         <LabsBadge entry={entry} />
         <time
@@ -121,7 +122,7 @@ function ArchiveRow({ entry, activate }: { entry: WhatsNewEntry; activate: Activ
         <div className="flex flex-col items-start gap-1 pb-3 pl-7 pr-2">
           {entry.body && (
             <p className="text-sm leading-relaxed text-content-secondary">
-              {resolveText(entry.body, locale)}
+              {entry.body.key ? t(entry.body.key) : resolveText(entry.body, locale)}
             </p>
           )}
           {label !== null && (

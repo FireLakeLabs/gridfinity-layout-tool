@@ -63,7 +63,6 @@ export { designStoreAdapter } from './storage/designStoreAdapter';
 // useThumbnailCapture, which import ./utils/thumbnail (full three.js namespace).
 // This module is eagerly imported by App and the sync flows, so going through the
 // barrel would pull three core onto first paint.
-export { useBackgroundThumbnailRegen } from './hooks/useBackgroundThumbnailRegen';
 export { useMeshFileMaintenance } from './hooks/useMeshFileMaintenance';
 export { useCustomBins } from './hooks/useCustomBins';
 export {

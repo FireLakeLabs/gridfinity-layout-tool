@@ -10,6 +10,7 @@ import { contentRoutesPlugin } from './scripts/vite-plugin-content-routes';
 import { mediapipeAssetsPlugin } from './scripts/vite-plugin-mediapipe-assets';
 import { minifyJsonAssets } from './scripts/vite-plugin-minify-json-assets';
 import { posthogSourcemaps } from './scripts/vite-plugin-posthog-sourcemaps';
+import { sharedFontParser } from './scripts/vite-plugin-shared-font-parser';
 import {
   CONTENT_LOCALES,
   CONTENT_SLUGS,
@@ -54,6 +55,7 @@ const PRECACHED_LAZY_MODULES = [
   'src/shell/Modals/SettingsModal/index.ts',
   'src/shell/Modals/SettingsModal/SettingsModal.tsx',
   'src/features/layout-library/components/LayoutManagerModal/index.tsx',
+  'src/features/design-linking/components/Dialogs/MakeBentoDialog/index.ts',
   'src/features/drawer-shape/components/PenShapeDialog/PenShapeDialog.tsx',
   'src/shell/AskAi/AskAiMount/AskAiMount.tsx',
 ].map((path) => fileURLToPath(new URL(`./${path}`, import.meta.url)));
@@ -114,6 +116,8 @@ function startupModules(ctx: Rolldown.ChunkingContext): Set<string> {
 }
 
 // https://vite.dev/config/
+const fontParser = sharedFontParser();
+
 export default defineConfig({
   server: {
     headers: {
@@ -149,9 +153,10 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
-    plugins: () => [wasm(), posthogSourcemaps()] as PluginOption[],
+    plugins: () => [fontParser(false), wasm(), posthogSourcemaps()] as PluginOption[],
   },
   plugins: [
+    fontParser(true),
     wasm(),
     react(),
     tailwindcss(),

@@ -3,6 +3,7 @@
  * kind's geometry `generate` (preview/export mesh) and `export` (STL/STEP).
  * Kept out of `@/shared` so OCCT never reaches the UI bundle.
  */
+import type { BookBedSize } from '@/shared/utils/bookPlates';
 import type { GridfinityItem, ItemKind } from '@/shared/types/item';
 import type { ExportFormat, MeshData } from '../../bridge/types';
 import type { ProgressFn } from '../generators/generatorTypes';
@@ -31,7 +32,8 @@ export interface ItemGeneratorModule {
     item: GridfinityItem,
     format: ExportFormat,
     tolerance?: number,
-    angularTolerance?: number
+    angularTolerance?: number,
+    bookBed?: BookBedSize
   ) => Promise<ItemExportResult>;
 }
 
@@ -47,4 +49,10 @@ export function getItemGenerator(kind: ItemKind): ItemGeneratorModule {
     throw new Error(`No item generator registered for kind '${kind}'`);
   }
   return module;
+}
+
+export async function loadItemGenerator(kind: ItemKind): Promise<ItemGeneratorModule> {
+  return kind === 'book'
+    ? (await import('./bookItem')).bookGeneratorModule
+    : getItemGenerator(kind);
 }

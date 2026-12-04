@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Command } from 'cmdk';
+import { useLabsStore, resolveFeatureEnabled } from '@/core/store/labs';
 import { Kbd } from '@/design-system';
 import { useTranslation } from '@/i18n';
 import { SubHeader } from '@/shared/components/PanelText';
@@ -43,6 +44,7 @@ export function CommandPalette({
   extraResults,
 }: CommandPaletteProps) {
   const t = useTranslation();
+  const preferences = useLabsStore((state) => state.preferences);
   // App.tsx unmounts this component when closed (`{commandPaletteOpen && <CommandPalette/>}`),
   // so the initial state runs fresh on every open — no need to re-seed via effect.
   const [searchValue, setSearchValue] = useState(initialQuery);
@@ -65,7 +67,9 @@ export function CommandPalette({
   const commands = useMemo(() => {
     const { getFrecencyScore } = useRecentCommandsStore.getState();
 
-    return COMMAND_DEFINITIONS.map((def) => {
+    return COMMAND_DEFINITIONS.filter(
+      ({ labs }) => !labs || resolveFeatureEnabled(preferences, labs)
+    ).map((def) => {
       const frecency = getFrecencyScore(def.id);
       const boost = contextBoosts[def.id] ?? 1.0;
       const action = getAction(def.id);
@@ -76,7 +80,7 @@ export function CommandPalette({
         effectiveScore: frecency * boost,
       };
     });
-  }, [getAction, contextBoosts]);
+  }, [getAction, contextBoosts, preferences]);
 
   // Group commands by category
   const groupedCommands = useMemo(() => {

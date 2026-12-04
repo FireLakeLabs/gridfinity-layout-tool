@@ -220,6 +220,12 @@ async function writeDesign(design: SaveDesignInput): Promise<Result<SavedDesign,
       ...(parentVersionName !== undefined ? { parentVersionName } : {}),
       ...(variantOf !== undefined ? { variantOf } : {}),
       ...(overrides !== undefined ? { overrides } : {}),
+      ...(kind === 'book'
+        ? {
+            seriesName: design.seriesName ?? existing?.seriesName,
+            shelfOrder: design.shelfOrder ?? existing?.shelfOrder,
+          }
+        : {}),
       // Bins persist flat `params` (canonical, back-compat); non-bin kinds
       // persist `kind` + `envelope` + `structure` and OMIT `params` so a stale
       // bin payload can never shadow the real structure.
@@ -263,6 +269,10 @@ export async function loadDesign(id: DesignId): Promise<Result<SavedDesign, Stor
     // Structure migration runs later in the designer store on load, so this
     // layer returns the row unchanged.
     if (design.kind && design.kind !== 'bin') {
+      if (design.kind === 'book' && design.variantOf) {
+        const { readBookWithSeriesSize } = await import('./bookSeriesStorage');
+        return ok(await readBookWithSeriesSize(db, design));
+      }
       return ok(design);
     }
 
@@ -323,14 +333,17 @@ export async function listDesigns(): Promise<Result<SavedDesign[], StorageError>
  * @param id - The ID of the design to duplicate
  * @returns The duplicated design with a new ID
  */
-export async function duplicateDesign(id: DesignId): Promise<Result<SavedDesign, StorageError>> {
+export async function duplicateDesign(
+  id: DesignId,
+  name?: string
+): Promise<Result<SavedDesign, StorageError>> {
   const loadResult = await loadDesign(id);
   if (isErr(loadResult)) {
     return loadResult;
   }
 
   const original = loadResult.value;
-  const newName = `Copy of ${original.name}`;
+  const newName = name ?? `Copy of ${original.name}`;
 
   return saveDesign({
     name: newName,
@@ -445,7 +458,25 @@ export async function deleteDesign(id: DesignId): Promise<Result<void, StorageEr
       return err(storageNotFound(`Design '${id}' not found`));
     }
 
-    await db.delete(DESIGNS_STORE, id);
+    if ((exists as SavedDesign).seriesName) {
+      const { alignBookVolume, isBook } = await import('./bookSeriesStorage');
+      const tx = db.transaction(DESIGNS_STORE, 'readwrite');
+      const rows = (await tx.store.getAll()) as SavedDesign[];
+      const root = rows.find((row) => row.id === id);
+      const detached = rows
+        .filter((row) => row.variantOf === id)
+        .map((row) => {
+          const aligned = isBook(row) ? alignBookVolume(row, root) : row;
+          const { variantOf: _parent, overrides: _overrides, ...child } = aligned;
+          return { ...child, updatedAt: isoStampAfter(child.updatedAt) };
+        });
+      await Promise.all([tx.store.delete(id), ...detached.map((child) => tx.store.put(child))]);
+      await tx.done;
+      for (const child of detached)
+        emitDesignerEvent({ type: 'put', id: child.id, updatedAt: child.updatedAt });
+    } else {
+      await db.delete(DESIGNS_STORE, id);
+    }
     // Versions are keyed to a design; left behind they are unreachable rows that
     // still occupy the store. Failure here must not fail the delete — the design
     // is already gone, and reporting an error would invite a retry that then

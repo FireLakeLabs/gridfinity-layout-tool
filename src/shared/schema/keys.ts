@@ -15,6 +15,7 @@ export * from './assert';
 export * from './layoutKeys';
 export * from './binDesignKeys';
 export * from './binContentKeys';
+import { BOOK_SCHEMA_MANIFESTS } from './bookKeys';
 
 import {
   BASEPLATE_PARAMS_KEYS,
@@ -136,6 +137,7 @@ export const CUTOUT_LIBRARY_DOCUMENT_KEYS = [
 
 /** Root-level property manifests, keyed by schema file name. */
 export const SCHEMA_ROOT_KEYS = {
+  'book-design.schema.json': [],
   'layout.schema.json': LAYOUT_DOCUMENT_KEYS,
   'bin-design.schema.json': BIN_DESIGN_DOCUMENT_KEYS,
   'cutout-library.schema.json': CUTOUT_LIBRARY_DOCUMENT_KEYS,
@@ -227,6 +229,7 @@ export const UNTYPED_MANIFESTS = ['EXPORT_META_KEYS'] as const;
  * manifest without a `$def`) fails.
  */
 export const SCHEMA_KEYS = {
+  ...BOOK_SCHEMA_MANIFESTS,
   AccentBandConfig: ACCENT_BAND_KEYS,
   AxisSlotConfig: AXIS_SLOT_KEYS,
   BaseConfig: BASE_CONFIG_KEYS,

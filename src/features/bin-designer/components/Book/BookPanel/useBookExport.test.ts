@@ -9,6 +9,7 @@ import type { BookItemStructure } from '@/shared/types/book';
 import { listBookBodies } from '@/shared/utils/bookBodies';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
 import { planBookPlates } from '@/shared/utils/bookPlates';
+import { bookGeometryKey } from '@/shared/utils/bookGeometryKey';
 import { buildBookProxyMesh } from '@/shared/utils/bookProxy';
 
 const deliverExportMock = vi.fn();
@@ -17,6 +18,7 @@ vi.mock('@/shared/exportDestination/deliverExport', () => ({
 }));
 vi.mock('@/shared/exportDestination/exportFolder', () => ({ primeExportFolder: vi.fn() }));
 
+const exportBookMeshMock = vi.fn();
 const exportItemMock = vi.fn();
 const acquireMock = vi.fn();
 const releaseMock = vi.fn();
@@ -45,6 +47,7 @@ function openBook(): BookItemStructure {
 function workerMesh(structure: BookItemStructure): GenerationResult {
   return {
     ...buildBookProxyMesh(resolveBookPlan(structure)),
+    bookGeometryKey: bookGeometryKey(structure),
     edgeVertices: null,
     error: null,
     timingMs: 1,
@@ -146,7 +149,11 @@ describe('useBookExport', () => {
       format: 'stl',
       fileName: 'book.zip',
     });
-    acquireMock.mockResolvedValue({ exportItem: exportItemMock });
+    exportBookMeshMock.mockResolvedValue({ data: new ArrayBuffer(8), fileName: 'book.3mf' });
+    acquireMock.mockResolvedValue({
+      exportItem: exportItemMock,
+      exportBookMesh: exportBookMeshMock,
+    });
   });
 
   it('writes one 3MF for a book whose pieces share a plate', async () => {
@@ -161,7 +168,17 @@ describe('useBookExport', () => {
     expect(fileName).toMatch(/\.3mf$/);
     expect(blob.type).toBe(FORMAT_MIME_TYPES['3mf']);
     expect(blob.size).toBeGreaterThan(0);
-    expect(acquireMock).not.toHaveBeenCalled();
+    expect(exportBookMeshMock).toHaveBeenCalledWith({
+      structure,
+      bed: U1_BED,
+      parts: expect.arrayContaining([
+        expect.objectContaining({
+          vertices: expect.any(Float32Array),
+          indices: expect.any(Uint32Array),
+        }),
+      ]),
+    });
+    expect(releaseMock).toHaveBeenCalledTimes(1);
     expect(result.current.exporting).toBeNull();
   });
 
@@ -169,6 +186,10 @@ describe('useBookExport', () => {
     const structure = openBook();
     expect(planBookPlates(resolveBookPlan(structure), SMALL_BED).plates).toHaveLength(2);
     finish(structure);
+    exportBookMeshMock.mockResolvedValueOnce({
+      data: new ArrayBuffer(8),
+      fileName: 'book_plates.zip',
+    });
     const { result } = renderHook(() => useBookExport(SMALL_BED));
     await act(() => result.current.exportBook('3mf'));
 
@@ -199,14 +220,19 @@ describe('useBookExport', () => {
     const { result } = renderHook(() => useBookExport(U1_BED));
     await act(() => result.current.exportBook('stl'));
 
-    expect(exportItemMock).toHaveBeenCalledWith({ envelope, structure }, 'stl');
+    expect(exportItemMock).toHaveBeenCalledWith({ envelope, structure }, 'stl', {
+      bookBed: U1_BED,
+    });
     const [blob, fileName] = deliverExportMock.mock.calls[0] as [Blob, string];
     expect(fileName).toBe('book.zip');
     expect(blob.type).toBe('application/zip');
     expect(releaseMock).toHaveBeenCalledTimes(1);
 
+    exportItemMock.mockResolvedValueOnce({ data: new ArrayBuffer(8), fileName: 'book.step' });
     await act(() => result.current.exportBook('step'));
-    expect(exportItemMock).toHaveBeenLastCalledWith({ envelope, structure }, 'step');
+    expect(exportItemMock).toHaveBeenLastCalledWith({ envelope, structure }, 'step', {
+      bookBed: U1_BED,
+    });
     expect((deliverExportMock.mock.calls[1] as [Blob, string])[0].type).toBe(
       FORMAT_MIME_TYPES.step
     );

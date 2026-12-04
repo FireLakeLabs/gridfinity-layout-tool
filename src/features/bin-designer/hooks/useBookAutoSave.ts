@@ -13,7 +13,8 @@ import { useCallback, useEffect, useRef } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { isOk } from '@/core/result';
 import { designId as toDesignId } from '@/core/types';
-import type { ItemEnvelope, ItemStructure } from '@/shared/types/item';
+import type { BookItemStructure } from '@/shared/types/book';
+import type { ItemEnvelope } from '@/shared/types/item';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
 import { bookViewFramingBoxMm } from '@/shared/utils/bookView';
 import {
@@ -21,6 +22,7 @@ import {
   saveDesign,
   updateDesignThumbnail,
 } from '@/features/bin-designer/storage/DesignerStorage';
+import { saveSeriesBook } from '../storage/bookSeriesStorage';
 import { useDesignerStore } from '../store';
 import { useBookViewStore } from '../store/bookView';
 import { captureThumbnailAtPreset } from '../utils/thumbnail';
@@ -34,7 +36,8 @@ const THUMBNAIL_DELAY_MS = 500;
 interface BookEdit {
   readonly id: string;
   readonly envelope: ItemEnvelope;
-  readonly structure: ItemStructure;
+  readonly structure: BookItemStructure;
+  readonly before: BookItemStructure;
 }
 
 /** Resolves false when the edit did not reach storage. */
@@ -43,6 +46,14 @@ async function persistBook(edit: BookEdit): Promise<boolean> {
   // Deleted while open: there is nowhere left to save it, and a switch held
   // for it would trap the user on a design that is gone.
   if (!isOk(existing)) return existing.error.code === 'STORAGE_NOT_FOUND';
+  if (existing.value.variantOf || existing.value.seriesName) {
+    try {
+      await saveSeriesBook(toDesignId(edit.id), edit.structure, edit.envelope, edit.before);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   const result = await saveDesign({
     ...existing.value,
     kind: 'book',
@@ -95,7 +106,7 @@ export function useBookAutoSave(): void {
   useEffect(() => {
     const open =
       itemKind === 'book' && currentDesignId && envelope && structure?.kind === 'book'
-        ? { id: currentDesignId, envelope, structure }
+        ? { id: currentDesignId, envelope, structure, before: structure }
         : null;
 
     // Another design is open: an edit still waiting belongs to the one before,
@@ -108,8 +119,9 @@ export function useBookAutoSave(): void {
     if (!open) return;
     if (seenRef.current?.envelope === envelope && seenRef.current.structure === structure) return;
 
+    const before = pendingRef.current?.before ?? seenRef.current?.structure ?? structure;
     seenRef.current = open;
-    pendingRef.current = open;
+    pendingRef.current = { ...open, before: before?.kind === 'book' ? before : open.structure };
     useDesignerStore.getState().setNeedsThumbnailUpdate(true);
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(flush, AUTO_SAVE_DELAY_MS);

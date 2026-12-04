@@ -21,5 +21,3 @@ export type {
   ThreeMFOptions,
   ThreeMFPrintSettings,
 } from '@/features/generation/export/threemfExporter';
-export { buildBookPlateFiles, packBookPlateFiles } from '@/features/generation/export/bookExport';
-export type { BookPlateFile } from '@/features/generation/export/bookExport';

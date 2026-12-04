@@ -99,19 +99,20 @@ export function DigestList({ headline, rest, overflow, activate, onSeeAll }: Dig
 
 function HeadlineCard({ entry, activate }: { entry: WhatsNewEntry; activate: Activate }) {
   const locale = useCurrentLocale();
+  const t = useTranslation();
   const label = useDestinationLabel(entry);
 
   return (
     <article className="flex flex-col gap-2 rounded-lg border border-accent/25 bg-accent-muted/40 p-4">
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-base font-semibold leading-snug text-content">
-          {resolveText(entry.title, locale)}
+          {entry.title.key ? t(entry.title.key) : resolveText(entry.title, locale)}
         </h3>
         <LabsBadge entry={entry} />
       </div>
       {entry.body && (
         <p className="text-sm leading-relaxed text-content-secondary">
-          {resolveText(entry.body, locale)}
+          {entry.body.key ? t(entry.body.key) : resolveText(entry.body, locale)}
         </p>
       )}
       {label !== null && (
@@ -131,6 +132,7 @@ function HeadlineCard({ entry, activate }: { entry: WhatsNewEntry; activate: Act
 
 function DigestRow({ entry, activate }: { entry: WhatsNewEntry; activate: Activate }) {
   const locale = useCurrentLocale();
+  const t = useTranslation();
   const label = useDestinationLabel(entry);
 
   const content = (
@@ -138,13 +140,13 @@ function DigestRow({ entry, activate }: { entry: WhatsNewEntry; activate: Activa
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-1.5">
           <h4 className="text-sm font-medium leading-snug text-content">
-            {resolveText(entry.title, locale)}
+            {entry.title.key ? t(entry.title.key) : resolveText(entry.title, locale)}
           </h4>
           <LabsBadge entry={entry} />
         </div>
         {entry.body && (
           <p className="mt-0.5 line-clamp-2 text-body leading-normal text-content-secondary">
-            {resolveText(entry.body, locale)}
+            {entry.body.key ? t(entry.body.key) : resolveText(entry.body, locale)}
           </p>
         )}
       </div>

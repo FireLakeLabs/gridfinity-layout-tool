@@ -145,14 +145,13 @@ describe('cleanOutline, never inward', () => {
   it(
     'strays inside the original by default, so the tests below can fail',
     () => {
-      let worst = 0;
-      for (const [name, region] of OUTLINES) {
-        for (const settings of FITS) {
+      const witness = OUTLINES.some(([name, region]) =>
+        FITS.some((settings) => {
           const { plain } = cleaned(name, region, settings);
-          if (plain) worst = Math.max(worst, inwardDeviation(plain, region));
-        }
-      }
-      expect(worst).toBeGreaterThan(0.5);
+          return plain !== null && inwardDeviation(plain, region) > 0.5;
+        })
+      );
+      expect(witness).toBe(true);
     },
     timeBudget(30_000)
   );

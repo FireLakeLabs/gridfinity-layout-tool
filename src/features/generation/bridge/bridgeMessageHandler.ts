@@ -348,6 +348,17 @@ export function installMessageHandler(ctx: MessageHandlerContext): void {
         });
         break;
 
+      case 'BOOK_BATCH_PLAN_RESULT':
+        ctx.resolveExport('export', response.requestId, response.plates);
+        break;
+
+      case 'BOOK_FILE_EXPORT_RESULT':
+        ctx.resolveExport('export', response.requestId, {
+          data: response.data,
+          fileName: response.fileName,
+        });
+        break;
+
       case 'DIVIDERS_EXPORT_RESULT':
         ctx.resolveExport('dividers', response.requestId, {
           data: response.data,

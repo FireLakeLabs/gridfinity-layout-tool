@@ -63,6 +63,9 @@ export const BOOK_FIT_PIN_BORE_LADDER_MM: readonly number[] = [0.05, 0.15, 0.25,
 /** Added to the magnet's diameter. */
 export const BOOK_FIT_MAGNET_BORE_LADDER_MM: readonly number[] = [-0.1, 0, 0.1, 0.2];
 
+/** Resting clearance, ordered from deepest to shallowest engagement. */
+export const BOOK_FIT_LATCH_LADDER_MM: readonly number[] = [0.15, 0.25, 0.35, 0.5];
+
 /** One printer's mating clearances, read off its Book Fit Kit. */
 export interface BookFitProfile {
   /** Between the facing ends of two knuckles. */
@@ -75,19 +78,29 @@ export interface BookFitProfile {
   readonly lidClearanceMm: number;
   /** Between the lid's inner panel and the top of the tallest bin. */
   readonly padGapMm: number;
+  /** Resting gap alongside the latch catch. Increasing it reduces tooth engagement. */
+  readonly latchClearanceMm: number;
 }
 
-/**
- * The Snapmaker U1 in PLA on its standard 0.4 mm profile. The magnet bore was
- * read off a printed Fit Kit. The others have no printed coupon yet and are
- * estimates until a whole book has been printed.
- */
+export const BOOK_FIT_RANGES = {
+  knuckleGapMm: { min: 0.1, max: 0.5 },
+  pinBoreExtraMm: { min: 0.05, max: 0.55 },
+  magnetBoreExtraMm: { min: -0.1, max: 0.4 },
+  lidClearanceMm: { min: 0.1, max: 0.8 },
+  padGapMm: { min: 0.2, max: 1.5 },
+  latchClearanceMm: { min: 0.15, max: 0.5 },
+} as const satisfies Record<keyof BookFitProfile, { min: number; max: number }>;
+
+export const BOOK_FIT_KEYS = Object.keys(BOOK_FIT_RANGES) as (keyof BookFitProfile)[];
+
+/** The Snapmaker U1 in PLA on its standard 0.4 mm profile. */
 export const DEFAULT_BOOK_FIT_PROFILE: BookFitProfile = {
   knuckleGapMm: 0.2,
   pinBoreExtraMm: 0.15,
   magnetBoreExtraMm: 0.2,
   lidClearanceMm: 0.3,
   padGapMm: 0.5,
+  latchClearanceMm: 0.25,
 };
 
 /**

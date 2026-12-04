@@ -7,15 +7,21 @@ import { clone, fuseAll, rotate, translate, unwrap, withScope } from 'brepjs';
 import type { Shape3D, ValidSolid } from 'brepjs';
 import type { BookBodyRole, BookPieceId } from '@/shared/types/book';
 import {
-  BOOK_BODY_NAMES,
+  bookBodyName,
   BOOK_PIECE_IDS,
   BOOK_PIECE_NAMES,
   listBookBodies,
+  listBookShellBodies,
+  mergedBookShellRole,
 } from '@/shared/utils/bookBodies';
 import { joinBookParts } from '@/shared/utils/bookMesh';
 import type { BookJoinedMesh } from '@/shared/utils/bookMesh';
 import { bookSpineTiltDeg } from '@/shared/utils/bookMoves';
 import type { BookPlan } from '@/shared/utils/bookPlan';
+import type { BookInkRole } from '@/shared/utils/bookInlays';
+import type { BookFace } from '@/shared/types/bookJacket';
+import { cutSpineBandRelief } from './bookTexture';
+import { cutBookInlays, validateBookInlays } from './bookInlaySolids';
 import { buildBookBase } from './bookBase';
 import { buildBookLid, buildBookSpine } from './bookLid';
 import { disposeBookPieces, meshBookSolid } from './bookMesh';
@@ -29,23 +35,49 @@ export interface BookBox {
 }
 
 /** The caller owns every solid. */
-export function buildBookBox(plan: BookPlan): BookBox {
+export function buildBookBox(plan: BookPlan, monochrome = false): BookBox {
+  const inlays = validateBookInlays(plan);
   return withScope((scope) => {
+    const listed = monochrome
+      ? listBookShellBodies(plan.structure)
+      : listBookBodies(plan.structure);
+    const roles = new Set(listed.map(({ role }) => role));
     const base = buildBookBase(scope, plan);
     const lid = buildBookLid(scope, plan);
-    const solids: { readonly [R in BookBodyRole]: Shape3D } = {
-      backCover: base.cover,
+    const inks = new Map<BookInkRole, Shape3D>();
+    const hostWithInlays = (role: BookFace, host: Shape3D): Shape3D =>
+      monochrome
+        ? host
+        : cutBookInlays(
+            scope,
+            plan,
+            host,
+            inlays.filter((inlay) => inlay.face === role && roles.has(inlay.role)),
+            inks
+          );
+    const solids: Partial<Record<BookBodyRole, Shape3D>> = {
+      backCover: hostWithInlays('backCover', base.cover),
       pageBlock: base.pageBlock,
-      frontCover: lid.cover,
+      frontCover: hostWithInlays('frontCover', lid.cover),
       lidPanel: lid.panel,
-      spine: buildBookSpine(scope, plan),
+      spine: hostWithInlays('spine', cutSpineBandRelief(scope, plan, buildBookSpine(scope, plan))),
     };
-    const listed = listBookBodies(plan.structure);
-    const bodies = listed.map((info): BookBody => ({
-      name: BOOK_BODY_NAMES[info.role],
-      toolhead: info.toolhead,
-      solid: unwrap(clone(solids[info.role])),
-    }));
+    for (const [role, ink] of inks) solids[role] = ink;
+    for (const [inner, outer] of [
+      ['pageBlock', 'backCover'],
+      ['lidPanel', 'frontCover'],
+    ] as const) {
+      const cover = solids[outer];
+      const insert = solids[inner];
+      if (cover && insert && mergedBookShellRole(inner, plan.structure) === outer) {
+        solids[outer] = scope.register(unwrap(fuseAll([cover, insert] as ValidSolid[])));
+      }
+    }
+    const bodies = listed.map(({ role, toolhead }): BookBody => {
+      const solid = solids[role];
+      if (!solid) throw new Error(`Missing book body: ${role}`);
+      return { name: bookBodyName(role, plan.structure), toolhead, solid: unwrap(clone(solid)) };
+    });
     const piece = (id: BookPieceId): BookPiece => ({
       name: BOOK_PIECE_NAMES[id],
       bodies: bodies.filter((_, index) => listed[index].piece === id),

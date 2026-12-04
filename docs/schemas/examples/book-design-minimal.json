@@ -1,0 +1,14 @@
+{
+  "$schema": "https://gridfinitylayouttool.com/schema/book-design.schema.json",
+  "type": "gridfinity-book-design",
+  "version": "1.0",
+  "name": "Workshop",
+  "structure": {
+    "kind": "book",
+    "schemaVersion": 1,
+    "columns": 2,
+    "rows": 3,
+    "heightUnits": 4,
+    "magnetId": "4x3"
+  }
+}

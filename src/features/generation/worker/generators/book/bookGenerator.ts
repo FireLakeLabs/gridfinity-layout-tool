@@ -1,10 +1,5 @@
-/**
- * A book box for the designer: the mesh its preview draws, and the files a
- * format without bodies needs. The 3MF is not written here. It is built on the
- * main thread from the preview's own mesh (`export/bookExport.ts`).
- */
-
 import { compound, exportSTEP, mesh, translate, unwrap } from 'brepjs';
+import type { BookBedSize } from '@/shared/utils/bookPlates';
 import type { Shape3D } from 'brepjs';
 import { zipSync } from 'fflate';
 import type { BookItemStructure } from '@/shared/types/book';
@@ -31,7 +26,6 @@ export function generateBook(
     vertices: joined.vertices,
     normals: joined.normals,
     indices: joined.indices,
-    // The preview derives each body's edges from its own triangles.
     edgeVertices: new Float32Array(0),
     triangleCount: joined.indices.length / 3,
     faceGroups: joined.faceGroups,
@@ -47,11 +41,17 @@ export async function exportBook(
   structure: BookItemStructure,
   format: ExportFormat,
   tolerance = EXPORT_TOLERANCE,
-  angularTolerance = EXPORT_ANGULAR_TOLERANCE_RAD
+  angularTolerance = EXPORT_ANGULAR_TOLERANCE_RAD,
+  bookBed?: BookBedSize
 ): Promise<{ data: ArrayBuffer; fileName: string }> {
   const plan = resolveBookPlan(structure);
+  if (plan.structure.bins.length > 0) {
+    const { exportFilledBook } = await import('./bookFilledExport');
+    return exportFilledBook(plan, format, tolerance, angularTolerance, bookBed);
+  }
   const stem = bookFileStem(plan.structure);
-  const box = buildBookBox(plan);
+  // The inlays exactly replace the pocket volume, so the uncut shell is their union.
+  const box = buildBookBox(plan, true);
   const fused: Shape3D[] = [];
   try {
     for (const id of BOOK_PIECE_IDS) fused.push(fuseBookPiece(box.pieces[id]));

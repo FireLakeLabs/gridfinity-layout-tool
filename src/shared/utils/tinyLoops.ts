@@ -76,8 +76,13 @@ function crossings(
         if (--budget.left < 0) return null;
         const key = `${cx},${cy}`;
         const list = cells.get(key);
-        if (list) list.push(e);
-        else cells.set(key, [e]);
+        if (list) {
+          // Every prior edge here adds one pair to the later search. Charge it
+          // now so a crowded grid can exit before allocating crossing records.
+          budget.left -= list.length;
+          if (budget.left < 0) return null;
+          list.push(e);
+        } else cells.set(key, [e]);
       }
     }
   }
@@ -85,7 +90,6 @@ function crossings(
   for (const list of cells.values()) {
     for (let u = 0; u < list.length; u++) {
       for (let v = u + 1; v < list.length; v++) {
-        if (--budget.left < 0) return null;
         const i = Math.min(list[u], list[v]);
         const j = Math.max(list[u], list[v]);
         if (j - i < 2 || (i === 0 && j === n - 1) || found.has(`${i},${j}`)) continue;

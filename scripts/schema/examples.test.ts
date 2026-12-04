@@ -14,6 +14,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { validateBookFile } from '@/shared/items/book/designFile';
 import { validateImport } from '@/shared/utils/validation';
 import { validateImportedBinParams } from '@/features/bin-designer/utils/designJson';
 import { parseLibraryFileJSON } from '@/features/bin-designer/library/libraryFile';
@@ -29,6 +30,7 @@ const EXAMPLES_DIR = join(process.cwd(), 'docs/schemas/examples');
 const t = (key: string) => key;
 
 const {
+  bookDesign: validateBookDesignSchema,
   layout: validateLayoutSchema,
   binDesign: validateBinDesignSchema,
   cutoutLibrary: validateCutoutLibrarySchema,
@@ -51,11 +53,13 @@ const isLayout = (parsed: unknown): boolean => detectFormat(parsed) === 'layout'
 function checkSchema(_file: string, parsed: unknown): { ok: boolean; errors: string[] } {
   const format = detectFormat(parsed);
   const validate =
-    format === 'layout'
-      ? validateLayoutSchema
-      : format === 'cutout-library'
-        ? validateCutoutLibrarySchema
-        : validateBinDesignSchema;
+    format === 'book-design'
+      ? validateBookDesignSchema
+      : format === 'layout'
+        ? validateLayoutSchema
+        : format === 'cutout-library'
+          ? validateCutoutLibrarySchema
+          : validateBinDesignSchema;
   const ok = validate(parsed);
   return { ok, errors: formatErrors(validate.errors) };
 }
@@ -65,6 +69,12 @@ function checkImporter(_file: string, parsed: unknown): { ok: boolean; errors: s
   if (isLayout(parsed)) {
     const result = validateImport(parsed);
     return { ok: result.valid, errors: result.valid ? [] : [...result.errors] };
+  }
+  if (detectFormat(parsed) === 'book-design') {
+    const result = validateBookFile(parsed);
+    return 'errors' in result
+      ? { ok: false, errors: result.errors.map(({ path }) => path) }
+      : { ok: true, errors: [] };
   }
   if (detectFormat(parsed) === 'cutout-library') {
     const file = parseLibraryFileJSON(JSON.stringify(parsed), t);
@@ -82,6 +92,7 @@ describe('valid examples', () => {
   it('there are examples for every format', () => {
     const formats = files.map((f) => detectFormat(read(f).parsed));
     expect(formats).toContain('layout');
+    expect(formats).toContain('book-design');
     expect(formats).toContain('bin-design');
     expect(formats).toContain('cutout-library');
   });

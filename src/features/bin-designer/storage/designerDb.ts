@@ -24,6 +24,9 @@ export const DESIGN_VERSIONS_STORE = 'designVersions';
 const designerDb = createDbAccessor({
   name: DB_NAME,
   version: DB_VERSION,
+  // The experimental v3 added only optional indexes. Existing profiles can
+  // keep them, while new profiles retain the upstream v2 schema.
+  compatibleVersion: 3,
   upgrade(db) {
     if (!db.objectStoreNames.contains(DESIGNS_STORE)) {
       const store = db.createObjectStore(DESIGNS_STORE, { keyPath: 'id' });

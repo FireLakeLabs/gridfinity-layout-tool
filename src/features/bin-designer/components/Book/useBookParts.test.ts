@@ -7,10 +7,17 @@ import { listBookBodies } from '@/shared/utils/bookBodies';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
 import type { BookPlan } from '@/shared/utils/bookPlan';
 import { buildBookProxyMesh } from '@/shared/utils/bookProxy';
+import { bookGeometryKey } from '@/shared/utils/bookGeometryKey';
 import { chooseBookParts, useBookParts } from './useBookParts';
 
 function workerMesh(plan: BookPlan): GenerationResult {
-  return { ...buildBookProxyMesh(plan), edgeVertices: null, error: null, timingMs: 1 };
+  return {
+    ...buildBookProxyMesh(plan),
+    bookGeometryKey: bookGeometryKey(plan.structure),
+    edgeVertices: null,
+    error: null,
+    timingMs: 1,
+  };
 }
 
 function land(mesh: GenerationResult, isDraft: boolean = false): void {

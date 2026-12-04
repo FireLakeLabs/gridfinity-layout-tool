@@ -130,3 +130,7 @@ with a pointer to the type that defines it. That split is declared in
 accident, nor be demoted to a pointer without saying so. Everything is typed by
 the schema either way, so editor completion and `validate:json` cover the whole
 document regardless.
+
+## Book box files
+
+[Book design and series files](book-design.md) use the [book design schema](../../public/schema/book-design.schema.json).

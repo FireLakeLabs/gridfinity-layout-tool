@@ -13,14 +13,19 @@ import {
   type WhatsNewEntry,
 } from '@/features/whats-new';
 import { getSeenState } from '@/features/whats-new/seenState';
+import { useLabsStore } from '@/core/store/labs';
 import { useSettingsStore } from '@/core/store/settings';
 import { useViewStore } from '@/core/store/view';
 import { resetAllStores } from '@/test/testUtils';
 
-vi.mock('@/i18n', () => ({
-  useTranslation: () => (key: string) => key,
-  useCurrentLocale: () => 'en' as const,
-}));
+vi.mock('@/i18n', async () => {
+  const { default: en } = await import('@/i18n/locales/en');
+  return {
+    useTranslation: () => (key: string) =>
+      key === 'binDesigner.itemKind.book' || key === 'bookBox.whatsNew' ? en[key] : key,
+    useCurrentLocale: () => 'en' as const,
+  };
+});
 
 /**
  * Every test runs on this day unless it sets its own. A fixed day keeps the shown
@@ -196,6 +201,19 @@ describe('WhatsNewModal', () => {
     // A full reload would drop in-memory UI state; the routing hooks do not.
     expect(assign).not.toHaveBeenCalled();
     expect(useViewStore.getState().whatsNewOpen).toBe(false);
+  });
+
+  it('shows Book box only in the archive for readers who enabled it in Labs', async () => {
+    const user = userEvent.setup();
+    open();
+    render(<WhatsNewModal />);
+    expect(screen.queryByText('Book box')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /whatsNew.seeAll/ }));
+    expect(screen.queryByText('Book box')).toBeNull();
+    act(() => {
+      useLabsStore.getState().toggleFeature('book_box');
+    });
+    expect(screen.getByRole('button', rowNamed('Book box'))).toBeInTheDocument();
   });
 
   it('narrows the archive by kind', async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BOOK_STRUCTURE } from '@/shared/types/book';
 import {
-  BOOK_BODY_NAMES,
+  bookBodyName,
   BOOK_PIECE_FILE_SUFFIX,
   BOOK_PIECE_IDS,
   BOOK_PIECE_NAMES,
@@ -15,7 +15,7 @@ describe('book bodies', () => {
   it('lists each body once, under a name of its own for the slicer', () => {
     const roles = bodies.map((body) => body.role);
     expect(new Set(roles).size).toBe(roles.length);
-    const names = roles.map((role) => BOOK_BODY_NAMES[role]);
+    const names = roles.map((role) => bookBodyName(role, DEFAULT_BOOK_STRUCTURE));
     expect(new Set(names).size).toBe(names.length);
   });
 

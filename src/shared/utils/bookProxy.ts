@@ -7,8 +7,8 @@
 
 import { BOOK_HINGE_AXIS_Z_MM } from '@/shared/constants/bookFit';
 import { BOOK_LID_PANEL_DEPTH_MM } from '@/shared/constants/bookShell';
-import type { BookBodyRole } from '@/shared/types/book';
-import { listBookBodies } from './bookBodies';
+import type { BookShellRole } from '@/shared/types/book';
+import { listBookShellBodies, mergedBookShellRole } from './bookBodies';
 import { joinBookParts } from './bookMesh';
 import type { BookJoinedMesh, BookPartMesh } from './bookMesh';
 import type { BookPlan } from './bookPlan';
@@ -95,7 +95,7 @@ function boxesMesh(boxes: readonly Box[]): BookPartMesh {
   };
 }
 
-function proxyBoxes(plan: BookPlan): { readonly [R in BookBodyRole]: readonly Box[] } {
+function proxyBoxes(plan: BookPlan): { readonly [R in BookShellRole]: readonly Box[] } {
   const { cover, pageBlock, interior, panel, z, coverThicknessMm: slab } = plan;
   const { axisX } = plan.hinge;
   // The lid's and the spine's frames mirror Y, so head and tail swap.
@@ -131,6 +131,14 @@ function proxyBoxes(plan: BookPlan): { readonly [R in BookBodyRole]: readonly Bo
         [interior.xMin, interior.yMin, z.pocketFloor],
         [interior.xMax, interior.yMax, z.gridTop],
       ],
+      ...(plan.latch
+        ? ([
+            [
+              [pageBlock.xMax, -plan.latch.spring.halfWidth, plan.latch.spring.points[0][1]],
+              [plan.latch.xMax, plan.latch.spring.halfWidth, plan.latch.zMax],
+            ],
+          ] as const)
+        : []),
     ],
     frontCover: [
       [
@@ -156,5 +164,13 @@ function proxyBoxes(plan: BookPlan): { readonly [R in BookBodyRole]: readonly Bo
 
 export function buildBookProxyMesh(plan: BookPlan): BookJoinedMesh {
   const boxes = proxyBoxes(plan);
-  return joinBookParts(listBookBodies(plan.structure).map((body) => boxesMesh(boxes[body.role])));
+  return joinBookParts(
+    listBookShellBodies(plan.structure).map(({ role }) =>
+      boxesMesh(
+        (Object.keys(boxes) as BookShellRole[])
+          .filter((part) => mergedBookShellRole(part, plan.structure) === role)
+          .flatMap((part) => boxes[part])
+      )
+    )
+  );
 }

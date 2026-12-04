@@ -48,12 +48,12 @@ export interface SaveDesignInput {
   readonly name: string;
   readonly params?: unknown;
   /**
-   * Workshop assembly persistence: when `kind` is 'assembly' the adapter
+   * Workshop persistence: when `kind` is set the adapter
    * gates `structure` through the descriptor's migration (schema salvage)
    * before saving — the same trust boundary the sync engine applies to a
-   * remote payload. `params` is ignored for assembly saves.
+   * remote payload. `params` is ignored for workshop saves.
    */
-  readonly kind?: 'assembly';
+  readonly kind?: 'assembly' | 'book';
   readonly envelope?: unknown;
   readonly structure?: unknown;
   readonly thumbnail: string | null;

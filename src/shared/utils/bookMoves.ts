@@ -120,7 +120,9 @@ export function lidInBookMove(plan: BookPlan, openDeg = 0): BookMove {
 }
 
 /** A piece from its printed frame to its place on a plate. */
-export function bookPlacementMove(placement: BookPlacement): BookMove {
+export function bookPlacementMove(
+  placement: Pick<BookPlacement, 'quarterTurns' | 'x' | 'y'>
+): BookMove {
   return {
     r: placement.quarterTurns === 0 ? BOOK_IDENTITY_MOVE.r : [0, -1, 0, 1, 0, 0, 0, 0, 1],
     t: [placement.x, placement.y, 0],

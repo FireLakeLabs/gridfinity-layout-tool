@@ -8,6 +8,7 @@ export interface RouteMetaFlags {
   readonly isYour2026Route: boolean;
   readonly isCommunityRoute: boolean;
   readonly isLabelsRoute: boolean;
+  readonly isBookshelfRoute?: boolean;
   readonly communityDesignIdFromUrl: string | null;
 }
 
@@ -29,6 +30,7 @@ export function routeTitleKey(
   if (flags.isSupportersRoute) return 'seo.supporters.title';
   if (flags.isYour2026Route) return 'seo.your2026.title';
   if (flags.isCommunityRoute) return 'seo.community.title';
+  if (flags.isBookshelfRoute) return 'bookBox.shelf.title';
   if (flags.isLabelsRoute) return 'seo.labels.title';
   return null;
 }
@@ -42,6 +44,7 @@ export function useRouteMeta(flags: RouteMetaFlags): void {
     isYour2026Route,
     isCommunityRoute,
     isLabelsRoute,
+    isBookshelfRoute,
     communityDesignIdFromUrl,
   } = flags;
   useEffect(() => {
@@ -59,6 +62,7 @@ export function useRouteMeta(flags: RouteMetaFlags): void {
         isYour2026Route,
         isCommunityRoute,
         isLabelsRoute,
+        isBookshelfRoute,
       }) ?? 'seo.title';
     const descKey = isDesignerRoute
       ? 'seo.designer.description'
@@ -88,6 +92,7 @@ export function useRouteMeta(flags: RouteMetaFlags): void {
     isYour2026Route,
     isCommunityRoute,
     isLabelsRoute,
+    isBookshelfRoute,
     communityDesignIdFromUrl,
     t,
   ]);

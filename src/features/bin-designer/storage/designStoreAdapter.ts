@@ -49,17 +49,20 @@ export const designStoreAdapter: DesignStorePort = {
 
   async saveDesign(input: SaveDesignInput): Promise<Result<SavedDesignData, StorageError>> {
     const { saveDesign } = await import('@/features/bin-designer/storage/DesignerStorage');
-    if (input.kind === 'assembly' && input.envelope) {
-      const { assemblyDescriptor } = await import('@/shared/items/assembly/descriptor');
+    if (input.kind && input.envelope) {
+      const descriptor =
+        input.kind === 'assembly'
+          ? (await import('@/shared/items/assembly/descriptor')).assemblyDescriptor
+          : (await import('@/shared/items/book/descriptor')).bookDescriptor;
       const envelope = input.envelope as ItemEnvelope;
       return saveDesign({
         id: input.id,
         name: input.name,
-        kind: 'assembly',
+        kind: input.kind,
         envelope,
         // Migration is the trust boundary: an embedded or shared structure
         // gets schema-salvaged node-by-node, exactly like a sync payload.
-        structure: assemblyDescriptor.migrate(input.structure, envelope),
+        structure: descriptor.migrate(input.structure, envelope),
         thumbnail: input.thumbnail,
         exportFileNameConfig: input.exportFileNameConfig,
       });

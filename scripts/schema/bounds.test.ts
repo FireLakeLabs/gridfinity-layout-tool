@@ -158,6 +158,20 @@ import {
   MAX_LIBRARY_ITEMS,
   MAX_LIBRARY_NAME_LENGTH,
 } from '@/features/bin-designer/library/libraryTypes';
+import { BOOK_FIT_RANGES } from '@/shared/constants/bookFit';
+import {
+  BOOK_COLUMNS_RANGE,
+  BOOK_HEIGHT_UNITS_RANGE,
+  BOOK_ROWS_RANGE,
+  BOOK_TEXT_CAP_RANGE,
+  BOOK_TEXT_MAX_LENGTH,
+  BOOK_TOOLHEADS,
+} from '@/shared/types/book';
+import {
+  BOOK_ART_MAX_MM,
+  BOOK_ART_REGION_LIMIT,
+  BOOK_DECORATION_LIMIT,
+} from '@/shared/types/bookJacket';
 import { isRecord, loadSchemas, walkSubschemas } from './loadSchemas';
 
 /**
@@ -165,6 +179,16 @@ import { isRecord, loadSchemas, walkSubschemas } from './loadSchemas';
  * object; a bare name resolves to a top-level entry here.
  */
 const SOURCES: Record<string, unknown> = {
+  BOOK_FIT_RANGES,
+  BOOK_COLUMNS_RANGE,
+  BOOK_HEIGHT_UNITS_RANGE,
+  BOOK_ROWS_RANGE,
+  BOOK_TEXT_CAP_RANGE,
+  BOOK_TEXT_MAX_LENGTH,
+  BOOK_TOOLHEADS,
+  BOOK_ART_MAX_MM,
+  BOOK_ART_REGION_LIMIT,
+  BOOK_DECORATION_LIMIT,
   CONSTRAINTS,
   TOOL_FAMILY_IDS,
   TOOL_SET_LIMITS,
@@ -331,7 +355,7 @@ const annotations = collectAnnotations();
  * a drop means someone deleted provenance rather than a bound legitimately
  * becoming hand-picked, which is the erosion this guards against.
  */
-const MIN_ANNOTATED_BOUNDS = 291;
+const MIN_ANNOTATED_BOUNDS = 356;
 
 describe('x-constant annotations', () => {
   it('finds annotations to check', () => {

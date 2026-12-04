@@ -7,7 +7,7 @@ import type { Locale } from '@/i18n/types';
  * blocks a commit until all 14 non-English locales are filled in. Translations
  * are welcome here but never required: a missing locale falls back to English.
  */
-export type LocalizedText = { en: string } & Partial<Record<Locale, string>>;
+export type LocalizedText = { en: string; key?: string } & Partial<Record<Locale, string>>;
 
 export type WhatsNewKind = 'new' | 'improved' | 'fixed';
 

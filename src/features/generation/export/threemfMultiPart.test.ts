@@ -125,6 +125,20 @@ describe('build3MFMultiPartBuffer', () => {
     expect(itemTransforms(model).map((item) => item.objectId)).toEqual([7]);
   });
 
+  it('centers the combined extents on the selected bed while keeping pieces apart', () => {
+    const second = { name: 'spine', parts: [box('spine', 2, [75, 10, 0], [100, 50, 4])] };
+    const { model } = read(
+      build3MFMultiPartBuffer([coupon(), second], {
+        name: 'U1',
+        bedCenter: { x: 135, y: 135 },
+      })
+    );
+    expect(itemTransforms(model)).toEqual([
+      { objectId: 7, x: 85, y: 110, z: 0 },
+      { objectId: 9, x: 85, y: 110, z: 0 },
+    ]);
+  });
+
   it('names the filament of every part in model_settings.config', () => {
     const { settings } = read(build3MFMultiPartBuffer([coupon()], { name: 'coupon' }));
 

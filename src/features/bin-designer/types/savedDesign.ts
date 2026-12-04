@@ -60,6 +60,8 @@ export interface SavedDesign {
    * sets both, a branch sets only the first).
    */
   readonly variantOf?: DesignId;
+  readonly seriesName?: string;
+  readonly shelfOrder?: number;
   /**
    * The values this variant holds against its parent. Present iff
    * {@link variantOf} is.

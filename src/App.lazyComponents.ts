@@ -6,6 +6,12 @@ export const LazySyncSessionMount = lazyWithRetry(() =>
   import('@/shell/sync/SyncSessionMount').then(namedExport('SyncSessionMount'))
 );
 
+export const BackgroundThumbnailRegen = lazyWithRetry(() =>
+  import('@/features/bin-designer/hooks/useBackgroundThumbnailRegen').then(
+    namedExport('BackgroundThumbnailRegen')
+  )
+);
+
 export const CommandPalette = lazyWithRetry(() =>
   import('@/features/command-palette/components/CommandPalette').then(namedExport('CommandPalette'))
 );
@@ -23,6 +29,9 @@ export const SharedLayoutBanner = lazyWithRetry(() =>
   import('@/features/cloud-share/components/SharedLayoutBanner').then(
     namedExport('SharedLayoutBanner')
   )
+);
+export const BookshelfRoute = lazyWithRetry(() =>
+  import('@/features/bin-designer/components/Bookshelf/Bookshelf').then(namedExport('Bookshelf'))
 );
 export const DesignerRoute = lazyWithRetry(() =>
   import('@/shell/DesignerRoute/DesignerRoute').then(namedExport('DesignerRoute'))

@@ -16,9 +16,18 @@ import {
   schemaIndex,
 } from './schema/genSchemaDocs.ts';
 
-const FILES = ['layout.md', 'bin-design.md'];
+import { formatWithRepoConfig } from './lib/formatWithRepoConfig';
+import { BOOK_DESIGN_SCHEMA_FILE, SCHEMA_DIR } from './schema/loadSchemas';
+import { generateBookSchema } from './schema/bookSchema';
+
+const FILES = ['layout.md', 'bin-design.md', 'book-design.md'];
 
 async function main(): Promise<void> {
+  const bookSchema = await formatWithRepoConfig(
+    join(SCHEMA_DIR, BOOK_DESIGN_SCHEMA_FILE),
+    JSON.stringify(generateBookSchema(), null, 2)
+  );
+  writeFileSync(join(SCHEMA_DIR, BOOK_DESIGN_SCHEMA_FILE), bookSchema);
   const index = schemaIndex();
   let changed = 0;
   for (const file of FILES) {

@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useFeatureFlag } from '@/shared/hooks/useFeatureFlag';
 import { useTranslation } from '@/i18n';
 import { Button, Dialog, SearchInput, SegmentedControl } from '@/design-system';
 import { ICON_PATHS } from '@/shared/constants/iconPaths';
@@ -59,6 +60,7 @@ interface HelpContentProps {
 
 function HelpContent({ onClose, isTablet, searchRef }: HelpContentProps) {
   const t = useTranslation();
+  const bookBoxes = useFeatureFlag('book_box');
   const askAiOn = useAskAiStore((s) => s.available);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<HelpTab>('shortcuts');
@@ -71,8 +73,8 @@ function HelpContent({ onClose, isTablet, searchRef }: HelpContentProps) {
   // A bin-designer user never sees layout-planner entries, etc — the
   // destination surfaces aren't mounted on the other route anyway.
   const allEntries = useMemo(
-    () => getAllHelpEntries(currentRoute, askAiOn),
-    [currentRoute, askAiOn]
+    () => getAllHelpEntries(currentRoute, askAiOn, bookBoxes),
+    [currentRoute, askAiOn, bookBoxes]
   );
   const rankedResults = useMemo(() => {
     if (!isSearching) return [];

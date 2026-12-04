@@ -67,7 +67,6 @@ vi.mock('./bookFraming', async (importOriginal) => ({
 }));
 
 import { BookScene } from './BookScene';
-import { BOOK_PREVIEW_COLORS } from './bookFraming';
 
 const BED = { x: 270, y: 270 };
 const plan = resolveBookPlan();
@@ -129,7 +128,9 @@ describe('BookScene', () => {
         body.getAttribute('data-color')
       )
     );
-    expect([...drawn].sort()).toEqual(bodies.map((body) => BOOK_PREVIEW_COLORS[body.role]).sort());
+    expect([...drawn].sort()).toEqual(
+      bodies.map((body) => plan.structure.colors[body.toolhead]).sort()
+    );
   });
 
   it('poses the base, the spine and the lid as the view asks', () => {

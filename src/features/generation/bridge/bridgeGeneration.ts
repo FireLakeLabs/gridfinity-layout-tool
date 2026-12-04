@@ -1,3 +1,4 @@
+import { bookGeometryKey } from '@/shared/utils/bookGeometryKey';
 /**
  * Generation flow for `GenerationBridge` — bin and baseplate.
  *
@@ -186,10 +187,28 @@ export function generateMargin(
   });
 }
 
-/** Footprint-scaled timeout for generic item generation. */
 function computeItemTimeoutMs(item: GridfinityItem): number {
   const cells = Math.max(1, item.envelope.width * item.envelope.depth);
-  return Math.min(120_000, 20_000 + cells * 1500);
+  const { structure } = item;
+  // Each glyph adds curves and boolean operands even on a small book.
+  const glyphCount =
+    structure.kind === 'book'
+      ? [
+          ...Object.values(structure.text),
+          ...structure.jacket.decorations.filter((item) => item.kind === 'text'),
+        ].reduce((count, item) => count + item.text.replace(/\s/g, '').length, 0)
+      : 0;
+  const geometry =
+    structure.kind === 'book'
+      ? structure.jacket.decorations.length * 4000 + (structure.jacket.pageTexture ? 20_000 : 0)
+      : 0;
+  const pockets = structure.kind === 'book' && structure.halfPockets ? cells * 4 : cells;
+  const base = 20_000 + pockets * 1500 + geometry;
+  const lettering = glyphCount ? Math.max(60_000, glyphCount * 1500) : 0;
+  return Math.min(
+    structure.kind === 'book' && structure.halfPockets ? 180_000 : 120_000,
+    base + lettering
+  );
 }
 
 /**
@@ -203,7 +222,13 @@ export function generateItem(
   debounce: boolean
 ): Promise<GenerationResult> {
   return dispatchGeneration(ctx, {
-    dedup: { cache: ctx.itemCache, fingerprint: paramsFingerprint(item) },
+    dedup: {
+      cache: ctx.itemCache,
+      fingerprint:
+        item.structure.kind === 'book'
+          ? `book:${bookGeometryKey(item.structure)}`
+          : paramsFingerprint(item),
+    },
     timeoutMs: computeItemTimeoutMs(item),
     onProgress,
     debounce,

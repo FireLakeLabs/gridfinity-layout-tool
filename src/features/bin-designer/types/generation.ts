@@ -46,6 +46,7 @@ export interface GenerationResult {
   readonly edgeVertices: Float32Array | null;
   readonly error: string | null;
   readonly timingMs: number;
+  readonly bookGeometryKey?: string;
   /** Optional per-face feature groups for provenance-based coloring. */
   readonly faceGroups?: FaceGroupData[];
   /** Coarse LOD mesh for distance-based rendering (preview only) */

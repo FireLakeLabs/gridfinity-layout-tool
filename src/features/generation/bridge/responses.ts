@@ -6,6 +6,7 @@
  * export payloads those responses carry.
  */
 
+import type { BookBatchPlacement } from '@/shared/types/bookBatch';
 import type { MeshAsset, MeshImportErrorReason } from '@/shared/generation/meshAsset';
 import type { CombinedCompanion, KernelName, ExportFormat } from './messages';
 import type { LabelPlatesMeshData, LabelTextOverflow, TypeStem } from './meshData';
@@ -32,6 +33,8 @@ export type WorkerResponse =
   | MeshResultResponse
   | SplitPreviewResultResponse
   | BaseplateExportResultResponse
+  | BookFileExportResultResponse
+  | BookBatchPlanResponse
   | ExportResultResponse
   | DividersExportResultResponse
   | CombinedExportResultResponse
@@ -230,6 +233,19 @@ export interface BaseplateExportResultResponse extends HeapReading {
   readonly fileName: string;
   /** Present on label plate exports: STL→3MF paint_color mapping. */
   readonly faceGroups?: readonly FaceGroupData[];
+}
+
+export interface BookBatchPlanResponse {
+  readonly type: 'BOOK_BATCH_PLAN_RESULT';
+  readonly requestId: string;
+  readonly plates: readonly (readonly BookBatchPlacement[])[] | null;
+}
+
+export interface BookFileExportResultResponse extends HeapReading {
+  readonly type: 'BOOK_FILE_EXPORT_RESULT';
+  readonly requestId: string;
+  readonly data: ArrayBuffer;
+  readonly fileName: string;
 }
 
 export interface DividersExportResultResponse extends HeapReading {

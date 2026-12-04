@@ -31,6 +31,7 @@ import {
 } from '../utils/generationPayload';
 import { buildsDraftOnly, draftBridgeFor, exactTimeoutFloorMs } from '../utils/buildPolicy';
 import type { BinParams } from '../types';
+import { bookGeometryKey } from '@/shared/utils/bookGeometryKey';
 import type { GridfinityItem } from '@/shared/types/item';
 
 /**
@@ -49,7 +50,7 @@ import type { GridfinityItem } from '@/shared/types/item';
 /** Idle gap after the exact result before speculatively warming the export shell. */
 const EXPORT_WARM_IDLE_MS = 2000;
 
-export function useGeneration(): void {
+export function useGeneration(enabled = true): void {
   const bridgeRef = useRef<GenerationBridge | null>(null);
   const previewBridgeRef = useRef<GenerationBridge | null>(null);
   const initializedRef = useRef(false);
@@ -321,8 +322,9 @@ export function useGeneration(): void {
     async (item: GridfinityItem) => {
       const bridge = bridgeRef.current;
       if (!bridge || bridge.isDestroyed) return;
-      const epoch = useDesignerStore.getState().generation.epoch;
-
+      const { generation } = useDesignerStore.getState();
+      const epoch = generation.epoch;
+      const bookKey = item.structure.kind === 'book' ? bookGeometryKey(item.structure) : undefined;
       const token = ++genTokenRef.current;
       setGenerationStatus('generating');
       try {
@@ -330,12 +332,22 @@ export function useGeneration(): void {
         if (token !== genTokenRef.current) return;
         finalizedTokenRef.current = token;
         if (result.perfSnapshot) pushPerfSnapshot(result.perfSnapshot);
-        setGenerationResult(toMeshPayload(result));
+        setGenerationResult({
+          ...toMeshPayload(result),
+          ...(bookKey !== undefined ? { bookGeometryKey: bookKey } : {}),
+        });
         setGenerationStatus('complete');
         setBuiltEpoch(epoch);
       } catch (e) {
-        if (e instanceof Error && e.message === 'Generation cancelled') return;
-        setGenerationResult(errorPayload(e instanceof Error ? e.message : String(e)));
+        if (
+          token !== genTokenRef.current ||
+          (e instanceof Error && e.message === 'Generation cancelled')
+        )
+          return;
+        setGenerationResult({
+          ...errorPayload(e instanceof Error ? e.message : String(e)),
+          ...(bookKey !== undefined ? { bookGeometryKey: bookKey } : {}),
+        });
         setGenerationStatus('error');
         setBuiltEpoch(epoch);
       }
@@ -345,6 +357,7 @@ export function useGeneration(): void {
 
   // Initialize bridge on mount via BridgeManager (ref-counted singleton)
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
     let acquiredPreview = false;
     setWasmStatus('loading');
@@ -464,7 +477,7 @@ export function useGeneration(): void {
       const store = useDesignerStore.getState();
       if (store.generation.status === 'generating') store.setGenerationStatus('idle');
     };
-  }, [setWasmStatus, setDraftResult, runGeneration, runItemGeneration, dispatchDraft]);
+  }, [enabled, setWasmStatus, setDraftResult, runGeneration, runItemGeneration, dispatchDraft]);
 
   // Re-generate when epoch changes (after initialization)
   useEffect(() => {

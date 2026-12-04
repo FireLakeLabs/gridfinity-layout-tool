@@ -14,6 +14,14 @@ import addFormats from 'ajv-formats';
 
 export const SCHEMA_DIR = join(process.cwd(), 'public/schema');
 
+import {
+  BOOK_DESIGN_TYPE,
+  BOOK_FILE_SCHEMA_ID,
+  BOOK_SERIES_TYPE,
+} from '@/shared/items/book/serializeBookDesign';
+
+export const BOOK_DESIGN_SCHEMA_FILE = 'book-design.schema.json';
+
 export const LAYOUT_SCHEMA_FILE = 'layout.schema.json';
 export const BIN_DESIGN_SCHEMA_FILE = 'bin-design.schema.json';
 export const CUTOUT_LIBRARY_SCHEMA_FILE = 'cutout-library.schema.json';
@@ -38,6 +46,7 @@ export function readSchema(file: string): SchemaDocument {
 
 export function loadSchemas(): Record<string, SchemaDocument> {
   return {
+    [BOOK_DESIGN_SCHEMA_FILE]: readSchema(BOOK_DESIGN_SCHEMA_FILE),
     [LAYOUT_SCHEMA_FILE]: readSchema(LAYOUT_SCHEMA_FILE),
     [BIN_DESIGN_SCHEMA_FILE]: readSchema(BIN_DESIGN_SCHEMA_FILE),
     [CUTOUT_LIBRARY_SCHEMA_FILE]: readSchema(CUTOUT_LIBRARY_SCHEMA_FILE),
@@ -45,6 +54,7 @@ export function loadSchemas(): Record<string, SchemaDocument> {
 }
 
 export interface SchemaValidators {
+  readonly bookDesign: ValidateFunction;
   readonly layout: ValidateFunction;
   readonly binDesign: ValidateFunction;
   readonly binParams: ValidateFunction;
@@ -62,18 +72,17 @@ export function createValidators(): SchemaValidators {
   addFormats(ajv);
   ajv.addKeyword({ keyword: 'x-constant', valid: true, metaSchema: { type: 'object' } });
 
-  ajv.addSchema(readSchema(BIN_DESIGN_SCHEMA_FILE));
-  ajv.addSchema(readSchema(LAYOUT_SCHEMA_FILE));
-  ajv.addSchema(readSchema(CUTOUT_LIBRARY_SCHEMA_FILE));
+  for (const schema of Object.values(loadSchemas())) ajv.addSchema(schema);
 
+  const bookDesign = ajv.getSchema(BOOK_FILE_SCHEMA_ID);
   const layout = ajv.getSchema(LAYOUT_SCHEMA_ID);
   const binDesign = ajv.getSchema(BIN_DESIGN_SCHEMA_ID);
   const binParams = ajv.getSchema(`${BIN_DESIGN_SCHEMA_ID}#/$defs/BinParams`);
   const cutoutLibrary = ajv.getSchema(CUTOUT_LIBRARY_SCHEMA_ID);
-  if (!layout || !binDesign || !binParams || !cutoutLibrary) {
+  if (!bookDesign || !layout || !binDesign || !binParams || !cutoutLibrary) {
     throw new Error('Schema compilation failed: a root or $defs/BinParams entry did not resolve');
   }
-  return { layout, binDesign, binParams, cutoutLibrary };
+  return { bookDesign, layout, binDesign, binParams, cutoutLibrary };
 }
 
 /** One ajv error rendered as `path: message`, with the offending value. */
@@ -125,7 +134,7 @@ export function walkSubschemas(
   return out;
 }
 
-export type DocumentFormat = 'layout' | 'bin-design' | 'cutout-library';
+export type DocumentFormat = 'layout' | 'bin-design' | 'cutout-library' | 'book-design';
 
 /**
  * Classifies a document by its own content, not its filename.
@@ -138,6 +147,13 @@ export type DocumentFormat = 'layout' | 'bin-design' | 'cutout-library';
  */
 export function detectFormat(doc: unknown): DocumentFormat | null {
   if (!isRecord(doc)) return null;
+  if (
+    doc.type === BOOK_DESIGN_TYPE ||
+    doc.type === BOOK_SERIES_TYPE ||
+    (isRecord(doc.structure) && doc.structure.kind === 'book') ||
+    'rootIndex' in doc
+  )
+    return 'book-design';
   if (doc.type === 'gridfinity-bin-design') return 'bin-design';
   if (
     doc.type === 'gridfinity-cutout-library-item' ||

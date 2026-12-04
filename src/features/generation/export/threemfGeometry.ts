@@ -72,11 +72,14 @@ export function computeBBox(vertices: readonly (readonly [number, number, number
  * the bottom of the bbox at z=0 (sits on bed). Returns zero for an empty
  * bbox — let the slicer do whatever it does with an empty mesh.
  */
-export function centeringTranslation(bbox: BBox | null): { x: number; y: number; z: number } {
+export function centeringTranslation(
+  bbox: BBox | null,
+  center: { x: number; y: number } = PLATE_CENTER_MM
+): { x: number; y: number; z: number } {
   if (!bbox) return { x: 0, y: 0, z: 0 };
   return {
-    x: PLATE_CENTER_MM.x - (bbox.min.x + bbox.max.x) / 2,
-    y: PLATE_CENTER_MM.y - (bbox.min.y + bbox.max.y) / 2,
+    x: center.x - (bbox.min.x + bbox.max.x) / 2,
+    y: center.y - (bbox.min.y + bbox.max.y) / 2,
     z: -bbox.min.z,
   };
 }

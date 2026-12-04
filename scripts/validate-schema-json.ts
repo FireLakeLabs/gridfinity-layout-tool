@@ -19,6 +19,7 @@ import { validateImport } from '../src/shared/utils/validation.ts';
 import { hasOversizedMeshAsset } from '../src/shared/generation/meshAsset.ts';
 import { validateImportedBinParams } from '../src/features/bin-designer/utils/designJson.ts';
 import { parseLibraryFileJSON } from '../src/features/bin-designer/library/libraryFile.ts';
+import { validateBookFile } from '@/shared/items/book/designFile';
 import type { DocumentFormat } from './schema/loadSchemas.ts';
 import { createValidators, detectFormat, formatErrors } from './schema/loadSchemas.ts';
 
@@ -80,11 +81,13 @@ function validateFile(file: string): Report {
   }
 
   const validate =
-    format === 'layout'
-      ? validators.layout
-      : format === 'cutout-library'
-        ? validators.cutoutLibrary
-        : validators.binDesign;
+    format === 'book-design'
+      ? validators.bookDesign
+      : format === 'layout'
+        ? validators.layout
+        : format === 'cutout-library'
+          ? validators.cutoutLibrary
+          : validators.binDesign;
   const schemaErrors = validate(doc) ? [] : formatErrors(validate.errors);
 
   const importerErrors: string[] = [];
@@ -108,13 +111,20 @@ function validateFile(file: string): Report {
         }
       });
     }
+  } else if (format === 'book-design' && schemaErrors.length === 0) {
+    const result = validateBookFile(doc);
+    if ('errors' in result) {
+      importerErrors.push(
+        ...result.errors.map(({ path, detail }) => (detail ? `${path}: ${detail}` : path))
+      );
+    }
   } else if (format === 'cutout-library') {
     const parsed = parseLibraryFileJSON(JSON.stringify(doc), t);
     if (!parsed) importerErrors.push('the importer refuses this cutout library file');
     else if (parsed.kind === 'tooLarge') {
       importerErrors.push(`this folder passes the library's ${parsed.limit} limit even when empty`);
     }
-  } else {
+  } else if (format === 'bin-design') {
     const result = validateImportedBinParams((doc as { params?: unknown }).params, t);
     if (!result.valid) importerErrors.push(...result.errors);
   }

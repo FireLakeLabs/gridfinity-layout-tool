@@ -10,7 +10,7 @@ import type { GenerateItemMessage } from '../../bridge/types';
 
 const runGeneration = vi.fn();
 const respond = vi.fn();
-const getItemGenerator = vi.fn();
+const loadItemGenerator = vi.fn();
 const runExport = vi.fn();
 
 vi.mock('./workerContext', () => ({
@@ -24,10 +24,14 @@ vi.mock('./workerContext', () => ({
 }));
 
 vi.mock('../items/generatorRegistry', () => ({
-  getItemGenerator: (...args: unknown[]) => getItemGenerator(...args),
+  loadItemGenerator: (...args: unknown[]) => loadItemGenerator(...args),
 }));
 
-import { handleGenerateItem, handleExportItem } from './generateItemHandler';
+import {
+  cancelPendingBookGeneration,
+  handleGenerateItem,
+  handleExportItem,
+} from './generateItemHandler';
 
 function message(): GenerateItemMessage {
   return {
@@ -46,7 +50,7 @@ describe('handleGenerateItem', () => {
 
   it('awaits prepare() before starting the synchronous generation', async () => {
     const order: string[] = [];
-    getItemGenerator.mockReturnValue({
+    loadItemGenerator.mockReturnValue({
       prepare: vi.fn(async () => {
         await new Promise((r) => setTimeout(r, 10));
         order.push('prepare');
@@ -61,8 +65,30 @@ describe('handleGenerateItem', () => {
     expect(respond).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'ERROR' }));
   });
 
+  it('does not build cancelled book requests waiting behind a running boolean', async () => {
+    loadItemGenerator.mockReturnValue({ generate: vi.fn() });
+    const old = message();
+    const item = { structure: { kind: 'book' } } as GridfinityItem;
+    const first = handleGenerateItem({ ...old, payload: { item, requestId: 'old' } });
+    const second = handleGenerateItem({ ...old, payload: { item, requestId: 'second' } });
+    cancelPendingBookGeneration('second');
+
+    await Promise.all([first, second]);
+    expect(runGeneration).not.toHaveBeenCalled();
+    expect(respond.mock.calls.map(([reply]) => reply)).toEqual(
+      ['old', 'second'].map((requestId) => ({
+        type: 'ERROR',
+        requestId,
+        error: 'Generation cancelled',
+      }))
+    );
+
+    await handleGenerateItem({ ...old, payload: { item, requestId: 'latest' } });
+    expect(runGeneration.mock.calls.map((call) => call[1])).toEqual(['latest']);
+  });
+
   it('works for modules without a prepare hook', async () => {
-    getItemGenerator.mockReturnValue({ generate: vi.fn() });
+    loadItemGenerator.mockReturnValue({ generate: vi.fn() });
 
     await handleGenerateItem(message());
 
@@ -70,7 +96,7 @@ describe('handleGenerateItem', () => {
   });
 
   it('responds ERROR (keyed to the request) when prepare throws, without generating', async () => {
-    getItemGenerator.mockReturnValue({
+    loadItemGenerator.mockReturnValue({
       prepare: vi.fn(async () => {
         throw new Error('asset failed to decode');
       }),
@@ -95,7 +121,7 @@ describe('handleExportItem', () => {
 
   it('runs prepare() before exporting, like generation does', async () => {
     const order: string[] = [];
-    getItemGenerator.mockReturnValue({
+    loadItemGenerator.mockReturnValue({
       prepare: vi.fn(async () => {
         await new Promise((r) => setTimeout(r, 10));
         order.push('prepare');

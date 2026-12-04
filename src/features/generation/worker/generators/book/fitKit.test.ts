@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cylinder, getBounds } from 'brepjs';
 import { strFromU8, unzipSync } from 'fflate';
 import {
+  BOOK_FIT_LATCH_LADDER_MM,
   BOOK_FIT_MAGNET_BORE_LADDER_MM,
   BOOK_FIT_PIN_BORE_LADDER_MM,
   BOOK_HINGE_AXIS_Z_MM,
@@ -86,6 +87,10 @@ describe('book fit kit', () => {
           `Hinge ${extra.toFixed(2)} spine leaf`,
         ]),
         'Magnet bores',
+        ...BOOK_FIT_LATCH_LADDER_MM.flatMap((clearance) => [
+          `Latch ${clearance.toFixed(2)} spring`,
+          `Latch ${clearance.toFixed(2)} catch`,
+        ]),
       ]);
       expect(kit.flatMap((p) => p.bodies).every((body) => body.toolhead === 1)).toBe(true);
     });
@@ -262,7 +267,13 @@ describe('book fit kit', () => {
     }, 60000);
 
     it.each([
-      ['mechanical', 'book_fit_kit_mechanical', 11, [1], undefined],
+      [
+        'mechanical',
+        'book_fit_kit_mechanical',
+        1 + 2 * (BOOK_FIT_PIN_BORE_LADDER_MM.length + BOOK_FIT_LATCH_LADDER_MM.length),
+        [1],
+        undefined,
+      ],
       ['color', 'book_fit_kit_color', 1, [1, 2, 3, 4], [2, 3, 4, 1]],
     ] as const)(
       'writes the %s kit as one plate of pieces',

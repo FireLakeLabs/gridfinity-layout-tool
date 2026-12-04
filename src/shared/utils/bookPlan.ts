@@ -22,8 +22,7 @@ import {
   BOOK_HINGE_LEAF_EDGE_MM,
   BOOK_HINGE_PIN_DIAMETER_MM,
   BOOK_MAGNET_POCKET_EXTRA_DEPTH_MM,
-  BOOK_MAGNET_SIZES,
-  DEFAULT_BOOK_FIT_PROFILE,
+  bookInlayDepthMm,
 } from '@/shared/constants/bookFit';
 import type { BookFitProfile, BookMagnetSize } from '@/shared/constants/bookFit';
 import {
@@ -38,13 +37,15 @@ import {
   BOOK_PAPER_WALL_MM,
 } from '@/shared/constants/bookShell';
 import { GRIDFINITY_SPEC } from '@/shared/printSettings/gridfinityGeometry';
-import {
-  BOOK_COLUMNS_RANGE,
-  BOOK_HEIGHT_UNITS_RANGE,
-  BOOK_ROWS_RANGE,
-  DEFAULT_BOOK_STRUCTURE,
-} from '@/shared/types/book';
-import type { BookPieceId, BookStructure } from '@/shared/types/book';
+import { magnetPositionsForCell } from '@/shared/generation/magnetPositions';
+import { HALF_BIN_SCALE } from '@/core/constants';
+import { DEFAULT_BOOK_STRUCTURE } from '@/shared/types/book';
+import type { BookPieceId, BookStructure, BookTextRole } from '@/shared/types/book';
+import { resolveBookJacketPlan, BOOK_JACKET_MARGIN_MM } from './bookJacketPlan';
+import type { BookJacketPlan } from './bookJacketPlan';
+import { bookMagnetSize, normalizeBookStructure } from './bookSettings';
+import { planBookLatch } from './bookLatchPlan';
+import type { BookLatchPlan } from './bookLatchPlan';
 
 export interface BookRect {
   readonly xMin: number;
@@ -58,14 +59,33 @@ export interface BookPoint {
   readonly y: number;
 }
 
+export interface BookTextSlot {
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly center: BookPoint;
+  /** Rotation in print XY after mirroring the glyphs to read from the bed face. */
+  readonly angleDeg: 0 | 90;
+}
+
 export interface BookPlan {
   readonly structure: BookStructure;
+  readonly latch: BookLatchPlan | null;
   readonly fit: BookFitProfile;
+  readonly inlayDepthMm: number;
+  readonly jacket: BookJacketPlan;
+  readonly textSlots: Readonly<Record<BookTextRole, BookTextSlot>>;
   /** Closed, outside: spine to fore-edge, tail to head, back cover to front. */
   readonly closedSizeMm: { readonly x: number; readonly y: number; readonly z: number };
 
   readonly grid: BookRect;
+  readonly cellMm: number;
+  readonly step: number;
   readonly cells: readonly BookPoint[];
+  readonly binMagnets: {
+    readonly centers: readonly BookPoint[];
+    readonly boreDiameterMm: number;
+    readonly pocketDepthMm: number;
+  };
   /** The cavity the bins stand in. */
   readonly interior: BookRect;
   /** The walls' outer faces. The fore-edge wall is the thick one: it holds the magnets. */
@@ -122,27 +142,6 @@ export interface BookPlan {
   };
 }
 
-function clampInt(value: number, range: { readonly min: number; readonly max: number }): number {
-  if (!Number.isFinite(value)) return range.min;
-  return Math.min(range.max, Math.max(range.min, Math.round(value)));
-}
-
-export function bookMagnetSize(id: string): BookMagnetSize {
-  return BOOK_MAGNET_SIZES.find((size) => size.id === id) ?? BOOK_MAGNET_SIZES[0];
-}
-
-export function normalizeBookStructure(structure: Partial<BookStructure>): BookStructure {
-  return {
-    columns: clampInt(structure.columns ?? DEFAULT_BOOK_STRUCTURE.columns, BOOK_COLUMNS_RANGE),
-    rows: clampInt(structure.rows ?? DEFAULT_BOOK_STRUCTURE.rows, BOOK_ROWS_RANGE),
-    heightUnits: clampInt(
-      structure.heightUnits ?? DEFAULT_BOOK_STRUCTURE.heightUnits,
-      BOOK_HEIGHT_UNITS_RANGE
-    ),
-    magnetId: bookMagnetSize(structure.magnetId ?? DEFAULT_BOOK_STRUCTURE.magnetId).id,
-  };
-}
-
 /** Equal knuckles, an odd count so the lid holds both ends. */
 function knuckleLengths(spanMm: number, clearanceMm: number): readonly number[] {
   const wanted = Math.floor(spanMm / BOOK_HINGE_TARGET_KNUCKLE_MM);
@@ -159,12 +158,15 @@ function innerBoundaries(count: number, cellMm: number): readonly number[] {
 
 export function resolveBookPlan(
   input: Partial<BookStructure> = DEFAULT_BOOK_STRUCTURE,
-  fit: BookFitProfile = DEFAULT_BOOK_FIT_PROFILE
+  fitOverride?: BookFitProfile
 ): BookPlan {
   const structure = normalizeBookStructure(input);
+  const fit = fitOverride ?? structure.fit;
   // Standard Gridfinity only. A custom unit would need its own floor on how
   // small a book can be, since the hinge and the magnets do not scale.
   const cell = GRIDFINITY_SPEC.GRID_SIZE;
+  const step = structure.halfPockets ? 1 / HALF_BIN_SCALE : 1;
+  const cellMm = cell * step;
   const unit = GRIDFINITY_SPEC.HEIGHT_UNIT;
   const cover = BOOK_COVER_THICKNESS_MM;
   const magnet = bookMagnetSize(structure.magnetId);
@@ -174,9 +176,9 @@ export function resolveBookPlan(
   const halfY = (structure.rows * cell) / 2;
   const grid: BookRect = { xMin: -halfX, xMax: halfX, yMin: -halfY, yMax: halfY };
   const cells: BookPoint[] = [];
-  for (let row = 0; row < structure.rows; row++) {
-    for (let column = 0; column < structure.columns; column++) {
-      cells.push({ x: -halfX + (column + 0.5) * cell, y: -halfY + (row + 0.5) * cell });
+  for (let row = 0; row < structure.rows / step; row++) {
+    for (let column = 0; column < structure.columns / step; column++) {
+      cells.push({ x: -halfX + (column + 0.5) * cellMm, y: -halfY + (row + 0.5) * cellMm });
     }
   }
 
@@ -225,16 +227,53 @@ export function resolveBookPlan(
   const magnetX = pageBlock.xMax - BOOK_MAGNET_OUTER_SKIN_MM - bore / 2;
   const magnetY = pageBlock.yMax - BOOK_MAGNET_END_INSET_MM;
 
-  return {
+  const coverLeafMm = coverRect.xMax - axisX;
+  const spineSpanMm = frontAxisZ - backAxisZ;
+  // A 2 mm magnet leaves solid plastic between the blind bore and back-cover inlays.
+  const binMagnet = bookMagnetSize('6x2');
+  const binBore = binMagnet.diameterMm + fit.magnetBoreExtraMm;
+  const binMagnetCenters = structure.binMagnets
+    ? cells.flatMap(({ x, y }) =>
+        magnetPositionsForCell(
+          { centerX: x, centerY: y, widthUnits: step, depthUnits: step },
+          binBore / 2,
+          cell,
+          cell
+        ).map(([x, y]) => ({ x, y }))
+      )
+    : [];
+
+  const latch = structure.snapLatch
+    ? planBookLatch(pageBlock.xMax, coverRect.xMax, axisX, top, cover, fit.latchClearanceMm)
+    : null;
+
+  const shell = {
+    latch,
     structure,
     fit,
+    inlayDepthMm: bookInlayDepthMm(),
+    textSlots: textSlots(
+      coverLeafMm,
+      spineSpanMm,
+      hingeSpan,
+      magnetY - bore / 2,
+      Boolean(structure.text.title.text.trim()),
+      Boolean(structure.text.author.text.trim())
+    ),
     closedSizeMm: {
-      x: coverRect.xMax - coverRect.xMin,
+      x: (latch?.xMax ?? coverRect.xMax) - coverRect.xMin,
       y: coverRect.yMax - coverRect.yMin,
       z: top,
     },
     grid,
+    cellMm,
+    step,
     cells,
+    binMagnets: {
+      centers: binMagnetCenters,
+      boreDiameterMm: binBore,
+      pocketDepthMm: binMagnet.heightMm + BOOK_MAGNET_POCKET_EXTRA_DEPTH_MM,
+    },
     interior,
     pageBlock,
     cover: coverRect,
@@ -251,8 +290,8 @@ export function resolveBookPlan(
       boreDiameterMm: BOOK_HINGE_PIN_DIAMETER_MM + fit.pinBoreExtraMm,
       pinLengthMm: hingeSpan,
     },
-    coverLeafMm: coverRect.xMax - axisX,
-    spineSpanMm: frontAxisZ - backAxisZ,
+    coverLeafMm,
+    spineSpanMm,
     panel: {
       xMin: interior.xMin + fit.lidClearanceMm,
       xMax: interior.xMax - fit.lidClearanceMm,
@@ -265,10 +304,45 @@ export function resolveBookPlan(
       size: magnet,
       boreDiameterMm: bore,
       pocketDepthMm: magnet.heightMm + BOOK_MAGNET_POCKET_EXTRA_DEPTH_MM,
-      centers: [
-        { x: magnetX, y: -magnetY },
-        { x: magnetX, y: magnetY },
-      ],
+      centers: structure.closureMagnets
+        ? [
+            { x: magnetX, y: -magnetY },
+            { x: magnetX, y: magnetY },
+          ]
+        : [],
+    },
+  };
+  return { ...shell, jacket: resolveBookJacketPlan(shell) };
+}
+
+function textSlots(
+  coverLeafMm: number,
+  spineSpanMm: number,
+  lengthMm: number,
+  magnetNearEdgeMm: number,
+  hasTitle: boolean,
+  hasAuthor: boolean
+): BookPlan['textSlots'] {
+  // Keep inlays out of the hinge leaf, edge rounds and the lid's corner bores.
+  const inset = BOOK_JACKET_MARGIN_MM;
+  const lidLeft = BOOK_HINGE_LEAF_EDGE_MM + inset;
+  const lidRight = coverLeafMm - inset;
+  const nearEnd = Math.min(lengthMm / 2 - inset, magnetNearEdgeMm - inset);
+  const hasBoth = hasTitle && hasAuthor;
+  const frontSlot = (yMin: number, yMax: number): BookTextSlot => ({
+    widthMm: lidRight - lidLeft,
+    heightMm: yMax - yMin,
+    center: { x: (lidLeft + lidRight) / 2, y: (yMin + yMax) / 2 },
+    angleDeg: 0,
+  });
+  return {
+    title: frontSlot(-nearEnd, hasBoth ? 0 : nearEnd),
+    author: frontSlot(hasBoth ? inset : -nearEnd, nearEnd),
+    spineText: {
+      widthMm: lengthMm - 2 * inset,
+      heightMm: spineSpanMm - 2 * (BOOK_HINGE_LEAF_EDGE_MM + inset),
+      center: { x: -spineSpanMm / 2, y: 0 },
+      angleDeg: 90,
     },
   };
 }
@@ -280,7 +354,12 @@ export function bookPrintFootprints(plan: BookPlan): { readonly [P in BookPieceI
   // A knuckle reaches past its axis to the flat that lies in the next piece's outer face.
   const reach = BOOK_HINGE_AXIS_Z_MM;
   return {
-    base: plan.cover,
+    base: plan.latch
+      ? {
+          ...plan.cover,
+          xMax: plan.latch.xMax,
+        }
+      : plan.cover,
     spine: { xMin: -plan.spineSpanMm - reach, xMax: reach, yMin, yMax },
     lid: { xMin: -reach, xMax: plan.coverLeafMm, yMin, yMax },
   };

@@ -32,6 +32,8 @@ type Shorthand = (...args: unknown[]) => Promise<unknown>;
 export interface DbAccessorOptions {
   readonly name: string;
   readonly version: number;
+  /** A newer schema whose stores and indexes are known to be compatible. */
+  readonly compatibleVersion?: number;
   readonly upgrade: UpgradeCallback;
   /**
    * Resolve `null` instead of rejecting when the database cannot be opened
@@ -189,11 +191,9 @@ export function createDbAccessor(options: DbAccessorOptions): DbAccessor<IDBPDat
   const views = new WeakMap<IDBPDatabase, IDBPDatabase>();
   const connections = new WeakMap<IDBPDatabase, IDBPDatabase>();
 
-  async function open(): Promise<IDBPDatabase | null> {
-    const openedAt = generation;
-    let db: IDBPDatabase;
+  async function connect(): Promise<IDBPDatabase> {
     try {
-      db = await openDB(name, version, {
+      return await openDB(name, version, {
         upgrade(database: IDBPDatabase | undefined, oldVersion, newVersion, transaction, event) {
           transaction.done.catch(() => undefined);
           // WebKit can run this after the version change aborts, with the
@@ -210,6 +210,21 @@ export function createDbAccessor(options: DbAccessorOptions): DbAccessor<IDBPDat
           upgrade(database, oldVersion, newVersion, transaction, event);
         },
       });
+    } catch (error: unknown) {
+      if (options.compatibleVersion !== undefined && errorName(error) === 'VersionError') {
+        const existing = await openDB(name);
+        if (existing.version === options.compatibleVersion) return existing;
+        existing.close();
+      }
+      throw error;
+    }
+  }
+
+  async function open(): Promise<IDBPDatabase | null> {
+    const openedAt = generation;
+    let db: IDBPDatabase;
+    try {
+      db = await connect();
     } catch (error: unknown) {
       if (!onUnavailable) throw error;
       if (openedAt === generation) unavailable = true;

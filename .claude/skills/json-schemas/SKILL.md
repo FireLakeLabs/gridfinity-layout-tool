@@ -1,6 +1,6 @@
 ---
 name: json-schemas
-description: 'Hand-authoring or editing the two user-facing JSON documents: layout files (drawer, grid, layers, bins, baseplateParams, linkedDesigns) and bin design files (the gridfinity-bin-design wrapper around BinParams). Covers validating a file before import, the cross-field rules JSON Schema cannot express, the unit and orientation traps that produce valid-but-wrong files, and how to change a schema without breaking its four drift guards. Load when writing a layout or design JSON by hand, when an import is rejected, or when adding a field to Layout, Bin, or BinParams.'
+description: 'Hand-authoring or editing the user-facing JSON documents: layout files (drawer, grid, layers, bins, baseplateParams, linkedDesigns) and bin design files (the gridfinity-bin-design wrapper around BinParams). Covers validating a file before import, the cross-field rules JSON Schema cannot express, the unit and orientation traps that produce valid-but-wrong files, and how to change a schema without breaking its four drift guards. Load when writing a layout or design JSON by hand, when an import is rejected, or when adding a field to Layout, BinParams, or a book design.'
 ---
 
 # JSON schemas
@@ -8,7 +8,7 @@ description: 'Hand-authoring or editing the two user-facing JSON documents: layo
 ## When to use
 
 - Writing or editing a layout `.json` or bin design `.json` by hand, rather than
-  through the app.
+  through the app. For books or series, read `docs/schemas/book-design.md`.
 - An import fails and you need to know which layer rejected it and why.
 - You added, removed, or retyped a field on `Layout`, `Drawer`, `Layer`,
   `Bin`, `BinParams`, or any of their sub-configs, and `pnpm run typecheck` or a
@@ -107,6 +107,8 @@ failure rather than working around it.
    `docs/schemas/`.
 5. **Export parity** (`designExport.test.ts`) validates `exportDesignJSON`
    output. A new union branch (`'auto'`, `null`) needs a fixture value.
+
+The book design schema is generated from the importer’s Zod definitions. Edit those definitions, regenerate, and run the same guards.
 
 Then update `docs/schemas/examples/` if the change affects them, and re-run
 `pnpm run validate:json docs/schemas/examples`.

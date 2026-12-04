@@ -21,7 +21,8 @@ import {
   DEFAULT_BOOK_STRUCTURE,
 } from '@/shared/types/book';
 import type { BookStructure } from '@/shared/types/book';
-import { bookPrintFootprints, normalizeBookStructure, resolveBookPlan } from './bookPlan';
+import { bookPrintFootprints, resolveBookPlan } from './bookPlan';
+import { normalizeBookStructure } from './bookSettings';
 
 function everyStructure(): BookStructure[] {
   const all: BookStructure[] = [];
@@ -29,7 +30,7 @@ function everyStructure(): BookStructure[] {
     for (let rows = BOOK_ROWS_RANGE.min; rows <= BOOK_ROWS_RANGE.max; rows++) {
       for (const heightUnits of [BOOK_HEIGHT_UNITS_RANGE.min, 5, BOOK_HEIGHT_UNITS_RANGE.max]) {
         for (const magnet of BOOK_MAGNET_SIZES) {
-          all.push({ columns, rows, heightUnits, magnetId: magnet.id });
+          all.push({ ...DEFAULT_BOOK_STRUCTURE, columns, rows, heightUnits, magnetId: magnet.id });
         }
       }
     }
@@ -83,6 +84,16 @@ describe('resolveBookPlan', () => {
     expect(resolveBookPlan({ magnetId: '6x2' }).magnets.pocketDepthMm).toBeCloseTo(2.2, 9);
   });
 
+  it.each(BOOK_MAGNET_SIZES)('keeps the texture below the $id closure bores', ({ id }) => {
+    const jacket = { ...DEFAULT_BOOK_STRUCTURE.jacket, pageTexture: true };
+    const plan = resolveBookPlan({ magnetId: id, jacket });
+    const { levels, depth } = plan.jacket.pages;
+    expect(levels.length).toBeGreaterThan(0);
+    expect(Math.max(...levels) + depth).toBeLessThanOrEqual(
+      plan.z.wallTop - plan.magnets.pocketDepthMm
+    );
+  });
+
   it('takes its clearances from the fit profile', () => {
     const loose = resolveBookPlan(DEFAULT_BOOK_STRUCTURE, {
       ...DEFAULT_BOOK_FIT_PROFILE,
@@ -102,6 +113,7 @@ describe('resolveBookPlan', () => {
     expect(
       normalizeBookStructure({ columns: 0, rows: 99, heightUnits: 2.6, magnetId: 'none' })
     ).toEqual({
+      ...DEFAULT_BOOK_STRUCTURE,
       columns: BOOK_COLUMNS_RANGE.min,
       rows: BOOK_ROWS_RANGE.max,
       heightUnits: 3,

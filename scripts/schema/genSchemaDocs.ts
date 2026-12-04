@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { formatWithRepoConfig } from '../lib/formatWithRepoConfig';
 import {
   BIN_DESIGN_SCHEMA_FILE,
+  BOOK_DESIGN_SCHEMA_FILE,
   LAYOUT_SCHEMA_FILE,
   defsOf,
   isRecord,
@@ -35,9 +36,11 @@ export function schemaIndex(): Map<string, Record<string, unknown>> {
   const index = new Map<string, Record<string, unknown>>();
   const layout = readSchema(LAYOUT_SCHEMA_FILE);
   const binDesign = readSchema(BIN_DESIGN_SCHEMA_FILE);
-  for (const doc of [binDesign, layout]) {
+  const bookDesign = readSchema(BOOK_DESIGN_SCHEMA_FILE);
+  for (const doc of [binDesign, layout, bookDesign]) {
     for (const [name, def] of Object.entries(defsOf(doc))) index.set(name, def);
   }
+  index.set('root:book-design.schema.json', bookDesign);
   index.set('root:layout.schema.json', layout);
   index.set('root:bin-design.schema.json', binDesign);
   return index;
@@ -88,7 +91,8 @@ function renderType(subschema: unknown): string {
   if (Array.isArray(subschema.enum)) {
     return subschema.enum.map((v) => `\`${JSON.stringify(v)}\``).join(' \\| ');
   }
-  if (Array.isArray(subschema.oneOf)) return subschema.oneOf.map(renderType).join(' \\| ');
+  const union = subschema.oneOf ?? subschema.anyOf;
+  if (Array.isArray(union)) return union.map(renderType).join(' \\| ');
   if (subschema.type === 'array') return `${renderType(subschema.items)}[]`;
   if (Array.isArray(subschema.type))
     return subschema.type.map((t) => `\`${String(t)}\``).join(' \\| ');

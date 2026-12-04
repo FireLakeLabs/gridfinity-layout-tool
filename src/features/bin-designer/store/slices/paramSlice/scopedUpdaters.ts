@@ -5,6 +5,7 @@
  * directly instead of pushing history.
  */
 
+import { bookGeometryKey } from '@/shared/utils/bookGeometryKey';
 import type {
   BaseConfig,
   LabelTabConfig,
@@ -92,9 +93,13 @@ export function createScopedUpdaters(set: Set) {
         const { structure, envelope } = state;
         if (structure?.kind !== 'book' || !envelope) return;
         const next = bookItemStructure({ ...structure, ...partial });
-        const unchanged = BOOK_STRUCTURE_KEYS.every((key) => next[key] === structure[key]);
+        const unchanged = BOOK_STRUCTURE_KEYS.every(
+          (key) => JSON.stringify(next[key]) === JSON.stringify(structure[key])
+        );
         if (unchanged) return;
-        pushHistoryEntry(state);
+        pushHistoryEntry(state, {
+          affectsGeometry: bookGeometryKey(next) !== bookGeometryKey(structure),
+        });
         state.structure = next;
         // A book's cells are its footprint, so the envelope follows the structure.
         envelope.width = next.columns;

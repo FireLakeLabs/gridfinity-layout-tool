@@ -1,6 +1,9 @@
 {
   "maxShortValueLength": 3,
   "keys": [
+    "binDesigner.type.font.source-serif",
+    "binDesigner.type.font.source-serif-italic",
+    "bookBox.color.toolhead",
     "inspector.contents.notePlaceholder",
     "printBedInput.printerLabel",
     "binDesigner.cutouts.library.size",

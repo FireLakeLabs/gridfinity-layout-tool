@@ -123,6 +123,7 @@ export function describeRequest(message: WorkerMessage, kernel: KernelName): Gen
     case 'EXPORT_SLIDE_FIT_SAMPLE':
     case 'EXPORT_DIVIDER_FIT_SAMPLE':
     case 'EXPORT_FIT_TEST':
+    case 'EXPORT_BOOK_FIT_KIT':
       return partTags('fit_sample', tag);
     default:
       return null;

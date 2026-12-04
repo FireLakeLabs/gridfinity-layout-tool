@@ -5,6 +5,7 @@
  * the registry to be built at runtime with access to stores and actions.
  */
 
+import type { FeatureId } from '@/core/labs';
 import type { CommandCategory } from './types';
 import { SHORTCUTS } from '@/core/constants';
 import { formatShortcutKeys } from '@/shared/utils/shortcutKeys';
@@ -47,6 +48,7 @@ export interface CommandDefinition {
     shift?: boolean;
   };
   keywords?: string[];
+  labs?: FeatureId;
 }
 
 /**
@@ -54,6 +56,13 @@ export interface CommandDefinition {
  * Actions are wired up in the CommandPalette component where stores are available.
  */
 export const COMMAND_DEFINITIONS: CommandDefinition[] = [
+  {
+    id: 'open-bookshelf',
+    labelKey: 'bookBox.shelf.title',
+    category: 'navigation',
+    labs: 'book_box',
+    keywords: ['book box', 'jacket', 'series'],
+  },
   {
     id: 'open-layout-manager',
     labelKey: 'commandPalette.openLayoutManager',

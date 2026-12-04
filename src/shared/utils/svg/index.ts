@@ -14,6 +14,7 @@ export {
   applyMatrix,
   isIdentityOrTranslate,
   multiplyMatrices,
+  svgTransformMatrix,
   resolveTransformChain,
   transformPoint,
   IDENTITY,

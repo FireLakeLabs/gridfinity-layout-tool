@@ -46,7 +46,9 @@ export type TextFontFamily =
   | 'jetbrains-mono-bold'
   | 'barlow-condensed'
   | 'poppins'
-  | 'allerta-stencil';
+  | 'allerta-stencil'
+  | 'source-serif'
+  | 'source-serif-italic';
 
 export const TEXT_FONT_FAMILIES: readonly TextFontFamily[] = [
   'atkinson',

@@ -38,14 +38,7 @@ export function applyMatrix(m: Matrix, x: number, y: number): { x: number; y: nu
   };
 }
 
-/** Parse a single SVG transform function into a matrix. */
-function parseTransformFunction(fn: string): Matrix {
-  const match = fn.trim().match(/^(\w+)\(([^)]*)\)/);
-  if (!match) return IDENTITY;
-
-  const name = match[1];
-  const args = match[2].split(/[\s,]+/).map(Number);
-
+export function svgTransformMatrix(name: string, args: readonly number[]): Matrix {
   switch (name) {
     case 'translate':
       return [1, 0, 0, 1, args[0] ?? 0, args[1] ?? 0];
@@ -86,12 +79,13 @@ function parseTransformFunction(fn: string): Matrix {
 
 /** Parse the full `transform` attribute (may contain multiple functions). */
 function parseTransformAttr(transformAttr: string): Matrix {
-  const functions = transformAttr.match(/\w+\([^)]*\)/g);
-  if (!functions) return IDENTITY;
-
   let result: Matrix = IDENTITY;
-  for (const fn of functions) {
-    result = multiplyMatrices(result, parseTransformFunction(fn));
+  for (const [, name, raw] of transformAttr.matchAll(/(\w+)\(([^)]*)\)/g)) {
+    const args = raw
+      .trim()
+      .split(/[\s,]+/)
+      .map(Number);
+    result = multiplyMatrices(result, svgTransformMatrix(name, args));
   }
   return result;
 }

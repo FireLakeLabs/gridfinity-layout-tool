@@ -38,6 +38,10 @@ Kept on purpose, although Vercel-shaped, because the app or its tests depend on 
 - `api/`: the server. It is written against Vercel's function runtime and Blob store.
 - The `@vercel/*` packages and `VercelAnalytics.tsx`. Dropping them rewrites the lockfile, which upstream changes constantly.
 
+## Designer database
+
+The designer creates upstream's v2 schema. Profiles that ran the experimental Book box v3 already have two extra indexes. The fork opens those databases at their existing version and treats the indexes as optional. When upstream first upgrades past v2, use v4 or later in the fork and run the guarded schema changes on both v2 and v3.
+
 ## Recipe: sync from upstream
 
 ```bash

@@ -1,26 +1,19 @@
-/**
- * A book box's print plates as 3MF files, written on the main thread from the
- * mesh the preview already shows. What is exported is what was looked at.
- *
- * One file per plate: a slicer moves every piece of a plain file onto its
- * first plate.
- */
-
 import { zipSync } from 'fflate';
 import { build3MFMultiPartBuffer } from './threemfMultiPart';
 import type { ThreeMFPiece } from './threemfMultiPart';
 import {
-  BOOK_BODY_NAMES,
+  bookBodyName,
   BOOK_PIECE_FILE_SUFFIX,
   BOOK_PIECE_NAMES,
   bookFileStem,
   listBookBodies,
 } from '@/shared/utils/bookBodies';
+import { bookFirstLayer } from '@/shared/utils/bookFirstLayer';
 import { bookTriangleSoup } from '@/shared/utils/bookMesh';
 import type { BookPartMesh } from '@/shared/utils/bookMesh';
 import { bookPlacementMove } from '@/shared/utils/bookMoves';
 import type { BookPlan } from '@/shared/utils/bookPlan';
-import type { BookPlate, BookPlateLayout } from '@/shared/utils/bookPlates';
+import type { BookBedSize, BookPlate, BookPlateLayout } from '@/shared/utils/bookPlates';
 
 export interface BookPlateFile {
   readonly fileName: string;
@@ -30,7 +23,7 @@ export interface BookPlateFile {
 /** `parts` are the book's bodies in `listBookBodies` order, each in its printed frame. */
 export function bookPlatePieces(
   plan: BookPlan,
-  parts: readonly BookPartMesh[],
+  parts: readonly Pick<BookPartMesh, 'vertices' | 'indices'>[],
   plate: BookPlate
 ): ThreeMFPiece[] {
   const bodies = listBookBodies(plan.structure);
@@ -45,7 +38,7 @@ export function bookPlatePieces(
         body.piece === placement.piece
           ? [
               {
-                name: BOOK_BODY_NAMES[body.role],
+                name: bookBodyName(body.role, plan.structure),
                 extruder: body.toolhead,
                 ...bookTriangleSoup(parts[index].vertices, parts[index].indices, move),
               },
@@ -58,8 +51,9 @@ export function bookPlatePieces(
 
 export function buildBookPlateFiles(
   plan: BookPlan,
-  parts: readonly BookPartMesh[],
-  layout: BookPlateLayout
+  parts: readonly Pick<BookPartMesh, 'vertices' | 'indices'>[],
+  layout: BookPlateLayout,
+  bed?: BookBedSize
 ): BookPlateFile[] {
   const stem = bookFileStem(plan.structure);
   return layout.plates.map((plate) => {
@@ -69,7 +63,14 @@ export function buildBookPlateFiles(
         : `_${plate.placements.map((p) => BOOK_PIECE_FILE_SUFFIX[p.piece]).join('_')}`;
     return {
       fileName: `${stem}${suffix}.3mf`,
-      data: build3MFMultiPartBuffer(bookPlatePieces(plan, parts, plate), { name: 'Book box' }),
+      data: build3MFMultiPartBuffer(bookPlatePieces(plan, parts, plate), {
+        name: 'Book box',
+        bedCenter: bed && { x: bed.x / 2, y: bed.y / 2 },
+        firstLayerOrder: bookFirstLayer(
+          plan.structure,
+          plate.placements.map((p) => p.piece)
+        ).order,
+      }),
     };
   });
 }

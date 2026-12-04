@@ -1,3 +1,4 @@
+import { BookFromSelectionButton } from '@/shared/components/BookFromSelectionButton/BookFromSelectionButton';
 import { Suspense, useState } from 'react';
 import { STAGING_ID, DEFAULT_CATEGORY_COLOR, CONSTRAINTS } from '@/core/constants';
 import { getGridBins } from '@/shared/utils';
@@ -378,6 +379,7 @@ export function MultiBinInspector({ inspector, variant, onClose }: MultiBinInspe
           </Button>
         </div>
 
+        <BookFromSelectionButton layout={layout} bins={selectedBins} />
         {showBento && (
           <Suspense fallback={null}>
             <MakeBentoDialog open onClose={() => setShowBento(false)} />

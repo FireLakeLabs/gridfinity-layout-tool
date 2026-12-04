@@ -4,13 +4,15 @@
  */
 
 import type { BookBodyInfo, BookRigidGroup } from '@/shared/types/book';
-import { listBookBodies } from './bookBodies';
+import { listBookShellBodies } from './bookBodies';
 import { splitBookMesh } from './bookMesh';
 import type { BookPartMesh } from './bookMesh';
-import { applyBookMove, bookGroupMove } from './bookMoves';
+import { applyBookMove, bookGroupMove, bookPlateCentres } from './bookMoves';
 import type { BookMove, BookView } from './bookMoves';
 import type { BookPlan } from './bookPlan';
 import { planBookPlates } from './bookPlates';
+import { planFilledBookPlates } from './bookBinPlates';
+import type { FilledBookPlates } from './bookBinPlates';
 import type { BookBedSize } from './bookPlates';
 import { buildBookProxyMesh } from './bookProxy';
 
@@ -28,7 +30,21 @@ export interface BookBounds {
  */
 const BOOK_MESH_MATCH_TOLERANCE_MM = 3;
 
+// Three's edge extraction welds and sorts triangles synchronously on the UI thread.
+const BOOK_PREVIEW_EDGE_TRIANGLES = 10_000;
+
+export function shouldOutlineBookMesh(parts: readonly BookPartMesh[]): boolean {
+  return (
+    parts.reduce((triangles, part) => triangles + part.indices.length / 3, 0) <=
+    BOOK_PREVIEW_EDGE_TRIANGLES
+  );
+}
+
+const partBounds = new WeakMap<BookPartMesh, BookBounds>();
+
 export function bookPartBounds(part: BookPartMesh): BookBounds {
+  const cached = partBounds.get(part);
+  if (cached) return cached;
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
   const { vertices } = part;
@@ -39,7 +55,9 @@ export function bookPartBounds(part: BookPartMesh): BookBounds {
       if (value > max[axis]) max[axis] = value;
     }
   }
-  return { min: [min[0], min[1], min[2]], max: [max[0], max[1], max[2]] };
+  const bounds: BookBounds = { min: [min[0], min[1], min[2]], max: [max[0], max[1], max[2]] };
+  partBounds.set(part, bounds);
+  return bounds;
 }
 
 /**
@@ -90,6 +108,25 @@ export function bookViewBounds(
   return { min: [min[0], min[1], min[2]], max: [max[0], max[1], max[2]] };
 }
 
+export function bookPrintViewBounds(
+  bounds: BookBounds,
+  layout: FilledBookPlates,
+  bed: BookBedSize,
+  binHeight: number
+): BookBounds {
+  if (layout.bins.length === 0) return bounds;
+  const [first] = bookPlateCentres(layout.view, bed);
+  const halfSpan = bed.x / 2 - first;
+  return {
+    min: [Math.min(bounds.min[0], -halfSpan), Math.min(bounds.min[1], -bed.y / 2), 0],
+    max: [
+      Math.max(bounds.max[0], halfSpan),
+      Math.max(bounds.max[1], bed.y / 2),
+      Math.max(bounds.max[2], binHeight),
+    ],
+  };
+}
+
 /**
  * A box about the Z axis, standing on the floor, that holds `bounds`: the
  * shape the designer's camera presets and thumbnails frame.
@@ -112,10 +149,14 @@ export function bookViewFramingBoxMm(
   view: BookView,
   bed: BookBedSize
 ): ReturnType<typeof bookFramingBoxMm> {
-  const bodies = listBookBodies(plan.structure);
-  const layout = planBookPlates(plan, bed);
+  const bodies = listBookShellBodies(plan.structure);
+  const filled = view.pose === 'plate' ? planFilledBookPlates(plan, bed) : null;
+  const layout = filled?.view ?? planBookPlates(plan, bed);
   const parts = splitBookMesh(buildBookProxyMesh(plan), bodies.length) ?? [];
+  const bounds = bookViewBounds(parts, bodies, (group) =>
+    bookGroupMove(plan, group, view, layout, bed)
+  );
   return bookFramingBoxMm(
-    bookViewBounds(parts, bodies, (group) => bookGroupMove(plan, group, view, layout, bed))
+    filled ? bookPrintViewBounds(bounds, filled, bed, plan.z.binTop - plan.z.pocketFloor) : bounds
   );
 }

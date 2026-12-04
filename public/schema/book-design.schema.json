@@ -1,0 +1,1027 @@
+{
+  "$id": "https://gridfinitylayouttool.com/schema/book-design.schema.json",
+  "title": "Gridfinity book box design or series",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/BookDesign"
+    },
+    {
+      "$ref": "#/$defs/BookSeries"
+    }
+  ],
+  "$defs": {
+    "BookDesign": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "gridfinity-book-design"
+        },
+        "$schema": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string",
+          "const": "1.0"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "structure": {
+          "$ref": "#/$defs/BookItem"
+        }
+      },
+      "required": ["type", "version", "name", "structure"],
+      "additionalProperties": false
+    },
+    "BookItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "book"
+        },
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6,
+          "x-constant": {
+            "minimum": "BOOK_COLUMNS_RANGE.min",
+            "maximum": "BOOK_COLUMNS_RANGE.max"
+          }
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 7,
+          "x-constant": {
+            "minimum": "BOOK_ROWS_RANGE.min",
+            "maximum": "BOOK_ROWS_RANGE.max"
+          }
+        },
+        "heightUnits": {
+          "type": "integer",
+          "minimum": 3,
+          "maximum": 9,
+          "x-constant": {
+            "minimum": "BOOK_HEIGHT_UNITS_RANGE.min",
+            "maximum": "BOOK_HEIGHT_UNITS_RANGE.max"
+          }
+        },
+        "magnetId": {
+          "type": "string",
+          "enum": ["4x3", "6x2", "6x3"]
+        },
+        "closureMagnets": {
+          "default": true,
+          "type": "boolean"
+        },
+        "snapLatch": {
+          "default": false,
+          "type": "boolean"
+        },
+        "volume": {
+          "default": "",
+          "type": "string",
+          "maxLength": 12
+        },
+        "fit": {
+          "default": {
+            "knuckleGapMm": 0.2,
+            "pinBoreExtraMm": 0.15,
+            "magnetBoreExtraMm": 0.2,
+            "lidClearanceMm": 0.3,
+            "padGapMm": 0.5,
+            "latchClearanceMm": 0.25
+          },
+          "$ref": "#/$defs/BookFit"
+        },
+        "colors": {
+          "default": {
+            "1": "#3d5a80",
+            "2": "#e9e1cd",
+            "3": "#f7f2e8",
+            "4": "#d9a441"
+          },
+          "$ref": "#/$defs/BookColors"
+        },
+        "toolheads": {
+          "default": {
+            "backCover": 1,
+            "pageBlock": 1,
+            "frontCover": 1,
+            "lidPanel": 1,
+            "spine": 1,
+            "title": 1,
+            "author": 1,
+            "spineText": 1
+          },
+          "$ref": "#/$defs/BookToolheads"
+        },
+        "text": {
+          "default": {
+            "title": {
+              "text": "",
+              "capHeightMm": 8
+            },
+            "author": {
+              "text": "",
+              "capHeightMm": 6
+            },
+            "spineText": {
+              "text": "",
+              "capHeightMm": 6
+            }
+          },
+          "$ref": "#/$defs/BookText"
+        },
+        "jacket": {
+          "default": {
+            "decorations": [],
+            "bands": null,
+            "pageTexture": false
+          },
+          "$ref": "#/$defs/BookJacket"
+        },
+        "halfPockets": {
+          "default": false,
+          "type": "boolean"
+        },
+        "binMagnets": {
+          "default": false,
+          "type": "boolean"
+        },
+        "bins": {
+          "default": [],
+          "maxItems": 168,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BookBin"
+          }
+        }
+      },
+      "required": ["kind", "schemaVersion", "columns", "rows", "heightUnits", "magnetId"],
+      "additionalProperties": false
+    },
+    "BookFit": {
+      "type": "object",
+      "properties": {
+        "knuckleGapMm": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 0.5,
+          "x-constant": {
+            "minimum": "BOOK_FIT_RANGES.knuckleGapMm.min",
+            "maximum": "BOOK_FIT_RANGES.knuckleGapMm.max"
+          }
+        },
+        "pinBoreExtraMm": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 0.55,
+          "x-constant": {
+            "minimum": "BOOK_FIT_RANGES.pinBoreExtraMm.min",
+            "maximum": "BOOK_FIT_RANGES.pinBoreExtraMm.max"
+          }
+        },
+        "magnetBoreExtraMm": {
+          "type": "number",
+          "minimum": -0.1,
+          "maximum": 0.4,
+          "x-constant": {
+            "minimum": "BOOK_FIT_RANGES.magnetBoreExtraMm.min",
+            "maximum": "BOOK_FIT_RANGES.magnetBoreExtraMm.max"
+          }
+        },
+        "lidClearanceMm": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 0.8,
+          "x-constant": {
+            "minimum": "BOOK_FIT_RANGES.lidClearanceMm.min",
+            "maximum": "BOOK_FIT_RANGES.lidClearanceMm.max"
+          }
+        },
+        "padGapMm": {
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 1.5,
+          "x-constant": {
+            "minimum": "BOOK_FIT_RANGES.padGapMm.min",
+            "maximum": "BOOK_FIT_RANGES.padGapMm.max"
+          }
+        },
+        "latchClearanceMm": {
+          "default": 0.25,
+          "x-constant": {
+            "minimum": "BOOK_FIT_RANGES.latchClearanceMm.min",
+            "maximum": "BOOK_FIT_RANGES.latchClearanceMm.max"
+          },
+          "type": "number",
+          "minimum": 0.15,
+          "maximum": 0.5
+        }
+      },
+      "required": [
+        "knuckleGapMm",
+        "pinBoreExtraMm",
+        "magnetBoreExtraMm",
+        "lidClearanceMm",
+        "padGapMm"
+      ],
+      "additionalProperties": false
+    },
+    "BookColors": {
+      "type": "object",
+      "properties": {
+        "1": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "2": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "3": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "4": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        }
+      },
+      "required": ["1", "2", "3", "4"],
+      "additionalProperties": false
+    },
+    "BookToolheads": {
+      "type": "object",
+      "properties": {
+        "backCover": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        },
+        "pageBlock": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        },
+        "frontCover": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        },
+        "lidPanel": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        },
+        "spine": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        },
+        "title": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        },
+        "author": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        },
+        "spineText": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        }
+      },
+      "required": [
+        "backCover",
+        "pageBlock",
+        "frontCover",
+        "lidPanel",
+        "spine",
+        "title",
+        "author",
+        "spineText"
+      ],
+      "additionalProperties": false
+    },
+    "BookText": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "$ref": "#/$defs/BookTextSetting"
+        },
+        "author": {
+          "$ref": "#/$defs/BookTextSetting"
+        },
+        "spineText": {
+          "$ref": "#/$defs/BookTextSetting"
+        }
+      },
+      "required": ["title", "author", "spineText"],
+      "additionalProperties": false
+    },
+    "BookTextSetting": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 80,
+          "x-constant": {
+            "maxLength": "BOOK_TEXT_MAX_LENGTH"
+          }
+        },
+        "capHeightMm": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 24,
+          "x-constant": {
+            "minimum": "BOOK_TEXT_CAP_RANGE.min",
+            "maximum": "BOOK_TEXT_CAP_RANGE.max"
+          }
+        },
+        "font": {
+          "type": "string",
+          "enum": [
+            "atkinson",
+            "atkinson-bold",
+            "jetbrains-mono",
+            "jetbrains-mono-bold",
+            "barlow-condensed",
+            "poppins",
+            "allerta-stencil",
+            "source-serif",
+            "source-serif-italic"
+          ]
+        },
+        "placement": {
+          "$ref": "#/$defs/BookPlacement"
+        }
+      },
+      "required": ["text", "capHeightMm"],
+      "additionalProperties": false
+    },
+    "BookPlacement": {
+      "type": "object",
+      "properties": {
+        "face": {
+          "type": "string",
+          "enum": ["backCover", "spine", "frontCover"]
+        },
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "turn": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 0
+            },
+            {
+              "type": "number",
+              "const": 90
+            }
+          ]
+        }
+      },
+      "required": ["face", "x", "y", "turn"],
+      "additionalProperties": false
+    },
+    "BookJacket": {
+      "type": "object",
+      "properties": {
+        "decorations": {
+          "maxItems": 16,
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/BookTextDecoration"
+              },
+              {
+                "$ref": "#/$defs/BookArtDecoration"
+              },
+              {
+                "$ref": "#/$defs/BookMarkDecoration"
+              }
+            ]
+          },
+          "x-constant": {
+            "maxItems": "BOOK_DECORATION_LIMIT"
+          }
+        },
+        "bands": {
+          "anyOf": [
+            {
+              "type": "number",
+              "enum": [1, 2, 3, 4],
+              "x-constant": {
+                "enum": "BOOK_TOOLHEADS"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pageTexture": {
+          "type": "boolean"
+        }
+      },
+      "required": ["decorations", "bands", "pageTexture"],
+      "additionalProperties": false
+    },
+    "BookTextDecoration": {
+      "type": "object",
+      "properties": {
+        "face": {
+          "type": "string",
+          "enum": ["backCover", "spine", "frontCover"]
+        },
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "turn": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 0
+            },
+            {
+              "type": "number",
+              "const": 90
+            }
+          ]
+        },
+        "toolhead": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        },
+        "kind": {
+          "type": "string",
+          "const": "text"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 80,
+          "x-constant": {
+            "maxLength": "BOOK_TEXT_MAX_LENGTH"
+          }
+        },
+        "capHeightMm": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 24,
+          "x-constant": {
+            "minimum": "BOOK_TEXT_CAP_RANGE.min",
+            "maximum": "BOOK_TEXT_CAP_RANGE.max"
+          }
+        },
+        "font": {
+          "type": "string",
+          "enum": [
+            "atkinson",
+            "atkinson-bold",
+            "jetbrains-mono",
+            "jetbrains-mono-bold",
+            "barlow-condensed",
+            "poppins",
+            "allerta-stencil",
+            "source-serif",
+            "source-serif-italic"
+          ]
+        }
+      },
+      "required": ["face", "x", "y", "turn", "toolhead", "kind", "text", "capHeightMm"],
+      "additionalProperties": false
+    },
+    "BookArtDecoration": {
+      "type": "object",
+      "properties": {
+        "face": {
+          "type": "string",
+          "enum": ["backCover", "spine", "frontCover"]
+        },
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "turn": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 0
+            },
+            {
+              "type": "number",
+              "const": 90
+            }
+          ]
+        },
+        "toolhead": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        },
+        "kind": {
+          "type": "string",
+          "const": "art"
+        },
+        "sizeMm": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 300,
+          "x-constant": {
+            "maximum": "BOOK_ART_MAX_MM"
+          }
+        },
+        "regions": {
+          "minItems": 1,
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BookArtRegion"
+          },
+          "x-constant": {
+            "maxItems": "BOOK_ART_REGION_LIMIT"
+          }
+        }
+      },
+      "required": ["face", "x", "y", "turn", "toolhead", "kind", "sizeMm", "regions"],
+      "additionalProperties": false
+    },
+    "BookArtRegion": {
+      "type": "object",
+      "properties": {
+        "outer": {
+          "minItems": 3,
+          "maxItems": 640,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BookArtPoint"
+          }
+        },
+        "holes": {
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "minItems": 3,
+            "maxItems": 640,
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/BookArtPoint"
+            }
+          }
+        }
+      },
+      "required": ["outer", "holes"],
+      "additionalProperties": false
+    },
+    "BookArtPoint": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": ["x", "y"],
+      "additionalProperties": false
+    },
+    "BookMarkDecoration": {
+      "type": "object",
+      "properties": {
+        "face": {
+          "type": "string",
+          "enum": ["backCover", "spine", "frontCover"]
+        },
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "turn": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 0
+            },
+            {
+              "type": "number",
+              "const": 90
+            }
+          ]
+        },
+        "toolhead": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["frame", "guards", "rule"]
+        },
+        "scale": {
+          "type": "number",
+          "minimum": 15,
+          "maximum": 100
+        }
+      },
+      "required": ["face", "x", "y", "turn", "toolhead", "kind", "scale"],
+      "additionalProperties": false
+    },
+    "BookBin": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 6,
+          "multipleOf": 0.5
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 7,
+          "multipleOf": 0.5
+        },
+        "width": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 7,
+          "multipleOf": 0.5
+        },
+        "depth": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 7,
+          "multipleOf": 0.5
+        },
+        "height": {
+          "type": "number",
+          "minimum": 2,
+          "maximum": 9
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 24,
+          "x-constant": {
+            "maxLength": "CONSTRAINTS.LABEL_MAX_LENGTH"
+          }
+        },
+        "toolhead": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        }
+      },
+      "required": ["id", "x", "y", "width", "depth", "height", "label", "toolhead"],
+      "additionalProperties": false
+    },
+    "BookSeries": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "gridfinity-book-series"
+        },
+        "$schema": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string",
+          "const": "1.0"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "rootIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "books": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BookSeriesEntry"
+          }
+        }
+      },
+      "required": ["type", "version", "name", "rootIndex", "books"],
+      "additionalProperties": false
+    },
+    "BookSeriesEntry": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "structure": {
+          "$ref": "#/$defs/BookItem"
+        },
+        "overrides": {
+          "$ref": "#/$defs/BookOverrides"
+        }
+      },
+      "required": ["name", "structure"],
+      "additionalProperties": false
+    },
+    "BookOverrides": {
+      "type": "object",
+      "properties": {
+        "decorations": {
+          "maxItems": 16,
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/BookTextDecoration"
+              },
+              {
+                "$ref": "#/$defs/BookArtDecoration"
+              },
+              {
+                "$ref": "#/$defs/BookMarkDecoration"
+              }
+            ]
+          },
+          "x-constant": {
+            "maxItems": "BOOK_DECORATION_LIMIT"
+          }
+        },
+        "bands": {
+          "anyOf": [
+            {
+              "type": "number",
+              "enum": [1, 2, 3, 4],
+              "x-constant": {
+                "enum": "BOOK_TOOLHEADS"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pageTexture": {
+          "type": "boolean"
+        },
+        "fit.knuckleGapMm": {
+          "x-constant": {
+            "minimum": "BOOK_FIT_RANGES.knuckleGapMm.min",
+            "maximum": "BOOK_FIT_RANGES.knuckleGapMm.max"
+          },
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 0.5
+        },
+        "fit.pinBoreExtraMm": {
+          "x-constant": {
+            "minimum": "BOOK_FIT_RANGES.pinBoreExtraMm.min",
+            "maximum": "BOOK_FIT_RANGES.pinBoreExtraMm.max"
+          },
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 0.55
+        },
+        "fit.magnetBoreExtraMm": {
+          "x-constant": {
+            "minimum": "BOOK_FIT_RANGES.magnetBoreExtraMm.min",
+            "maximum": "BOOK_FIT_RANGES.magnetBoreExtraMm.max"
+          },
+          "type": "number",
+          "minimum": -0.1,
+          "maximum": 0.4
+        },
+        "fit.lidClearanceMm": {
+          "x-constant": {
+            "minimum": "BOOK_FIT_RANGES.lidClearanceMm.min",
+            "maximum": "BOOK_FIT_RANGES.lidClearanceMm.max"
+          },
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 0.8
+        },
+        "fit.padGapMm": {
+          "x-constant": {
+            "minimum": "BOOK_FIT_RANGES.padGapMm.min",
+            "maximum": "BOOK_FIT_RANGES.padGapMm.max"
+          },
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 1.5
+        },
+        "fit.latchClearanceMm": {
+          "x-constant": {
+            "minimum": "BOOK_FIT_RANGES.latchClearanceMm.min",
+            "maximum": "BOOK_FIT_RANGES.latchClearanceMm.max"
+          },
+          "type": "number",
+          "minimum": 0.15,
+          "maximum": 0.5
+        },
+        "color.1": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "color.2": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "color.3": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "color.4": {
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "tool.backCover": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        },
+        "tool.pageBlock": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        },
+        "tool.frontCover": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        },
+        "tool.lidPanel": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        },
+        "tool.spine": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        },
+        "tool.title": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        },
+        "tool.author": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        },
+        "tool.spineText": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        },
+        "titleStyle": {
+          "$ref": "#/$defs/BookLetteringStyle"
+        },
+        "author": {
+          "$ref": "#/$defs/BookTextSetting"
+        },
+        "spineStyle": {
+          "$ref": "#/$defs/BookLetteringStyle"
+        },
+        "magnetId": {
+          "type": "string",
+          "enum": ["4x3", "6x2", "6x3"]
+        },
+        "closureMagnets": {
+          "type": "boolean"
+        },
+        "snapLatch": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "BookLetteringStyle": {
+      "type": "object",
+      "properties": {
+        "capHeightMm": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 24,
+          "x-constant": {
+            "minimum": "BOOK_TEXT_CAP_RANGE.min",
+            "maximum": "BOOK_TEXT_CAP_RANGE.max"
+          }
+        },
+        "font": {
+          "type": "string",
+          "enum": [
+            "atkinson",
+            "atkinson-bold",
+            "jetbrains-mono",
+            "jetbrains-mono-bold",
+            "barlow-condensed",
+            "poppins",
+            "allerta-stencil",
+            "source-serif",
+            "source-serif-italic"
+          ]
+        },
+        "placement": {
+          "$ref": "#/$defs/BookPlacement"
+        }
+      },
+      "required": ["capHeightMm"],
+      "additionalProperties": false
+    }
+  }
+}

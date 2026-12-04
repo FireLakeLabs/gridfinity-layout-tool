@@ -17,6 +17,13 @@
  *   - `bridgeExports.ts`: the 8 export methods (delegated 1:1 from this class)
  */
 
+import type { BookBatchPlacement } from '@/shared/types/bookBatch';
+import type {
+  ExportBookBatchPlateMessage,
+  ExportBookMeshMessage,
+  PlanBookBatchMessage,
+} from './messages';
+import type { BookBedSize } from '@/shared/utils/bookPlates';
 import type {
   BinParams,
   ResolvedBaseplateParams,
@@ -77,6 +84,7 @@ import {
   exportSplitBinRange as exportSplitBinRangeImpl,
   exportBaseplate as exportBaseplateImpl,
   exportItem as exportItemImpl,
+  runExport,
   exportConnectorKey as exportConnectorKeyImpl,
   exportMargin as exportMarginImpl,
   exportConnectorSample as exportConnectorSampleImpl,
@@ -87,6 +95,7 @@ import {
   exportFitTest as exportFitTestImpl,
 } from './bridgeExports';
 import type { KernelName } from './types';
+import { EXPORT_MAX_TIMEOUT_MS } from './generationTimeout';
 import { RequestMetrics } from './requestMetrics';
 import type { WorkerResetReason } from '@/shared/generation/generationMetrics';
 
@@ -652,9 +661,43 @@ export class GenerationBridge {
   exportItem(
     item: GridfinityItem,
     format: ExportFormat,
-    options?: { tolerance?: number; angularTolerance?: number }
+    options?: { tolerance?: number; angularTolerance?: number; bookBed?: BookBedSize }
   ): Promise<BaseplateExportResult> {
     return exportItemImpl(this, item, format, options);
+  }
+
+  planBookBatch(
+    batch: Omit<PlanBookBatchMessage['payload'], 'requestId'>
+  ): Promise<readonly (readonly BookBatchPlacement[])[] | null> {
+    return runExport(this, 'export', EXPORT_MAX_TIMEOUT_MS, (requestId) => ({
+      type: 'PLAN_BOOK_BATCH',
+      payload: { ...batch, requestId },
+    }));
+  }
+
+  exportBookBatchPlate(
+    plate: Omit<ExportBookBatchPlateMessage['payload'], 'requestId'>
+  ): Promise<{ data: ArrayBuffer }> {
+    return runExport(this, 'export', EXPORT_MAX_TIMEOUT_MS, (requestId) => ({
+      type: 'EXPORT_BOOK_BATCH_PLATE',
+      payload: { ...plate, requestId },
+    }));
+  }
+
+  exportBookMesh(
+    book: Omit<ExportBookMeshMessage['payload'], 'requestId'>
+  ): Promise<{ data: ArrayBuffer; fileName: string }> {
+    return runExport(this, 'export', EXPORT_MAX_TIMEOUT_MS, (requestId) => ({
+      type: 'EXPORT_BOOK_MESH',
+      payload: { ...book, requestId },
+    }));
+  }
+
+  exportBookFitKit(): Promise<{ data: ArrayBuffer; fileName: string }> {
+    return runExport(this, 'export', EXPORT_MAX_TIMEOUT_MS, (requestId) => ({
+      type: 'EXPORT_BOOK_FIT_KIT',
+      payload: { requestId },
+    }));
   }
 
   exportConnectorKey(

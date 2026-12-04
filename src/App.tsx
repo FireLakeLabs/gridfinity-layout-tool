@@ -31,11 +31,13 @@ import { useOwnedShareSync } from '@/features/cloud-share/hooks/useOwnedShareSyn
 import { reconcileLibraryAsync, isShareURL } from '@/core/storage';
 import {
   LazySyncSessionMount,
+  BackgroundThumbnailRegen,
   CommandPalette,
   DesignLinkingDialogs,
   SharedLayoutImporter,
   SharedLayoutBanner,
   DesignerRoute,
+  BookshelfRoute,
   BaseplateRoute,
   BaseplateLibraryInitMount,
   SupportersPage,
@@ -51,6 +53,7 @@ import {
   LabelsPage,
   CommunityPublishDialog,
 } from './App.lazyComponents';
+import { useBookshelfRouting } from '@/shared/hooks/useBookshelfRouting';
 import { routeTitleKey, useRouteMeta } from '@/shared/hooks/useRouteMeta';
 import { useAppWindowEvents } from '@/shared/hooks/useAppWindowEvents';
 import { Sidebar } from '@/shell/Sidebar';
@@ -90,7 +93,7 @@ import {
   remixCommunityDesign,
 } from '@/shell/Modals/DesignGalleryModal/communityDesignerBridge';
 import { usePlaceBinFromURL } from '@/features/bin-designer/hooks/usePlaceBinInLayout';
-import { useBackgroundThumbnailRegen, useMeshFileMaintenance } from '@/features/bin-designer';
+import { useMeshFileMaintenance } from '@/features/bin-designer';
 import { useSpaceMouseDevice } from '@/shared/spacemouse/useSpaceMouseDevice';
 import { useCommunityPublishReturn } from '@/shared/hooks/useCommunityPublishReturn';
 import { useCommunityLikeReturn } from '@/shell/hooks/useCommunityLikeReturn';
@@ -120,7 +123,9 @@ export default function App() {
   // Every route tree except the layout editor. Hooks that act on the layout
   // (its shortcuts, its URL slug) stand down here; add new routes to this one
   // expression rather than to each call site.
+  const { isBookshelfRoute } = useBookshelfRouting();
   const isNonLayoutRoute =
+    isBookshelfRoute ||
     isDesignerRoute ||
     isBaseplateRoute ||
     isSupportersRoute ||
@@ -146,6 +151,7 @@ export default function App() {
     isYour2026Route,
     isCommunityRoute,
     isLabelsRoute,
+    isBookshelfRoute,
   };
   useRouteMeta({ ...routeFlags, communityDesignIdFromUrl });
   const { isMobile, isTablet } = useResponsive();
@@ -168,7 +174,6 @@ export default function App() {
 
   usePlaceBinFromURL();
   useOwnedShareSync();
-  useBackgroundThumbnailRegen(!isYour2026Route);
   useCommunityPublishReturn();
   useCommunityLikeReturn();
   useCommunityDigestCheck();
@@ -305,17 +310,19 @@ export default function App() {
       );
     }
 
-    const page = isDesignerRoute
-      ? { Page: DesignerRoute, loading: t('loading.designer') }
-      : isBaseplateRoute
-        ? { Page: BaseplateRoute, loading: t('loading.baseplate') }
-        : isLabelsRoute
-          ? { Page: LabelsPage, loading: t('loading.labels') }
-          : isSupportersRoute
-            ? { Page: SupportersPage, loading: t('loading.supporters') }
-            : isYour2026Route
-              ? { Page: Your2026Page, loading: t('loading.your2026') }
-              : null;
+    const page = isBookshelfRoute
+      ? { Page: BookshelfRoute, loading: t('common.loading') }
+      : isDesignerRoute
+        ? { Page: DesignerRoute, loading: t('loading.designer') }
+        : isBaseplateRoute
+          ? { Page: BaseplateRoute, loading: t('loading.baseplate') }
+          : isLabelsRoute
+            ? { Page: LabelsPage, loading: t('loading.labels') }
+            : isSupportersRoute
+              ? { Page: SupportersPage, loading: t('loading.supporters') }
+              : isYour2026Route
+                ? { Page: Your2026Page, loading: t('loading.your2026') }
+                : null;
     if (page) {
       return (
         <Suspense fallback={<LoadingFallback label={page.loading} />}>
@@ -499,6 +506,13 @@ export default function App() {
           <LazySyncSessionMount />
         </Suspense>
       </BackgroundMountBoundary>
+      {!isYour2026Route && (
+        <BackgroundMountBoundary mountName="BackgroundThumbnailRegen">
+          <Suspense fallback={null}>
+            <BackgroundThumbnailRegen />
+          </Suspense>
+        </BackgroundMountBoundary>
+      )}
       {routeContent}
       {askAi.mount}
       {/* Outside routeContent: a conflict can start on any route, and the autosave waits for this dialog. */}
