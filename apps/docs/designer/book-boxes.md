@@ -129,7 +129,7 @@ Under <Ui k="bookBox.print.title" />, pick your <Ui k="printBedInput.printerLabe
 
 On a plate, the tool keeps the pieces as they are when it can. It turns a piece by a quarter turn only when that saves a plate.
 
-Click <Ui k="bookBox.print.showPlates" /> to see the pieces on the bed as they export. A bed that is too small for its piece shows a red outline.
+Click <Ui k="bookBox.print.showPlates" /> to see the pieces and bins on their plates as they export. A bed that is too small for its piece shows a red outline.
 
 <Screenshot id="designer-book-boxes-plates" alt="The Print section with a 270 mm bed and the message that all three pieces fit on one plate. The 3D view shows the base, the spine and the lid side by side on one print bed." spec="A new book box at 2 columns, 3 rows and 4U with the Snapmaker U1 picked as the printer. Click Show plates. Crop to the Print section and the 3D view." />
 

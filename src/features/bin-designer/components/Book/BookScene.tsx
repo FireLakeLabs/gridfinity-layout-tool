@@ -21,13 +21,13 @@ import { useBookViewStore } from '@/features/bin-designer/store/bookView';
 import { ISOMETRIC_DIRECTION } from '@/features/bin-designer/utils/cameraFraming';
 import { usePrefersReducedMotion } from '@/shared/hooks/usePrefersReducedMotion';
 import { listBookBodies } from '@/shared/utils/bookBodies';
-import { bookGroupMove, bookPlateCentres } from '@/shared/utils/bookMoves';
+import { bookGroupMove } from '@/shared/utils/bookMoves';
 import type { BookMove, BookView } from '@/shared/utils/bookMoves';
 import type { BookPlan } from '@/shared/utils/bookPlan';
 import { planFilledBookPlates } from '@/shared/utils/bookBinPlates';
 import { lazyWithRetry, namedExport } from '@/shared/utils/lazyWithRetry';
 import type { BookBedSize } from '@/shared/utils/bookPlates';
-import { bookViewBounds } from '@/shared/utils/bookView';
+import { bookPrintViewBounds, bookViewBounds } from '@/shared/utils/bookView';
 import { InvalidateBridge } from '../Workshop/WorkshopSceneBridges';
 import { BookBeds } from './BookBeds';
 import { BookBodyMesh } from './BookBodyMesh';
@@ -115,20 +115,11 @@ export function BookScene({
     const bounds = bookViewBounds(parts, bodies, (group) =>
       bookGroupMove(plan, group, view, layout, bed)
     );
-    if (!onPlates || filled.bins.length === 0) return frameBookBounds(bounds, CAMERA_FOV);
-    const centres = bookPlateCentres(layout, bed);
-    return frameBookBounds(
-      {
-        min: [Math.min(bounds.min[0], centres[0] - bed.x / 2), -bed.y / 2, 0],
-        max: [
-          Math.max(bounds.max[0], centres[centres.length - 1] + bed.x / 2),
-          bed.y / 2,
-          Math.max(bounds.max[2], plan.z.binTop - plan.z.pocketFloor),
-        ],
-      },
-      CAMERA_FOV
-    );
-  }, [parts, bodies, plan, view, layout, bed, onPlates, filled.bins.length]);
+    const framed = onPlates
+      ? bookPrintViewBounds(bounds, filled, bed, plan.z.binTop - plan.z.pocketFloor)
+      : bounds;
+    return frameBookBounds(framed, CAMERA_FOV);
+  }, [parts, bodies, plan, view, layout, bed, onPlates, filled]);
   const [initial] = useState(() => ({
     target: framing.center,
     position: [

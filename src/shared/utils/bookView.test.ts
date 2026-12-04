@@ -76,6 +76,18 @@ describe('book view bounds', () => {
 });
 
 describe('bookViewFramingBoxMm', () => {
+  it('includes the bin plates in the camera presets', () => {
+    const plan = resolveBookPlan({
+      bins: [
+        { id: 'one', width: 1, depth: 1, height: 4, x: 0, y: 0, toolhead: 2, label: '' },
+        { id: 'two', width: 1, depth: 1, height: 4, x: 1, y: 0, toolhead: 4, label: '' },
+      ],
+    });
+    const framed = bookViewFramingBoxMm(plan, { pose: 'plate', openDeg: 0 }, BED);
+    expect(framed.width).toBeGreaterThanOrEqual(BED.x * 3);
+    expect(framed.depth).toBeGreaterThanOrEqual(BED.y);
+  });
+
   const plan = resolveBookPlan();
 
   it('frames the closed book on its closed size', () => {
