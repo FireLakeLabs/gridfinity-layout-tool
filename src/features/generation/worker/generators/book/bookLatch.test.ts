@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { isValid, translate, withScope } from 'brepjs';
+import { getSolids, isValid, translate, withScope } from 'brepjs';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
 import { initBrepjs } from '../__kernel-tests__/wasmInit';
 import { exportMeshStats, sharedVolumeMm3, volumeMm3 } from '../__kernel-tests__/solidProbes';
@@ -23,6 +23,7 @@ describe('printed snap latch', () => {
       const base = buildBookBase(scope, plan);
       const lid = buildBookLid(scope, plan);
       for (const solid of [base.pageBlock, lid.cover]) {
+        expect(getSolids(solid).map((part) => scope.register(part))).toHaveLength(1);
         const stats = exportMeshStats(solid);
         expect(isValid(solid)).toBe(true);
         expect(stats).toMatchObject({
