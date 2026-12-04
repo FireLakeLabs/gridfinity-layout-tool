@@ -15,6 +15,7 @@ import type { BookPlan, BookRect } from '@/shared/utils/bookPlan';
 import { COPLANAR_MARGIN } from '../generatorConstants';
 import { bookHingedEdge } from './bookBase';
 import { buildHingedPlate } from './pinHinge';
+import { addLatchProfile } from './bookLatch';
 import { boxBetween } from './solids';
 
 const M = COPLANAR_MARGIN;
@@ -54,7 +55,10 @@ function buildLidCover(scope: DisposalScope, plan: BookPlan): Shape3D {
       })
     )
   );
-  return scope.register(unwrap(cutAll(plate as ValidSolid, pockets)));
+  const cover = pockets.length
+    ? scope.register(unwrap(cutAll(plate as ValidSolid, pockets)))
+    : plate;
+  return plan.latch ? addLatchProfile(scope, cover, plan.latch.spring) : cover;
 }
 
 /** Where the panel's windows end along one axis: a ring at each end, a rib at each boundary. */

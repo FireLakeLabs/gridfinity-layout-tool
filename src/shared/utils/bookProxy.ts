@@ -137,6 +137,14 @@ function proxyBoxes(plan: BookPlan): { readonly [R in BookShellRole]: readonly B
         [flat, yLo, 0],
         [plan.coverLeafMm, yHi, slab],
       ],
+      ...(plan.latch
+        ? ([
+            [
+              [plan.coverLeafMm, -plan.latch.spring.halfWidth, slab],
+              [plan.latch.xMax, plan.latch.spring.halfWidth, plan.latch.zMax],
+            ],
+          ] as const)
+        : []),
     ],
     lidPanel: [
       [

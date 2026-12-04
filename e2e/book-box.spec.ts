@@ -103,6 +103,41 @@ test.describe('Book box', () => {
     await expect(page.getByRole('combobox', { name: 'Bin toolhead' })).toHaveValue('4');
   });
 
+  test('exports a series from the Bookshelf with a printed latch', async ({ page }, testInfo) => {
+    test.setTimeout(180_000);
+    await page.getByRole('button', { name: 'Decrease Columns' }).click();
+    await page.getByRole('button', { name: 'Decrease Rows' }).click();
+    await page.getByRole('button', { name: 'Decrease Rows' }).click();
+    await page.getByRole('checkbox', { name: 'Printed snap latch' }).press('Space');
+    await page.getByRole('checkbox', { name: 'Closure magnets' }).press('Space');
+    await page.getByRole('tab', { name: 'Bookshelf' }).click();
+    const first = page
+      .getByRole('listitem')
+      .filter({ has: page.getByRole('checkbox') })
+      .first();
+    await first.getByRole('button').click();
+    await page.getByRole('textbox', { name: 'Series name' }).fill('Field guides');
+    await page.getByRole('button', { name: 'Create series' }).click();
+    await expect(page.getByRole('heading', { name: 'Field guides' })).toBeVisible();
+    await page.getByRole('button', { name: 'Duplicate', exact: true }).click();
+    await page
+      .getByRole('combobox', { name: 'Add to series' })
+      .selectOption({ label: 'Field guides' });
+    const group = page
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: 'Field guides' }) });
+    await expect(group.getByRole('checkbox')).toHaveCount(2);
+    const download = page.waitForEvent('download', { timeout: 150_000 });
+    await group.getByRole('button', { name: 'Export series as 3MF' }).click();
+    const path = testInfo.outputPath('latched-series.zip');
+    await (await download).saveAs(path);
+    const archive = unzipSync(await readFile(path));
+    expect(Object.keys(archive)).toEqual(['books_plate_1.3mf']);
+    const plate = unzipSync(archive['books_plate_1.3mf']);
+    const settings = strFromU8(plate['Metadata/model_settings.config']);
+    expect(settings.match(/value="[^"]*Book lid"/g)).toHaveLength(2);
+  });
+
   test('exports assigned inlays and the calibration kit', async ({ page }) => {
     test.setTimeout(180_000);
     await page

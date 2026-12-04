@@ -6,7 +6,7 @@
 import { Suspense, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useLayoutStore } from '@/core/store/layout';
-import { AlertTriangleIcon, Button, SegmentedControl } from '@/design-system';
+import { AlertTriangleIcon, Button, Checkbox, SegmentedControl } from '@/design-system';
 import type { SegmentedControlOption } from '@/design-system';
 import { useTranslation } from '@/i18n';
 import { useLayoutPrintBed } from '@/features/bin-designer/hooks/useLayoutPrintBed';
@@ -36,6 +36,8 @@ import { clamp } from '@/shared/utils/math';
 import { FieldLabel, Hint, Readout, StepperField } from '../../panel/shared';
 import { bookIssueLabel } from '../BookJacketEditor/labels';
 import { BookStyleSettings } from './BookStyleSettings';
+import { BookSeriesControls } from './BookSeriesControls';
+import { FIT_LABELS } from './fitLabels';
 import { useBookExport } from './useBookExport';
 import type { BookExportFormat } from './useBookExport';
 
@@ -54,14 +56,6 @@ const EXPORT_FORMATS: ReadonlyArray<{ format: BookExportFormat; labelKey: string
   { format: 'stl', labelKey: 'workshop.export.stl' },
   { format: 'step', labelKey: 'workshop.export.step' },
 ];
-
-const FIT_LABELS = {
-  knuckleGapMm: 'bookBox.fit.knuckleGap',
-  pinBoreExtraMm: 'bookBox.fit.pinBore',
-  magnetBoreExtraMm: 'bookBox.fit.magnetBore',
-  lidClearanceMm: 'bookBox.fit.lidClearance',
-  padGapMm: 'bookBox.fit.padGap',
-} as const;
 
 function millimetres(value: number): string {
   return value.toFixed(1);
@@ -150,6 +144,7 @@ export function BookPanel() {
       </div>
 
       <div className="relative flex-1 overflow-y-scroll scroll-pt-10 scrollbar-thin">
+        <BookSeriesControls book={book} />
         <StickyGroupHeader title={t('common.size')} expanded onExpandedChange={() => {}}>
           <PanelSection>
             <div className="grid grid-cols-2 gap-3">
@@ -230,18 +225,34 @@ export function BookPanel() {
 
         <StickyGroupHeader title={t('bookBox.closure.title')} expanded onExpandedChange={() => {}}>
           <PanelSection>
-            <FieldLabel info={t('bookBox.magnet.info')}>{t('bookBox.magnet.label')}</FieldLabel>
-            <SegmentedControl
-              options={magnetOptions}
-              value={book.magnetId}
-              onChange={(magnetId) => updateBook({ magnetId })}
-              size="sm"
-              fullWidth
-              aria-label={t('bookBox.magnet.label')}
+            <Checkbox
+              checked={book.snapLatch}
+              onChange={(snapLatch) => updateBook({ snapLatch })}
+              label={t('bookBox.closure.latch')}
             />
-            <div className="mt-2">
-              <Hint>{t('bookBox.magnet.count', { magnets: 2 * plan.magnets.centers.length })}</Hint>
-            </div>
+            <Checkbox
+              checked={book.closureMagnets}
+              onChange={(closureMagnets) => updateBook({ closureMagnets })}
+              label={t('bookBox.closure.magnets')}
+            />
+            {book.closureMagnets && (
+              <>
+                <FieldLabel info={t('bookBox.magnet.info')}>{t('bookBox.magnet.label')}</FieldLabel>
+                <SegmentedControl
+                  options={magnetOptions}
+                  value={book.magnetId}
+                  onChange={(magnetId) => updateBook({ magnetId })}
+                  size="sm"
+                  fullWidth
+                  aria-label={t('bookBox.magnet.label')}
+                />
+                <div className="mt-2">
+                  <Hint>
+                    {t('bookBox.magnet.count', { magnets: 2 * plan.magnets.centers.length })}
+                  </Hint>
+                </div>
+              </>
+            )}
           </PanelSection>
         </StickyGroupHeader>
 
@@ -259,6 +270,7 @@ export function BookPanel() {
             <div className="grid grid-cols-2 gap-2">
               {BOOK_FIT_KEYS.map((key) => {
                 const label = t(FIT_LABELS[key]);
+                if (key === 'latchClearanceMm' && !book.snapLatch) return null;
                 const value = book.fit[key];
                 const update = (next: number) => updateBook({ fit: { ...book.fit, [key]: next } });
                 return (
@@ -368,7 +380,8 @@ export function BookPanel() {
           <PanelSection>
             <ol className="list-decimal space-y-1 pl-4 text-label leading-relaxed text-content-secondary">
               <li>{t('bookBox.assembly.print')}</li>
-              <li>{t('bookBox.assembly.magnets')}</li>
+              {book.closureMagnets && <li>{t('bookBox.assembly.magnets')}</li>}
+              {book.snapLatch && <li>{t('bookBox.assembly.latch')}</li>}
               <li>{t('bookBox.assembly.pins', { length: Math.ceil(plan.hinge.pinLengthMm) })}</li>
             </ol>
           </PanelSection>

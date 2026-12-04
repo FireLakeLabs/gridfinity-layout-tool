@@ -5,6 +5,7 @@ import {
   BOOK_TEXT_MAX_LENGTH,
   BOOK_TEXT_ROLES,
   BOOK_TOOLHEADS,
+  bookSpineLabel,
   DEFAULT_BOOK_STRUCTURE,
 } from '@/shared/types/book';
 import type { BookStructure } from '@/shared/types/book';
@@ -82,19 +83,17 @@ export function bookGeometryKey(book: BookStructure): string {
     book.rows,
     book.heightUnits,
     book.magnetId,
+    book.closureMagnets,
+    book.snapLatch,
+    book.volume,
     book.halfPockets,
     book.binMagnets,
     ...BOOK_FIT_KEYS.map((key) => book.fit[key]),
-    ...BOOK_TEXT_ROLES.map((role) =>
-      book.text[role].text.trim()
-        ? [
-            book.text[role].text.trim(),
-            book.text[role].capHeightMm,
-            book.text[role].font,
-            book.text[role].placement,
-          ]
-        : null
-    ),
+    ...BOOK_TEXT_ROLES.map((role) => {
+      const field = book.text[role];
+      const text = role === 'spineText' ? bookSpineLabel(book) : field.text.trim();
+      return text ? [text, field.capHeightMm, field.font, field.placement] : null;
+    }),
     listBookBodies(book).map(({ role }) => role),
     book.jacket.bands !== null,
     book.jacket.pageTexture,

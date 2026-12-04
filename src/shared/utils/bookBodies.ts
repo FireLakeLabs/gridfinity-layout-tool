@@ -4,7 +4,7 @@
  * list.
  */
 
-import { BOOK_TEXT_ROLES } from '@/shared/types/book';
+import { BOOK_TEXT_ROLES, bookSpineLabel } from '@/shared/types/book';
 import type { BookFixedRole, BookShellRole, BookTextRole } from '@/shared/types/book';
 import type { BookBodyInfo, BookBodyRole, BookPieceId, BookStructure } from '@/shared/types/book';
 
@@ -109,7 +109,9 @@ export function listBookPaintBodies(structure: BookStructure): readonly BookBody
   return [
     ...shell,
     ...BOOK_TEXT_ROLES.flatMap((role): BookBodyInfo[] => {
-      if (!structure.text[role].text.trim()) return [];
+      const text =
+        role === 'spineText' ? bookSpineLabel(structure) : structure.text[role].text.trim();
+      if (!text) return [];
       const piece = FACE_PIECES[structure.text[role].placement?.face ?? BOOK_INLAY_HOSTS[role]];
       return [{ role, piece, group: piece, toolhead: structure.toolheads[role] }];
     }),

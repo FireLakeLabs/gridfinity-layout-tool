@@ -150,6 +150,14 @@ self.addEventListener('message', (event: MessageEvent<WorkerMessage>) => {
         await handleExportItem(message);
         break;
 
+      case 'PLAN_BOOK_BATCH':
+        await (await import('./handlers/bookBatchHandler')).handlePlanBookBatch(message);
+        break;
+
+      case 'EXPORT_BOOK_BATCH_PLATE':
+        await (await import('./handlers/bookBatchHandler')).handleBookBatchPlate(message);
+        break;
+
       case 'EXPORT_BOOK_FIT_KIT':
         await handleExportBookFitKit(message);
         break;

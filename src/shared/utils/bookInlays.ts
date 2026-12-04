@@ -1,6 +1,6 @@
 import { BOOK_INLAY_MIN_CAP_HEIGHT_MM, BOOK_INLAY_MIN_LINE_MM } from '@/shared/constants/bookFit';
 import { DEFAULT_TEXT_STYLE_DEFAULTS } from '@/shared/types/bin';
-import { BOOK_TEXT_ROLES } from '@/shared/types/book';
+import { BOOK_TEXT_ROLES, bookSpineLabel } from '@/shared/types/book';
 import type { BookBodyRole, BookStructure, BookTextRole } from '@/shared/types/book';
 import type {
   BookArtPoint,
@@ -48,7 +48,9 @@ export type BookInlay = BookTypeInlay | BookShapeInlay;
 export function bookInlayFonts(book: BookStructure | null) {
   if (!book) return [];
   const text = [
-    ...Object.values(book.text),
+    book.text.title,
+    book.text.author,
+    { ...book.text.spineText, text: bookSpineLabel(book) },
     ...book.jacket.decorations.filter((item) => item.kind === 'text'),
   ];
   return [
@@ -259,7 +261,9 @@ export function planBookInlays(plan: BookPlan, measurer: TypeMeasurer | null) {
   };
   if (measurer) {
     for (const role of BOOK_TEXT_ROLES) {
-      const field = plan.structure.text[role];
+      const setting = plan.structure.text[role];
+      const field =
+        role === 'spineText' ? { ...setting, text: bookSpineLabel(plan.structure) } : setting;
       if (field.text.trim()) offer(role, planText(plan, role, field, field.placement, measurer));
     }
   }

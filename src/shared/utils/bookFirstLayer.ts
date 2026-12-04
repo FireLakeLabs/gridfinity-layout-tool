@@ -13,16 +13,31 @@ function toolOrders(tools: readonly BookToolhead[]): BookToolhead[][] {
 
 export function bookFirstLayer(structure: BookStructure, pieces: readonly BookPieceId[]) {
   const bodies = listBookBodies(structure).filter((body) => pieces.includes(body.piece));
-  const edges = bodies.flatMap((body) => {
-    const host = bookInkHost(body.role, structure);
-    if (!host) return [];
-    const hostTool = structure.toolheads[host];
-    return body.toolhead === hostTool ? [] : [{ ink: body.toolhead, host: hostTool }];
-  });
+  return orderBookPlateTools(
+    bookFirstLayerEdges(structure, pieces),
+    bodies.map(({ toolhead }) => toolhead)
+  );
+}
+
+export function bookFirstLayerEdges(structure: BookStructure, pieces: readonly BookPieceId[]) {
+  return listBookBodies(structure)
+    .filter(({ piece }) => pieces.includes(piece))
+    .flatMap((body) => {
+      const host = bookInkHost(body.role, structure);
+      if (!host) return [];
+      const hostTool = structure.toolheads[host];
+      return body.toolhead === hostTool ? [] : [{ ink: body.toolhead, host: hostTool }];
+    });
+}
+
+export function orderBookPlateTools(
+  edges: readonly { ink: BookToolhead; host: BookToolhead }[],
+  toolheads: readonly BookToolhead[]
+) {
   if (!edges.length) return { order: undefined, conflict: false };
 
   // Four tools give at most 24 orders. Even a cycle can keep some inks first.
-  const tools = [...new Set(bodies.map((body) => body.toolhead))].sort((a, b) => a - b);
+  const tools = [...new Set(toolheads)].sort((a, b) => a - b);
   let order: BookToolhead[] = [];
   let score = -1;
   for (const candidate of toolOrders(tools)) {
@@ -54,7 +69,7 @@ export function bookToolChangeHeight(plan: BookPlan, pieces: readonly BookPieceI
   }
   if (pieces.includes('lid')) {
     zones.push(
-      [0, shellTop, shell.frontCover],
+      [0, Math.max(shellTop, plan.latch?.zMax ?? 0), shell.frontCover],
       [plan.coverThicknessMm, plan.coverThicknessMm + BOOK_LID_PANEL_DEPTH_MM, shell.lidPanel]
     );
   }

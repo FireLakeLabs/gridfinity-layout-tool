@@ -86,6 +86,8 @@ describe('book fit kit', () => {
           `Hinge ${extra.toFixed(2)} spine leaf`,
         ]),
         'Magnet bores',
+        'Latch spring',
+        'Latch catch',
       ]);
       expect(kit.flatMap((p) => p.bodies).every((body) => body.toolhead === 1)).toBe(true);
     });
@@ -262,7 +264,13 @@ describe('book fit kit', () => {
     }, 60000);
 
     it.each([
-      ['mechanical', 'book_fit_kit_mechanical', 11, [1], undefined],
+      [
+        'mechanical',
+        'book_fit_kit_mechanical',
+        2 * BOOK_FIT_PIN_BORE_LADDER_MM.length + 3,
+        [1],
+        undefined,
+      ],
       ['color', 'book_fit_kit_color', 1, [1, 2, 3, 4], [2, 3, 4, 1]],
     ] as const)(
       'writes the %s kit as one plate of pieces',

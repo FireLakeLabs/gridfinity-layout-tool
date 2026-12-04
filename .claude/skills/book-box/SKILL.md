@@ -37,6 +37,8 @@ The `book` item kind, behind the `book_box` labs flag, kept out of the layout's 
 - **Filled exports** keep bin plates separate by toolhead to avoid changes up tall bin walls. Each file holds one plate. The preview uses an independent bridge for bin meshes so it cannot cancel the shell build.
 - **Inlays** share `planBookInlays` between editor and worker. Jacket coordinates read from the outside. Cut and fill the same prism in print coordinates. SVG imports store bounded polygon rings with holes and reject geometry that cannot be printed. STL and STEP use the uncut shell as the union, with band and page relief included. Band shoulders use 45° channels beside the colored crests so the spine still prints flat.
 - **3MF** keeps per-body toolhead numbers. `bookFirstLayer` orders inks before their hosts per plate. Free assignment can create a cycle, which the panel reports. Open the file to apply its first-layer order.
+- **Latch:** the fore-edge catch and lid spring fuse to the wall and front cover. Their profiles come from the plan and also make the Fit Kit coupon.
+- **Bookshelf:** series reuse `variantOf` and the design library. Shared edits and materialized volumes commit together. Batch export uses a dedicated generation bridge and one file per plate.
 - **A book's saved row is a book from its first save** (`useDesignerInit`), and `useBookAutoSave` writes through `designSaveGate`.
 
 ## Traps

@@ -7,6 +7,8 @@
  * propagation be a pure recompute rather than a three-way merge.
  */
 
+import type { BookOverrides } from '@/shared/utils/bookSeries';
+
 /** Top-level `BinParams` scalars a variant may claim. */
 export interface DimensionOverride {
   readonly width?: number;
@@ -49,6 +51,7 @@ export type DimensionOverrideField = (typeof DIMENSION_OVERRIDE_FIELDS)[number];
 
 export interface DesignOverrides {
   readonly dimensions?: DimensionOverride;
+  readonly book?: BookOverrides;
   /**
    * Keyed by `Cutout.id`, never by array index: inserting one shape upstream
    * would silently repoint every index-keyed override at the wrong pocket.
@@ -68,7 +71,7 @@ export function isEmptyOverrides(overrides: DesignOverrides | undefined): boolea
   const dimensionCount = Object.values(overrides.dimensions ?? {}).filter(
     (v) => v !== undefined
   ).length;
-  if (dimensionCount > 0) return false;
+  if (dimensionCount > 0 || Object.keys(overrides.book ?? {}).length > 0) return false;
   return Object.values(overrides.cutouts ?? {}).every(
     (cutout) => Object.values(cutout).filter((v) => v !== undefined).length === 0
   );

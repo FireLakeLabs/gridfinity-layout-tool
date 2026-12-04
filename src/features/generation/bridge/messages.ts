@@ -5,6 +5,7 @@
  * Web Worker (generation.worker.ts), plus every request payload it carries.
  */
 
+import type { BatchBook, BookBatchPlacement } from '@/shared/types/bookBatch';
 import type { BookBedSize } from '@/shared/utils/bookPlates';
 import type {
   BinParams,
@@ -36,6 +37,8 @@ export type WorkerMessage =
   | ExportMessage
   | ExportItemMessage
   | ExportBookFitKitMessage
+  | ExportBookBatchPlateMessage
+  | PlanBookBatchMessage
   | ExportBaseplateMessage
   | ExportBaseplateMarginMessage
   | ExportConnectorKeyMessage
@@ -189,6 +192,25 @@ export interface ExportItemPayload {
   readonly format: ExportFormat;
   readonly tolerance?: number;
   readonly angularTolerance?: number;
+}
+
+export interface PlanBookBatchMessage {
+  readonly type: 'PLAN_BOOK_BATCH';
+  readonly payload: {
+    readonly requestId: string;
+    readonly books: readonly BatchBook[];
+    readonly reserveTower: boolean;
+  };
+}
+
+export interface ExportBookBatchPlateMessage {
+  readonly type: 'EXPORT_BOOK_BATCH_PLATE';
+  readonly payload: {
+    readonly requestId: string;
+    readonly books: readonly BatchBook[];
+    readonly placements: readonly BookBatchPlacement[];
+    readonly format: ExportFormat | '3mf';
+  };
 }
 
 export interface ExportBookFitKitMessage {

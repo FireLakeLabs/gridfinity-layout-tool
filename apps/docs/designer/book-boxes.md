@@ -4,9 +4,10 @@ description: 'Design a hinged case shaped like a hardback book that holds Gridfi
 questions:
   - 'Can I make a case that looks like a book and holds my bins?'
   - 'Will the pieces of my book box fit on one print plate?'
-  - 'How do I put the hinge pins in my book box?'
+  - 'How do I make and print a series of book boxes?'
 sources:
   - src/core/labs/features.ts
+  - src/features/bin-designer/components/Bookshelf/
   - src/features/bin-designer/components/Book/
   - src/features/bin-designer/components/DesignListDialog/DesignListHeader.tsx
   - src/features/bin-designer/hooks/useBookAutoSave.ts
@@ -16,6 +17,7 @@ sources:
   - src/shared/components/BookFromSelectionButton/
   - src/shared/utils/bookBinPlates.ts
   - src/shared/utils/bookBodies.ts
+  - src/shared/utils/bookBatchPlates.ts
   - src/shared/utils/bookPlan.ts
   - src/shared/utils/bookPlates.ts
   - src/shared/printSettings/printerBedPresets.ts
@@ -62,7 +64,7 @@ Turn on <Ui k="bookBox.inside.half" /> for 21 mm placement steps. Matching bins 
 
 To start from the layout planner, select one or more bins and choose <Ui k="bookBox.selection.create" /> in the inspector. The book uses the selection's sizes and labels. Bins that cannot keep their relative positions within the book are rearranged on its grid. The book must fit a 270 × 270 mm bed and use the standard 42 mm grid and 7 mm height units.
 
-## Pick the magnets
+## Choose the closure
 
 Round magnets hold the lid shut. Under <Ui k="bookBox.closure.title" />, pick the <Ui k="bookBox.magnet.label" /> you have. Each size is diameter × height:
 
@@ -70,7 +72,9 @@ Round magnets hold the lid shut. Under <Ui k="bookBox.closure.title" />, pick th
 - 6 × 2 mm
 - 6 × 3 mm
 
-The panel shows how many magnets the book needs.
+The panel shows how many magnets the book needs. Turn off <Ui k="bookBox.closure.magnets" /> to omit the bores.
+
+<Ui k="bookBox.closure.latch" /> adds a tab to the lid and a catch to the fore-edge wall. Use it with the magnets or on its own. Press the lid shut until the tab snaps under the catch. Pull the tab outward while lifting the lid to open it. The latch prints as part of the same three pieces on their usual plates.
 
 ## Add lettering and colors
 
@@ -94,7 +98,7 @@ To import an SVG, select a face, use <Ui k="bookBox.jacket.chooseSvg" />, then p
 
 Under <Ui k="bookBox.fit.title" />, adjust the gaps between hinge knuckles and above the bins, the lid side clearance, and the extra diameter of the pin and magnet bores. The settings save with this book. <Ui k="bookBox.fit.reset" /> restores the default clearances.
 
-<Ui k="bookBox.fit.exportKit" /> downloads a ZIP containing two 3MF plates. Print the mechanical plate to try different pin and magnet bore diameters, then enter the matching extra diameters from the coupons. The color plate helps you check small lettering, lines and alignment between toolheads.
+<Ui k="bookBox.fit.exportKit" /> downloads a ZIP containing two 3MF plates. Print the mechanical plate to try different pin and magnet bore diameters, then enter the matching extra diameters from the coupons. The mechanical plate also includes a spring and catch at the default <Ui k="bookBox.fit.latchClearance" /> of 0.25 mm. Hold the coupon blocks together with their inside faces aligned as on a closed book. Try snapping them together and releasing the tab before printing a loaded book. The color plate helps you check small lettering, lines and alignment between toolheads.
 
 ## Look at the book
 
@@ -153,12 +157,22 @@ For a book with bins, all three formats download one ZIP with a file per plate. 
 
 The 3MF export uses the exact shape. If you click the button while the shape is not ready, the export waits for it.
 
+## Organize and print a series
+
+Open <Ui k="bookBox.shelf.title" /> from the tool switcher. Click a spine to open its controls. You can open, duplicate, move, or delete that book. Use the search field and page controls to browse a large collection.
+
+To start a series, select a book, enter a <Ui k="bookBox.series.name" />, and choose <Ui k="bookBox.series.create" />. This book supplies the shared artwork, lettering style, colors, toolheads and fit. Select another book and use <Ui k="bookBox.series.add" /> to inherit those settings. Each volume keeps its own title, spine wording, volume number, size and bins. Set the volume number in the book editor to print it on the spine.
+
+Edit the original book to change the shared design. Editing a shared setting on a volume overrides it for that volume. Choose <Ui k="bookBox.series.reset" /> beside an override to restore the current series setting. Deleting the shared book leaves the other volumes as standalone books with their current appearance.
+
+Choose 3MF, STL, or STEP next to a series to export all its volumes. To export a custom selection, check books on the shelf and use the format buttons above it. The ZIP contains one file per 270 × 270 mm plate. Plates may combine book pieces and bins from several volumes. 3MF keeps the toolhead assignments and reserves space for the U1 prime tower on multicolor plates. Open each 3MF individually in your slicer. Use <Ui k="common.cancel" /> to stop an export in progress.
+
 ## Put it together
 
-You need the magnets and a short length of 1.75 mm filament. Any filament of that size works as a hinge pin. The <Ui k="bookBox.assembly.title" /> section of the panel shows how long each of the two pins is.
+You need a short length of 1.75 mm filament. Any filament of that size works as a hinge pin. The <Ui k="bookBox.assembly.title" /> section of the panel shows how long each of the two pins is.
 
 1. Print the three pieces as they lie on the plate, without supports.
-2. Press the magnets into the lid and into the wall that the lid closes on. Turn each pair so that the two magnets pull at each other.
+2. If you enabled closure magnets, press the magnets into the lid and into the wall that the lid closes on. Turn each pair so that the two magnets pull at each other.
 3. Hold the spine against the base so that the knuckles of the two pieces fit between each other.
 4. Find the end of the hinge with the wider hole. Push the filament into that hole until it stops. The hole gets narrow at the far end, and the filament wedges there.
 5. Cut the filament off level with the cover.

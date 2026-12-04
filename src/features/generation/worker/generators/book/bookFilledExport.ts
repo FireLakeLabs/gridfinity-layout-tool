@@ -12,7 +12,7 @@ import { buildBaseplateSTL } from '../baseplateSTL';
 import { generateBin, getLastSolid } from '../binGenerator';
 import { buildBookBox, disposeBookBox, fuseBookPiece } from './bookBox';
 
-function place(
+export function placeBookSolid(
   scope: DisposalScope,
   solid: Shape3D,
   { x, y, quarterTurns }: { x: number; y: number; quarterTurns: 0 | 1 }
@@ -61,7 +61,7 @@ export async function exportFilledBook(
         ...layout.shell.plates.map(({ placements }, i) => {
           const name = `${stem}_plate_${i + 1}`;
           const parts = placements.map((p) =>
-            place(scope, scope.register(fuseBookPiece(box.pieces[p.piece])), p)
+            placeBookSolid(scope, scope.register(fuseBookPiece(box.pieces[p.piece])), p)
           );
           return { name, data: plateFile(parts, name) };
         }),
@@ -70,7 +70,7 @@ export async function exportFilledBook(
           return {
             name,
             data: plateFile(
-              placements.map((p) => place(scope, binSolid(p.bin), p)),
+              placements.map((p) => placeBookSolid(scope, binSolid(p.bin), p)),
               name
             ),
           };

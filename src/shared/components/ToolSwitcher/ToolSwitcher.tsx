@@ -1,17 +1,10 @@
-/**
- * Segmented control for switching between Layout, Bins and Baseplate.
- *
- * Three editors of one drawer, which is what the grouping means. Destinations
- * that are not editors do not belong here: a fourth segment made the control
- * wide enough to truncate the design name beside it, and spent the header's
- * best space on its least frequent action. /community reaches the app through
- * this same switcher with no segment active, since you are not in an editor.
- */
+/** Switches between the available editors and the Bookshelf. */
 
 import { Button } from '@/design-system';
 import { useDesignerRouting } from '@/shared/hooks/useDesignerRouting';
 import { useBaseplateRouting } from '@/shared/hooks/useBaseplateRouting';
 import { useCommunityRouting } from '@/shared/hooks/useCommunityRouting';
+import { navigateToBookshelf, useBookshelfRouting } from '@/shared/hooks/useBookshelfRouting';
 import { useLabelsRouting } from '@/shared/hooks/useLabelsRouting';
 import { useIntentPrefetch } from '@/shared/hooks/useIntentPrefetch';
 import type { IntentPrefetchHandlers } from '@/shared/hooks/useIntentPrefetch';
@@ -31,15 +24,12 @@ interface ToolSwitcherProps {
   labelsFromXl?: boolean;
 }
 
-type Tool = 'planner' | 'designer' | 'baseplate';
+type Tool = 'planner' | 'designer' | 'baseplate' | 'bookshelf';
 
 interface ToolConfig {
   id: Tool;
-  labelKey: 'toolSwitcher.layout' | 'toolSwitcher.binDesigner' | 'toolSwitcher.baseplateGenerator';
-  switchKey:
-    | 'toolSwitcher.switchToPlanner'
-    | 'toolSwitcher.switchToDesigner'
-    | 'toolSwitcher.switchToBaseplate';
+  labelKey: string;
+  switchKey: string;
   iconPaths: readonly string[];
 }
 
@@ -64,6 +54,13 @@ const TOOLS: ToolConfig[] = [
   },
 ];
 
+const BOOKSHELF: ToolConfig = {
+  id: 'bookshelf',
+  labelKey: 'bookBox.shelf.title',
+  switchKey: 'bookBox.shelf.title',
+  iconPaths: ['M3 5h4v14H3z M10 5h4v14h-4z M16 6l3-1 4 13-3 1z'],
+};
+
 function getSegmentPadding(iconOnly: boolean, compact: boolean): string {
   if (iconOnly && compact) return 'p-1.5';
   if (iconOnly) return 'px-2 py-1';
@@ -87,12 +84,14 @@ export function ToolSwitcher({
   const { isBaseplateRoute, navigateToBaseplate } = useBaseplateRouting();
   const { isCommunityRoute } = useCommunityRouting();
   const { isLabelsRoute } = useLabelsRouting();
+  const { available, isBookshelfRoute } = useBookshelfRouting();
 
   // Null on /community and /labels: you are not in an editor, and highlighting
   // the one you last used would claim otherwise. Every segment stays live, so
   // the switcher is also the way out of those routes.
-  const activeTool: Tool | null =
-    isCommunityRoute || isLabelsRoute
+  const activeTool: Tool | null = isBookshelfRoute
+    ? 'bookshelf'
+    : isCommunityRoute || isLabelsRoute
       ? null
       : isBaseplateRoute
         ? 'baseplate'
@@ -106,6 +105,8 @@ export function ToolSwitcher({
       navigateToDesigner();
     } else if (tool === 'baseplate') {
       navigateToBaseplate();
+    } else if (tool === 'bookshelf') {
+      navigateToBookshelf();
     } else {
       navigateToPlanner();
     }
@@ -139,31 +140,39 @@ export function ToolSwitcher({
         role="tablist"
         aria-label={t('toolSwitcher.activeTool')}
       >
-        {TOOLS.map(({ id, labelKey, switchKey, iconPaths }) => (
-          <Button
-            key={id}
-            variant="ghost"
-            role="tab"
-            aria-selected={activeTool === id}
-            aria-label={t(labelKey)}
-            onClick={() => handleSwitch(id)}
-            {...intentFor(id)}
-            title={activeTool !== id ? t(switchKey) : undefined}
-            className={segmentClass(id)}
-          >
-            <svg className={iconSize} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              {iconPaths.map((d) => (
-                <path key={d} strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={d} />
-              ))}
-            </svg>
-            {!iconOnly &&
-              (labelsFromXl ? (
-                <span className="hidden xl:inline">{t(labelKey)}</span>
-              ) : (
-                t(labelKey)
-              ))}
-          </Button>
-        ))}
+        {(available ? [...TOOLS, BOOKSHELF] : TOOLS).map(
+          ({ id, labelKey, switchKey, iconPaths }) => (
+            <Button
+              key={id}
+              variant="ghost"
+              role="tab"
+              aria-selected={activeTool === id}
+              aria-label={t(labelKey)}
+              onClick={() => handleSwitch(id)}
+              {...intentFor(id)}
+              title={activeTool !== id ? t(switchKey) : undefined}
+              className={segmentClass(id)}
+            >
+              <svg className={iconSize} fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                {iconPaths.map((d) => (
+                  <path
+                    key={d}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d={d}
+                  />
+                ))}
+              </svg>
+              {!iconOnly &&
+                (labelsFromXl ? (
+                  <span className="hidden xl:inline">{t(labelKey)}</span>
+                ) : (
+                  t(labelKey)
+                ))}
+            </Button>
+          )
+        )}
       </div>
     </div>
   );

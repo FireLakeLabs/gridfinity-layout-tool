@@ -17,6 +17,8 @@
  *   - `bridgeExports.ts`: the 8 export methods (delegated 1:1 from this class)
  */
 
+import type { BookBatchPlacement } from '@/shared/types/bookBatch';
+import type { ExportBookBatchPlateMessage, PlanBookBatchMessage } from './messages';
 import type { BookBedSize } from '@/shared/utils/bookPlates';
 import type {
   BinParams,
@@ -658,6 +660,24 @@ export class GenerationBridge {
     options?: { tolerance?: number; angularTolerance?: number; bookBed?: BookBedSize }
   ): Promise<BaseplateExportResult> {
     return exportItemImpl(this, item, format, options);
+  }
+
+  planBookBatch(
+    batch: Omit<PlanBookBatchMessage['payload'], 'requestId'>
+  ): Promise<readonly (readonly BookBatchPlacement[])[] | null> {
+    return runExport(this, 'export', EXPORT_MAX_TIMEOUT_MS, (requestId) => ({
+      type: 'PLAN_BOOK_BATCH',
+      payload: { ...batch, requestId },
+    }));
+  }
+
+  exportBookBatchPlate(
+    plate: Omit<ExportBookBatchPlateMessage['payload'], 'requestId'>
+  ): Promise<{ data: ArrayBuffer }> {
+    return runExport(this, 'export', EXPORT_MAX_TIMEOUT_MS, (requestId) => ({
+      type: 'EXPORT_BOOK_BATCH_PLATE',
+      payload: { ...plate, requestId },
+    }));
   }
 
   exportBookFitKit(): Promise<{ data: ArrayBuffer; fileName: string }> {

@@ -43,6 +43,9 @@ export const bookSchema: z.ZodType<BookItemStructure> = z.object({
   magnetId: z
     .string()
     .refine((id) => BOOK_MAGNET_SIZES.some((size) => size.id === id), 'unknown magnet size'),
+  closureMagnets: z.boolean().default(true),
+  snapLatch: z.boolean().default(false),
+  volume: z.string().max(12).default(''),
   fit: z
     .object({
       knuckleGapMm: fitField('knuckleGapMm'),
@@ -50,6 +53,7 @@ export const bookSchema: z.ZodType<BookItemStructure> = z.object({
       magnetBoreExtraMm: fitField('magnetBoreExtraMm'),
       lidClearanceMm: fitField('lidClearanceMm'),
       padGapMm: fitField('padGapMm'),
+      latchClearanceMm: fitField('latchClearanceMm').default(defaults.fit.latchClearanceMm),
     })
     .default(defaults.fit),
   colors: z
@@ -84,6 +88,9 @@ function migrateBook(raw: unknown): BookItemStructure {
     rows: numberOr(obj.rows, DEFAULT_BOOK_STRUCTURE.rows),
     heightUnits: numberOr(obj.heightUnits, DEFAULT_BOOK_STRUCTURE.heightUnits),
     magnetId: typeof obj.magnetId === 'string' ? obj.magnetId : DEFAULT_BOOK_STRUCTURE.magnetId,
+    closureMagnets: obj.closureMagnets !== false,
+    snapLatch: obj.snapLatch === true,
+    volume: typeof obj.volume === 'string' ? obj.volume : '',
     halfPockets: obj.halfPockets === true,
     binMagnets: obj.binMagnets === true,
     bins: normalizeBookBins(obj.bins),

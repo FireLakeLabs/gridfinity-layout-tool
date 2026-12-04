@@ -75,6 +75,8 @@ export interface BookFitProfile {
   readonly lidClearanceMm: number;
   /** Between the lid's inner panel and the top of the tallest bin. */
   readonly padGapMm: number;
+  /** Resting gap alongside and below the latch catch. */
+  readonly latchClearanceMm: number;
 }
 
 export const BOOK_FIT_RANGES = {
@@ -83,6 +85,7 @@ export const BOOK_FIT_RANGES = {
   magnetBoreExtraMm: { min: -0.1, max: 0.4 },
   lidClearanceMm: { min: 0.1, max: 0.8 },
   padGapMm: { min: 0.2, max: 1.5 },
+  latchClearanceMm: { min: 0.15, max: 0.5 },
 } as const satisfies Record<keyof BookFitProfile, { min: number; max: number }>;
 
 /** The Snapmaker U1 in PLA on its standard 0.4 mm profile. */
@@ -92,6 +95,7 @@ export const DEFAULT_BOOK_FIT_PROFILE: BookFitProfile = {
   magnetBoreExtraMm: 0.2,
   lidClearanceMm: 0.3,
   padGapMm: 0.5,
+  latchClearanceMm: 0.25,
 };
 
 /**

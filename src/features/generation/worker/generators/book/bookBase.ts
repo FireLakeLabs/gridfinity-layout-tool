@@ -14,6 +14,7 @@ import { COPLANAR_MARGIN } from '../generatorConstants';
 import { buildHingedPlate } from './pinHinge';
 import type { HingedEdge, KnuckleOwner } from './pinHinge';
 import { cutPageTexture } from './bookTexture';
+import { addLatchProfile } from './bookLatch';
 import { boxBetween } from './solids';
 
 const M = COPLANAR_MARGIN;
@@ -140,8 +141,9 @@ function buildPageBlock(scope: DisposalScope, plan: BookPlan): Shape3D {
 
 /** Both bodies are registered on `scope`. */
 export function buildBookBase(scope: DisposalScope, plan: BookPlan): BookBaseBodies {
+  const pageBlock = cutPageTexture(scope, plan, buildPageBlock(scope, plan));
   return {
     cover: buildBackCover(scope, plan),
-    pageBlock: cutPageTexture(scope, plan, buildPageBlock(scope, plan)),
+    pageBlock: plan.latch ? addLatchProfile(scope, pageBlock, plan.latch.catch) : pageBlock,
   };
 }

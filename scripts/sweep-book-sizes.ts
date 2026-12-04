@@ -155,12 +155,19 @@ function sweepSpines(sweep: Sweep): void {
  * Height only stretches the page block's walls, so each footprint is built at
  * one height, and the heights are spread over the footprints.
  */
-function sweepCovers(sweep: Sweep, magnetId: string): void {
+function sweepCovers(sweep: Sweep, magnetId: string, snapLatch = false): void {
   const heights = steps(BOOK_HEIGHT_UNITS_RANGE);
   for (const columns of steps(BOOK_COLUMNS_RANGE)) {
     for (const rows of steps(BOOK_ROWS_RANGE)) {
       const heightUnits = heights[(columns + rows) % heights.length];
-      const plan = resolveBookPlan({ columns, rows, heightUnits, magnetId, jacket: JACKET });
+      const plan = resolveBookPlan({
+        columns,
+        rows,
+        heightUnits,
+        magnetId,
+        snapLatch,
+        jacket: JACKET,
+      });
       sweep.run(`${columns}x${rows}x${heightUnits}U, ${magnetId} magnets`, (scope) => {
         const lid = buildBookLid(scope, plan);
         const base = buildBookBase(scope, plan);
@@ -199,7 +206,12 @@ function sweepPockets(sweep: Sweep, columns: number): void {
 
 async function main(): Promise<void> {
   const magnetIds = BOOK_MAGNET_SIZES.map((magnet) => magnet.id);
-  const known = [SPINE_GROUP, ...magnetIds, ...POCKET_GROUPS];
+  const known = [
+    SPINE_GROUP,
+    ...magnetIds,
+    ...magnetIds.map((id) => `latch-${id}`),
+    ...POCKET_GROUPS,
+  ];
   const asked = process.argv.slice(2);
   const unknown = asked.filter((group) => !known.includes(group));
   if (unknown.length > 0) {
@@ -213,6 +225,7 @@ async function main(): Promise<void> {
     if (group === SPINE_GROUP) sweepSpines(sweep);
     else if (group.startsWith('pockets-'))
       sweepPockets(sweep, Number(group.slice('pockets-'.length)));
+    else if (group.startsWith('latch-')) sweepCovers(sweep, group.slice(6), true);
     else sweepCovers(sweep, group);
     bad += sweep.bad;
     process.stdout.write(`${group}: ${sweep.solids} solids, ${sweep.bad} bad\n`);

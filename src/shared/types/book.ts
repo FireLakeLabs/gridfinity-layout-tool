@@ -23,6 +23,10 @@ export interface BookTextSetting extends BookLettering {
   readonly placement?: BookPlacement;
 }
 
+export function bookSpineLabel(book: BookStructure): string {
+  return [book.text.spineText.text.trim(), book.volume].filter(Boolean).join(' · ');
+}
+
 export const BOOK_TEXT_MAX_LENGTH = 80;
 export const BOOK_TEXT_CAP_RANGE = { min: 1, max: 24 } as const;
 
@@ -48,6 +52,9 @@ export interface BookStructure {
   readonly heightUnits: number;
   /** An id from `BOOK_MAGNET_SIZES`. */
   readonly magnetId: string;
+  readonly closureMagnets: boolean;
+  readonly snapLatch: boolean;
+  readonly volume: string;
   readonly fit: BookFitProfile;
   readonly colors: Readonly<Record<BookToolhead, string>>;
   readonly toolheads: Readonly<Record<BookFixedRole, BookToolhead>>;
@@ -63,6 +70,9 @@ export const BOOK_STRUCTURE_KEYS = [
   'rows',
   'heightUnits',
   'magnetId',
+  'closureMagnets',
+  'snapLatch',
+  'volume',
   'fit',
   'colors',
   'toolheads',
@@ -82,6 +92,9 @@ export const DEFAULT_BOOK_STRUCTURE: BookStructure = {
   rows: 3,
   heightUnits: 4,
   magnetId: '4x3',
+  closureMagnets: true,
+  snapLatch: false,
+  volume: '',
   fit: DEFAULT_BOOK_FIT_PROFILE,
   jacket: EMPTY_BOOK_JACKET,
   halfPockets: false,

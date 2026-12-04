@@ -33,6 +33,8 @@ import type { BookFitKitKind, BookFitKitOptions, BookFitPiece } from './fitKitTy
 import type { BookText } from './labels';
 import { buildHingedPlate, pinHingeLengthMm } from './pinHinge';
 import type { KnuckleOwner, PinHingeSpec } from './pinHinge';
+import { resolveBookPlan } from '@/shared/utils/bookPlan';
+import { addLatchProfile } from './bookLatch';
 import { boxBetween } from './solids';
 
 const M = COPLANAR_MARGIN;
@@ -172,6 +174,41 @@ function buildMagnetBlock(fontMm: number): BookFitPiece {
   });
 }
 
+function buildLatchCoupon(): BookFitPiece[] {
+  const plan = resolveBookPlan({ columns: 1, rows: 1, heightUnits: 3, snapLatch: true });
+  const { latch } = plan;
+  if (!latch) throw new Error('Missing latch coupon plan');
+  return withScope((scope) => {
+    const wallX = plan.pageBlock.xMax;
+    const spring = scope.register(
+      boxBetween([plan.coverLeafMm - 8, -12, 0], [plan.coverLeafMm, 12, T])
+    );
+    const catchBlock = scope.register(boxBetween([wallX - 8, -12, 0], [wallX, 12, plan.z.wallTop]));
+    return [
+      {
+        name: 'Latch spring',
+        bodies: [
+          {
+            name: 'Latch spring',
+            toolhead: 1,
+            solid: owned(addLatchProfile(scope, spring, latch.spring)),
+          },
+        ],
+      },
+      {
+        name: 'Latch catch',
+        bodies: [
+          {
+            name: 'Latch catch',
+            toolhead: 1,
+            solid: owned(addLatchProfile(scope, catchBlock, latch.catch)),
+          },
+        ],
+      },
+    ];
+  });
+}
+
 /** Lay the pieces out left to right in rows, replacing each solid with its moved copy. */
 function arrangeInRows(pieces: readonly BookFitPiece[]): BookFitPiece[] {
   let x = 0;
@@ -213,6 +250,7 @@ export function buildBookFitKit(
   return arrangeInRows([
     ...BOOK_FIT_PIN_BORE_LADDER_MM.flatMap((extraMm) => buildHingeCoupon(extraMm, fontMm)),
     buildMagnetBlock(fontMm),
+    ...buildLatchCoupon(),
   ]);
 }
 

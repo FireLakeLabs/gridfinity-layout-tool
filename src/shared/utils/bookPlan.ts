@@ -50,6 +50,8 @@ import type { BookPieceId, BookStructure, BookTextRole } from '@/shared/types/bo
 import { resolveBookJacketPlan, BOOK_JACKET_MARGIN_MM } from './bookJacketPlan';
 import type { BookJacketPlan } from './bookJacketPlan';
 import { normalizeBookSettings } from './bookSettings';
+import { planBookLatch } from './bookLatchPlan';
+import type { BookLatchPlan } from './bookLatchPlan';
 import { normalizeBookBins } from './bookBinSchema';
 
 export interface BookRect {
@@ -74,6 +76,7 @@ export interface BookTextSlot {
 
 export interface BookPlan {
   readonly structure: BookStructure;
+  readonly latch: BookLatchPlan | null;
   readonly fit: BookFitProfile;
   readonly inlayDepthMm: number;
   readonly jacket: BookJacketPlan;
@@ -164,6 +167,12 @@ export function normalizeBookStructure(structure: Partial<BookStructure>): BookS
       BOOK_HEIGHT_UNITS_RANGE
     ),
     magnetId: bookMagnetSize(structure.magnetId ?? DEFAULT_BOOK_STRUCTURE.magnetId).id,
+    closureMagnets: structure.closureMagnets !== false,
+    snapLatch: structure.snapLatch === true,
+    volume: (structure.volume ?? '')
+      .replace(/[\r\n]+/g, ' ')
+      .trim()
+      .slice(0, 12),
     halfPockets: structure.halfPockets === true,
     binMagnets: structure.binMagnets === true,
     bins: normalizeBookBins(structure.bins),
@@ -272,7 +281,12 @@ export function resolveBookPlan(
       )
     : [];
 
+  const latch = structure.snapLatch
+    ? planBookLatch(pageBlock.xMax, coverRect.xMax, axisX, wallTop, cover, fit.latchClearanceMm)
+    : null;
+
   const shell = {
+    latch,
     structure,
     fit,
     inlayDepthMm: bookInlayDepthMm(),
@@ -285,7 +299,7 @@ export function resolveBookPlan(
       Boolean(structure.text.author.text.trim())
     ),
     closedSizeMm: {
-      x: coverRect.xMax - coverRect.xMin,
+      x: (latch ? latch.xMax + axisX : coverRect.xMax) - coverRect.xMin,
       y: coverRect.yMax - coverRect.yMin,
       z: top,
     },
@@ -328,10 +342,12 @@ export function resolveBookPlan(
       size: magnet,
       boreDiameterMm: bore,
       pocketDepthMm: magnet.heightMm + BOOK_MAGNET_POCKET_EXTRA_DEPTH_MM,
-      centers: [
-        { x: magnetX, y: -magnetY },
-        { x: magnetX, y: magnetY },
-      ],
+      centers: structure.closureMagnets
+        ? [
+            { x: magnetX, y: -magnetY },
+            { x: magnetX, y: magnetY },
+          ]
+        : [],
     },
   };
   return { ...shell, jacket: resolveBookJacketPlan(shell) };
@@ -376,8 +392,13 @@ export function bookPrintFootprints(plan: BookPlan): { readonly [P in BookPieceI
   // A knuckle reaches past its axis to the flat that lies in the next piece's outer face.
   const reach = BOOK_HINGE_AXIS_Z_MM;
   return {
-    base: plan.cover,
+    base: plan.latch
+      ? {
+          ...plan.cover,
+          xMax: Math.max(plan.cover.xMax, ...plan.latch.catch.points.map(([x]) => x)),
+        }
+      : plan.cover,
     spine: { xMin: -plan.spineSpanMm - reach, xMax: reach, yMin, yMax },
-    lid: { xMin: -reach, xMax: plan.coverLeafMm, yMin, yMax },
+    lid: { xMin: -reach, xMax: plan.latch?.xMax ?? plan.coverLeafMm, yMin, yMax },
   };
 }
