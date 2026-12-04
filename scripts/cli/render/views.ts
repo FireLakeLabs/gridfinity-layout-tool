@@ -10,6 +10,7 @@ export const NAMED_VIEWS = {
   'three-quarter-front': { direction: [-0.55, -0.85, 1.05] },
   'three-quarter-back': { direction: [0.65, 0.9, 0.8] },
   top: { direction: [0, 0, 1], up: [0, 1, 0] },
+  bottom: { direction: [0, 0, -1], up: [0, -1, 0] },
   front: { direction: [0, -1, 0] },
 } as const satisfies Record<string, RenderView>;
 

@@ -64,22 +64,22 @@ export interface ContactSheetOptions extends Omit<RenderOptions, 'view'> {
 const GUTTER = 8;
 const CAPTION_HEIGHT = 26;
 const FONT_SCALE = 2;
-const CHAR_PITCH = 6 * FONT_SCALE;
 
 function drawCaption(image: RgbImage, caption: string, x: number, y: number, width: number): void {
-  const maxChars = Math.floor(width / CHAR_PITCH);
-  const label = Array.from(caption.toUpperCase()).slice(0, maxChars);
-  const left = x + Math.floor((width - label.length * CHAR_PITCH) / 2);
+  const scale = caption.length * 6 * FONT_SCALE <= width ? FONT_SCALE : 1;
+  const pitch = 6 * scale;
+  const label = Array.from(caption.toUpperCase());
+  const left = x + Math.floor((width - label.length * pitch) / 2);
   label.forEach((char, index) => {
     const glyph = GLYPHS[char] ?? GLYPHS['?'];
     for (let column = 0; column < 5; column++) {
       const bits = Number.parseInt(glyph.slice(2 * column, 2 * column + 2), 16);
       for (let row = 0; row < 7; row++) {
         if (!(bits & (1 << row))) continue;
-        for (let dy = 0; dy < FONT_SCALE; dy++) {
-          for (let dx = 0; dx < FONT_SCALE; dx++) {
-            const px = left + index * CHAR_PITCH + column * FONT_SCALE + dx;
-            const py = y + row * FONT_SCALE + dy;
+        for (let dy = 0; dy < scale; dy++) {
+          for (let dx = 0; dx < scale; dx++) {
+            const px = left + index * pitch + column * scale + dx;
+            const py = y + row * scale + dy;
             image.pixels.fill(43, (py * image.width + px) * 3, (py * image.width + px) * 3 + 3);
           }
         }
@@ -104,7 +104,11 @@ export function renderContactSheet(
     throw new RangeError('Contact sheet columns must be between one and the number of views');
   }
   const rows = Math.ceil(tiles.length / columns);
-  const sheetWidth = columns * (width + GUTTER) + GUTTER;
+  const cellWidth = Math.max(
+    width,
+    ...tiles.map(({ caption }) => caption.toUpperCase().length * 6)
+  );
+  const sheetWidth = columns * (cellWidth + GUTTER) + GUTTER;
   const sheetHeight = rows * (height + CAPTION_HEIGHT + GUTTER) + GUTTER;
   const sheet: RgbImage = {
     width: sheetWidth,
@@ -113,7 +117,8 @@ export function renderContactSheet(
   };
   tiles.forEach(({ mesh, view, caption }, index) => {
     const tile = renderRgb(mesh, { ...renderOptions, width, height, view });
-    const x = GUTTER + (index % columns) * (width + GUTTER);
+    const cellX = GUTTER + (index % columns) * (cellWidth + GUTTER);
+    const x = cellX + Math.floor((cellWidth - width) / 2);
     const y = GUTTER + Math.floor(index / columns) * (height + CAPTION_HEIGHT + GUTTER);
     for (let row = 0; row < height; row++) {
       sheet.pixels.set(
@@ -121,7 +126,7 @@ export function renderContactSheet(
         ((y + row) * sheetWidth + x) * 3
       );
     }
-    drawCaption(sheet, caption, x, y + height + 6, width);
+    drawCaption(sheet, caption, cellX, y + height + 6, cellWidth);
   });
   return encodePng(sheet);
 }

@@ -1,4 +1,5 @@
-import { initOcctWasmKernel } from '@/features/generation/worker/generators/__kernel-tests__/kernelInit';
+import { readFile } from 'node:fs/promises';
+import { copyOnMove } from '@/features/generation/worker/copyOnMove';
 import { getTypeMeasurer } from '@/features/generation/worker/generators/textBuilder';
 import { loadTestFonts } from '@/test/loadTestFonts';
 import { bookInlayFonts } from '@/shared/utils/bookInlays';
@@ -7,6 +8,14 @@ import type { BookStructure } from '@/shared/types/book';
 let kernel: Promise<void> | undefined;
 let fonts = Promise.resolve();
 const loadedFonts = new Set<string>();
+
+async function initOcctWasmKernel() {
+  const { registerKernel, OcctWasmAdapter } = await import('brepjs');
+  const { OcctKernel } = await import('occt-wasm');
+  const wasm = await readFile(new URL(import.meta.resolve('occt-wasm/dist/occt-wasm.wasm')));
+  const occt = await OcctKernel.init({ wasm });
+  registerKernel('occt-wasm', copyOnMove(OcctWasmAdapter.fromKernel(occt)));
+}
 
 export async function prepareBookKernel(structure: BookStructure) {
   await (kernel ??= initOcctWasmKernel());

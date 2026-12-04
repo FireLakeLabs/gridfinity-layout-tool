@@ -19,7 +19,7 @@ export function cacheOptionsFromArgs(options: CommandOptions): MeshCacheOptions 
   };
 }
 
-function cacheDir(options: MeshCacheOptions): string {
+export function cacheDir(options: MeshCacheOptions): string {
   const base =
     process.platform === 'darwin'
       ? join(homedir(), 'Library', 'Caches')
@@ -39,7 +39,17 @@ function version() {
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' });
   const changes = execFileSync(
     'git',
-    ['diff', '--no-ext-diff', '--binary', 'HEAD', '--', 'src', 'packages', 'pnpm-lock.yaml'],
+    [
+      'diff',
+      '--no-ext-diff',
+      '--binary',
+      'HEAD',
+      '--',
+      'src',
+      'packages',
+      'scripts/cli/core',
+      'pnpm-lock.yaml',
+    ],
     { cwd: repo, maxBuffer: 64 * 1024 * 1024 }
   );
   return [head.trim(), hash(changes), process.versions.v8, 'book-mesh-1'];

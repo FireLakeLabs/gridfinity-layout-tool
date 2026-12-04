@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { sliceCheck } from './index';
+import { writeTestProfiles } from './testProfiles';
 
 let directory: string;
 beforeEach(async () => {
@@ -92,42 +93,6 @@ const installed = targets.filter(
   ({ app }) => spawnSync('flatpak', ['info', app], { timeout: 5000 }).status === 0
 );
 
-async function writeTestProfiles(): Promise<void> {
-  // A synthetic machine lets the smoke test run with either Flatpak on a fresh install.
-  const printer = 'Gridfinity CLI test printer';
-  const profiles = {
-    'machine.json': {
-      name: printer,
-      type: 'machine',
-      printer_model: printer,
-      printer_technology: 'FFF',
-      printable_area: ['0x0', '270x0', '270x270', '0x270'],
-      printable_height: '270',
-      nozzle_diameter: ['0.4'],
-      gcode_flavor: 'marlin2',
-      layer_change_gcode: 'G92 E0',
-    },
-    'process.json': {
-      name: 'Gridfinity CLI test process',
-      type: 'process',
-      compatible_printers: [printer],
-      layer_height: '0.2',
-      enable_support: '0',
-    },
-    'pla.json': {
-      name: 'Gridfinity CLI test PLA',
-      type: 'filament',
-      compatible_printers: [printer],
-      filament_type: ['PLA'],
-      filament_diameter: ['1.75'],
-      filament_density: ['1.24'],
-    },
-  };
-  for (const [file, profile] of Object.entries(profiles)) {
-    await writeFile(join(directory, file), JSON.stringify({ ...profile, from: 'system' }));
-  }
-}
-
 it.skipIf(installed.length === 0)(
   'slices a real 1×1 Book box with an installed Flatpak slicer',
   async () => {
@@ -147,7 +112,7 @@ it.skipIf(installed.length === 0)(
       { encoding: 'utf8', timeout: 60_000 }
     );
     expect(exported.status, exported.stderr).toBe(0);
-    await writeTestProfiles();
+    await writeTestProfiles(directory);
 
     for (const { slicer, profiles } of installed) {
       const result = await sliceCheck(join(directory, 'book_box_1x1_4u.3mf'), {

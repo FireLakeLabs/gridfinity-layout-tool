@@ -1,4 +1,4 @@
-import { bookBodyName, listBookBodies } from '@/shared/utils/bookBodies';
+import { bookBodyName, listBookBodies, listBookShellBodies } from '@/shared/utils/bookBodies';
 import { BOOK_FACE_TAG_BASE } from '@/shared/utils/bookMesh';
 import type { BookFaceGroup, BookPartMesh } from '@/shared/utils/bookMesh';
 import { bookGroupMove, DEFAULT_BOOK_VIEW } from '@/shared/utils/bookMoves';
@@ -18,6 +18,7 @@ export const BOOK_RENDER_VIEWS = {
 export interface BookRenderPose {
   readonly pose?: 'closed' | 'open' | 'plate';
   readonly openDeg?: number;
+  readonly draft?: boolean;
   readonly bed?: BookBedSize;
   /** Use the caller's plate arrangement if it has already selected one. */
   readonly layout?: BookPlateLayout;
@@ -32,7 +33,7 @@ export function poseBookMesh(
   const bed = options.bed ?? { x: 270, y: 270 };
   const layout = options.layout ?? planBookPlates(plan, bed);
   const view: BookView = { pose, openDeg: options.openDeg ?? DEFAULT_BOOK_VIEW.openDeg };
-  const bodies = listBookBodies(plan.structure);
+  const bodies = (options.draft ? listBookShellBodies : listBookBodies)(plan.structure);
   const tags = new Set(mesh.faceGroups.map(({ tag }) => tag));
   if (mesh.faceGroups.length !== bodies.length || tags.size !== bodies.length) {
     throw new Error('Book mesh groups do not match the plan bodies');

@@ -7,6 +7,8 @@ const commands = {
   describe: () => import('./commands/describe'),
   validate: () => import('./commands/validate'),
   export: () => import('./commands/export'),
+  render: () => import('./commands/render'),
+  'slice-check': () => import('./commands/sliceCheck'),
 } satisfies CommandRegistry;
 
 // Some kernel operations log diagnostics through the JavaScript console.

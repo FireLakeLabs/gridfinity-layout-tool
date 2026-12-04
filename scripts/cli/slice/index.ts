@@ -110,7 +110,9 @@ export async function sliceCheck(inputPath: string, options: SliceOptions): Prom
     await mkdir(parent, { recursive: true });
     directory = await mkdtemp(join(parent, 'slice-'));
     const staged = join(directory, 'inputs');
+    const temp = join(directory, 'tmp');
     await mkdir(staged);
+    await mkdir(temp);
     await copyFile(input, join(staged, 'input.3mf'));
     const profileArgs = sources.map((_, index) => `inputs/profile-${index}.json`);
     for (const [index, source] of sources.entries()) {
@@ -121,6 +123,7 @@ export async function sliceCheck(inputPath: string, options: SliceOptions): Prom
       'flatpak',
       'run',
       '--unshare=network',
+      `--env=TMPDIR=${temp}`,
       `--filesystem=${directory}`,
       app,
     ];
@@ -147,6 +150,13 @@ export async function sliceCheck(inputPath: string, options: SliceOptions): Prom
     try {
       await run(executable.includes('/') ? resolve(executable) : executable, args, {
         cwd: directory,
+        env: {
+          ...process.env,
+          TMPDIR: temp,
+          TMP: temp,
+          TEMP: temp,
+          XDG_CACHE_HOME: join(parent, 'xdg'),
+        },
         timeout: options.timeoutMs ?? 180_000,
         maxBuffer: 4 * 1024 * 1024,
       });
@@ -184,6 +194,7 @@ export async function sliceCheck(inputPath: string, options: SliceOptions): Prom
     const facts = parseGcode(await readFile(gcodePath, 'utf8'));
     await rm(staged, { recursive: true, force: true });
     await rm(join(directory, 'data'), { recursive: true, force: true });
+    await rm(temp, { recursive: true, force: true });
     keepOutput = true;
     return { status: 'success', gcodePath, elapsedMs, warnings: report?.warnings ?? [], ...facts };
   } catch (error) {
