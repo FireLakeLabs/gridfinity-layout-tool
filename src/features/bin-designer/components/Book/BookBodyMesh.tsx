@@ -7,9 +7,18 @@ import type { BookPartMesh } from '@/shared/utils/bookMesh';
 interface BookBodyMeshProps {
   readonly part: BookPartMesh;
   readonly color: string;
+  readonly deriveEdges?: boolean;
+  readonly instances?: readonly BookBodyInstance[];
 }
 
-export function BookBodyMesh({ part, color }: BookBodyMeshProps) {
+export interface BookBodyInstance {
+  readonly id: string;
+  readonly color: string;
+  readonly position: readonly [number, number, number];
+  readonly turn: number;
+}
+
+export function BookBodyMesh({ part, color, deriveEdges, instances }: BookBodyMeshProps) {
   const colors = useThreeColors();
   const arrays = useMemo(
     () => ({
@@ -18,12 +27,13 @@ export function BookBodyMesh({ part, color }: BookBodyMeshProps) {
       indices: part.indices,
       edgeVertices: null,
       exactNormals: true,
+      ...(deriveEdges === undefined ? {} : { deriveEdges }),
     }),
-    [part]
+    [part, deriveEdges]
   );
   const { geometry, edgesGeometry } = useMeshGeometry(arrays);
   if (!geometry) return null;
-  return (
+  const surface = (color: string) => (
     <>
       <mesh geometry={geometry}>
         <meshStandardMaterial color={color} roughness={0.6} metalness={0.05} />
@@ -35,4 +45,11 @@ export function BookBodyMesh({ part, color }: BookBodyMeshProps) {
       )}
     </>
   );
+  return instances
+    ? instances.map(({ id, color, position, turn }) => (
+        <group key={id} position={position} rotation={[0, 0, turn]}>
+          {surface(color)}
+        </group>
+      ))
+    : surface(color);
 }

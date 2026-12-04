@@ -31,6 +31,7 @@ import { useOwnedShareSync } from '@/features/cloud-share/hooks/useOwnedShareSyn
 import { reconcileLibraryAsync, isShareURL } from '@/core/storage';
 import {
   LazySyncSessionMount,
+  BackgroundThumbnailRegen,
   CommandPalette,
   DesignLinkingDialogs,
   SharedLayoutImporter,
@@ -92,7 +93,7 @@ import {
   remixCommunityDesign,
 } from '@/shell/Modals/DesignGalleryModal/communityDesignerBridge';
 import { usePlaceBinFromURL } from '@/features/bin-designer/hooks/usePlaceBinInLayout';
-import { useBackgroundThumbnailRegen, useMeshFileMaintenance } from '@/features/bin-designer';
+import { useMeshFileMaintenance } from '@/features/bin-designer';
 import { useSpaceMouseDevice } from '@/shared/spacemouse/useSpaceMouseDevice';
 import { useCommunityPublishReturn } from '@/shared/hooks/useCommunityPublishReturn';
 import { useCommunityLikeReturn } from '@/shell/hooks/useCommunityLikeReturn';
@@ -173,7 +174,6 @@ export default function App() {
 
   usePlaceBinFromURL();
   useOwnedShareSync();
-  useBackgroundThumbnailRegen(!isYour2026Route);
   useCommunityPublishReturn();
   useCommunityLikeReturn();
   useCommunityDigestCheck();
@@ -506,6 +506,13 @@ export default function App() {
           <LazySyncSessionMount />
         </Suspense>
       </BackgroundMountBoundary>
+      {!isYour2026Route && (
+        <BackgroundMountBoundary mountName="BackgroundThumbnailRegen">
+          <Suspense fallback={null}>
+            <BackgroundThumbnailRegen />
+          </Suspense>
+        </BackgroundMountBoundary>
+      )}
       {routeContent}
       {askAi.mount}
       {/* Outside routeContent: a conflict can start on any route, and the autosave waits for this dialog. */}

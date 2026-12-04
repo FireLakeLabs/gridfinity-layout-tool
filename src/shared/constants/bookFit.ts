@@ -88,6 +88,8 @@ export const BOOK_FIT_RANGES = {
   latchClearanceMm: { min: 0.15, max: 0.5 },
 } as const satisfies Record<keyof BookFitProfile, { min: number; max: number }>;
 
+export const BOOK_FIT_KEYS = Object.keys(BOOK_FIT_RANGES) as (keyof BookFitProfile)[];
+
 /** The Snapmaker U1 in PLA on its standard 0.4 mm profile. */
 export const DEFAULT_BOOK_FIT_PROFILE: BookFitProfile = {
   knuckleGapMm: 0.2,

@@ -33,7 +33,7 @@ export type WorkerResponse =
   | MeshResultResponse
   | SplitPreviewResultResponse
   | BaseplateExportResultResponse
-  | BookFitKitExportResultResponse
+  | BookFileExportResultResponse
   | BookBatchPlanResponse
   | ExportResultResponse
   | DividersExportResultResponse
@@ -241,8 +241,8 @@ export interface BookBatchPlanResponse {
   readonly plates: readonly (readonly BookBatchPlacement[])[] | null;
 }
 
-export interface BookFitKitExportResultResponse extends HeapReading {
-  readonly type: 'BOOK_FIT_KIT_EXPORT_RESULT';
+export interface BookFileExportResultResponse extends HeapReading {
+  readonly type: 'BOOK_FILE_EXPORT_RESULT';
   readonly requestId: string;
   readonly data: ArrayBuffer;
   readonly fileName: string;

@@ -1,51 +1,52 @@
-import { isOk } from '@/core/result';
-import { parseSTLBinary } from '@/shared/generation/stlParser';
 import type { BookBin } from '@/shared/types/book';
+import type { BookPartMesh } from '@/shared/utils/bookMesh';
 import type { FilledBookPlates } from '@/shared/utils/bookBinPlates';
 import { bookBinSizeKey } from '@/shared/utils/bookBinParams';
 import { bookFileStem } from '@/shared/utils/bookBodies';
 import { bookTriangleSoup } from '@/shared/utils/bookMesh';
 import { bookPlacementMove } from '@/shared/utils/bookMoves';
 import type { BookPlan } from '@/shared/utils/bookPlan';
+import type { BookBedSize } from '@/shared/utils/bookPlates';
 import type { BookPlateFile } from './bookExport';
 import { build3MFMultiPartBuffer } from './threemfMultiPart';
 import type { ThreeMFPiece } from './threemfMultiPart';
 
-export async function buildBookBinPlateFiles(
+export function buildBookBinPlateFiles(
   plan: BookPlan,
   layout: FilledBookPlates,
-  loadStl: (bin: BookBin) => Promise<ArrayBuffer>
-): Promise<BookPlateFile[]> {
-  const cache = new Map<string, Float32Array>();
+  loadMesh: (bin: BookBin) => Pick<BookPartMesh, 'vertices' | 'indices'>,
+  bed: BookBedSize
+): BookPlateFile[] {
+  const cache = new Map<string, ReturnType<typeof loadMesh>>();
   const files: BookPlateFile[] = [];
   const stem = bookFileStem(plan.structure);
   for (const { placements } of layout.bins) {
     const pieces: ThreeMFPiece[] = [];
     for (const p of placements) {
       const key = bookBinSizeKey(p.bin);
-      let vertices = cache.get(key);
-      if (!vertices) {
-        const parsed = parseSTLBinary(await loadStl(p.bin));
-        if (!isOk(parsed)) throw new Error('Could not read generated bin STL');
-        vertices = parsed.value.vertices;
-        cache.set(key, vertices);
+      let mesh = cache.get(key);
+      if (!mesh) {
+        mesh = loadMesh(p.bin);
+        cache.set(key, mesh);
       }
       const name = p.bin.label || key;
-      const indices = Array.from({ length: vertices.length / 3 }, (_, i) => i);
       pieces.push({
         name,
         parts: [
           {
             name,
             extruder: p.bin.toolhead,
-            ...bookTriangleSoup(vertices, indices, bookPlacementMove(p)),
+            ...bookTriangleSoup(mesh.vertices, mesh.indices, bookPlacementMove(p)),
           },
         ],
       });
     }
     files.push({
       fileName: `${stem}_bins_${files.length + 1}.3mf`,
-      data: build3MFMultiPartBuffer(pieces, { name: 'Book box' }),
+      data: build3MFMultiPartBuffer(pieces, {
+        name: 'Book box',
+        bedCenter: { x: bed.x / 2, y: bed.y / 2 },
+      }),
     });
   }
   return files;

@@ -5,7 +5,7 @@
  * directly instead of pushing history.
  */
 
-import { bookGeometryKey } from '@/shared/utils/bookSettings';
+import { bookGeometryKey } from '@/shared/utils/bookGeometryKey';
 import type {
   BaseConfig,
   LabelTabConfig,

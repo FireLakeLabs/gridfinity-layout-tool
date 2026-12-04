@@ -126,14 +126,12 @@ describe('an outline moved onto the edge it traced', () => {
     expect(Math.abs(outlineError(traced(image, true), BAR).bias)).toBeLessThan(0.3);
   });
 
-  it('halves the error of the mask outline on every look', () => {
-    for (const [, colour, surface] of LOOKS) {
-      const image = photo(BAR, colour, surface);
-      const before = outlineError(traced(image, false), BAR);
-      const after = outlineError(traced(image, true), BAR);
-      expect(after.meanAbs).toBeLessThan(before.meanAbs / 2);
-      expect(after.p95).toBeLessThan(before.p95 / 2);
-    }
+  it.each(LOOKS)('halves the error of the mask outline for %s', (_name, colour, surface) => {
+    const image = photo(BAR, colour, surface);
+    const before = outlineError(traced(image, false), BAR);
+    const after = outlineError(traced(image, true), BAR);
+    expect(after.meanAbs).toBeLessThan(before.meanAbs / 2);
+    expect(after.p95).toBeLessThan(before.p95 / 2);
   });
 
   it.each(LOOKS)('stays on the edge of %s beside its cast shadow', (_name, colour, surface) => {

@@ -74,7 +74,5 @@ export {
   CreateDesignDialog,
   SyncDimensionsDialog,
   DeleteDesignWarningDialog,
-  LinkedDesignSection,
-  DesignLinkingDialogs,
   MakeBentoDialog,
 } from './components';

@@ -13,6 +13,7 @@ import type { FilledBookPlates } from '@/shared/utils/bookBinPlates';
 import { bookPlateCentres } from '@/shared/utils/bookMoves';
 import type { BookBedSize } from '@/shared/utils/bookPlates';
 import { BookBodyMesh } from '../BookBodyMesh';
+import type { BookBodyInstance } from '../BookBodyMesh';
 
 interface BinPose {
   readonly bin: BookBin;
@@ -86,13 +87,25 @@ export function BookBinMeshes({ plan, filled, bed, view }: Props) {
         )
       : valid.map((bin) => ({ bin, position: bookBinPosition(plan, bin), turn: 0 }));
 
-  return poses.map(({ bin, position, turn }) => {
-    const part = result.parts.get(bookBinSizeKey(bin));
+  const groups = new Map<string, BookBodyInstance[]>();
+  for (const { bin, position, turn } of poses) {
+    const size = bookBinSizeKey(bin);
+    const instance = { id: bin.id, position, turn, color: plan.structure.colors[bin.toolhead] };
+    const group = groups.get(size);
+    if (group) group.push(instance);
+    else groups.set(size, [instance]);
+  }
+  return [...groups].map(([size, instances]) => {
+    const part = result.parts.get(size);
     return (
       part && (
-        <group key={bin.id} position={position} rotation={[0, 0, turn]}>
-          <BookBodyMesh part={part} color={plan.structure.colors[bin.toolhead]} />
-        </group>
+        <BookBodyMesh
+          key={size}
+          part={part}
+          color={instances[0].color}
+          instances={instances}
+          deriveEdges={false}
+        />
       )
     );
   });

@@ -12,6 +12,7 @@ sources:
   - src/features/bin-designer/components/DesignListDialog/DesignListHeader.tsx
   - src/features/bin-designer/hooks/useBookAutoSave.ts
   - src/features/generation/export/bookExport.ts
+  - src/shared/items/book/designFile.ts
   - src/shared/types/book.ts
   - src/shared/constants/bookFit.ts
   - src/shared/components/BookFromSelectionButton/
@@ -27,16 +28,16 @@ sources:
 
 A **book box** is a case shaped like a hardback book. It stands on a shelf with its spine out, and it opens like a book: a hinge joins the spine to each cover. Inside is a Gridfinity grid, so your bins click in and stay in place.
 
-Book boxes are a [Labs](../settings/labs#book-boxes) feature. They are not finished, and the fit of the hinges and the magnets can still change.
+Book boxes are a [Labs](../settings/labs#book-boxes) feature. Use the Book Fit Kit to check the fit on your printer before printing a full book.
 
 ## Start a book box
 
 1. Open Settings, select <Ui k="settings.tabs.labs" />, and turn on **Book Boxes**.
 2. Open the [bin designer](https://gridfinitylayouttool.com/designer).
-3. Open your saved designs. On a computer, click the icon button next to the design name. Its tooltip reads <Ui k="binDesigner.openDesignList" />.
+3. Open your saved designs. Use <Ui k="binDesigner.openDesignList" /> on a computer or tap the design name on a phone.
 4. In <Ui k="binDesigner.savedDesigns" />, click <Ui k="bookBox.new" />.
 
-The panel on the left holds the settings. The 3D view on the right shows the book. A book box saves to your saved designs as you change it, and you open it again from the same list.
+The settings sit beside the 3D view on a computer and below it on a phone or portrait tablet. Scroll inside the panel. A wide bin plan scrolls sideways within its own area. A book box saves to your saved designs as you change it, and you open it again from the same list.
 
 <Screenshot id="designer-book-boxes-start" alt="Clicking Designs in the header, then New book box in Saved designs. A book box opens with its lid swung open, and the panel shows Size, Closure, Print and Assembly." spec="Bin designer at 1600 x 960 with Book Boxes on in Labs. Click Designs, then New book box. End on the new book box with the lid open." />
 
@@ -159,13 +160,19 @@ The 3MF export uses the exact shape. If you click the button while the shape is 
 
 ## Organize and print a series
 
-Open <Ui k="bookBox.shelf.title" /> from the tool switcher. Click a spine to open its controls. You can open, duplicate, move, or delete that book. Use the search field and page controls to browse a large collection.
+Open <Ui k="bookBox.shelf.title" /> from the tool switcher or search for it in the command palette. Select a spine to open its controls. You can open, duplicate, move, or delete that book. Use the search field and page controls to browse a large collection.
 
 To start a series, select a book, enter a <Ui k="bookBox.series.name" />, and choose <Ui k="bookBox.series.create" />. This book supplies the shared artwork, lettering style, colors, toolheads and fit. Select another book and use <Ui k="bookBox.series.add" /> to inherit those settings. Each volume keeps its own title, spine wording, volume number, size and bins. Set the volume number in the book editor to print it on the spine.
 
 Edit the original book to change the shared design. Editing a shared setting on a volume overrides it for that volume. Choose <Ui k="bookBox.series.reset" /> beside an override to restore the current series setting. Deleting the shared book leaves the other volumes as standalone books with their current appearance.
 
 Choose 3MF, STL, or STEP next to a series to export all its volumes. To export a custom selection, check books on the shelf and use the format buttons above it. The ZIP contains one file per 270 × 270 mm plate. Plates may combine book pieces and bins from several volumes. 3MF keeps the toolhead assignments and reserves space for the U1 prime tower on multicolor plates. Open each 3MF individually in your slicer. Use <Ui k="common.cancel" /> to stop an export in progress.
+
+## Save and import editable designs
+
+In <Ui k="bookBox.print.title" />, choose <Ui k="bookBox.file.exportBook" /> for an editable standalone copy. On the Bookshelf, choose <Ui k="bookBox.file.exportSeries" /> next to a series to save all its volumes, their order, and their shared settings and overrides.
+
+Open <Ui k="binDesigner.savedDesigns" /> and choose <Ui k="common.import" /> to open a file or paste its JSON. Import creates a new book or a new series with fresh links. If validation highlights a field, the path identifies where to fix the file. The receiving app uses its own print bed and export settings.
 
 ## Put it together
 
@@ -184,5 +191,5 @@ If the pin binds or rattles, use the Fit Kit to choose a different extra pin bor
 
 ## Limits
 
-- A book box stays on this device. It doesn't sync to your account, and you can't share it.
+- Book boxes live in this device’s library. Share an editable copy using the JSON export.
 - You can't place a book box in a layout.

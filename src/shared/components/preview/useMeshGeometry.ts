@@ -31,6 +31,7 @@ interface MeshArrays {
    * it bulged wherever a shallow round meets it.
    */
   readonly exactNormals?: boolean;
+  readonly deriveEdges?: boolean;
 }
 
 interface MeshGeometryResult {
@@ -48,7 +49,7 @@ interface MeshGeometryResult {
  * face while smooth surfaces (scoops, fillets) keep interpolated shading.
  */
 export function useMeshGeometry(arrays: MeshArrays): MeshGeometryResult {
-  const { vertices, normals, indices, edgeVertices, faceGroups } = arrays;
+  const { vertices, normals, indices, edgeVertices, faceGroups, deriveEdges = true } = arrays;
   const hasPrecomputedNormals = normals !== null && normals.length > 0;
   const givenNormals =
     arrays.exactNormals && normals && normals.length === vertices?.length ? normals : null;
@@ -102,9 +103,9 @@ export function useMeshGeometry(arrays: MeshArrays): MeshGeometryResult {
     // the threshold — i.e. exactly the creases that survived `toCreasedNormals`.
     // This gives the direct-mesh preview crisp BREP-style outlines without
     // requiring the generator to author edge geometry by hand.
-    if (!geometry) return null;
+    if (!geometry || !deriveEdges) return null;
     return new THREE.EdgesGeometry(geometry, CREASE_ANGLE_DEG);
-  }, [edgeVertices, geometry]);
+  }, [edgeVertices, geometry, deriveEdges]);
 
   useEffect(() => {
     return () => {

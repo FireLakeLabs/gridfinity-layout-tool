@@ -9,7 +9,7 @@
  * `previewCanvasOverlays.tsx`.
  */
 
-import { useRef, useCallback, useState, useEffect, useMemo } from 'react';
+import { Suspense, useRef, useCallback, useState, useEffect, useMemo } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 // Side-effect: must run before any <Text> mounts under this Canvas.
@@ -99,7 +99,11 @@ import {
   WebGLContextLossGuard,
 } from '@/shared/webgl';
 import { WorkshopCanvas } from '../Workshop/WorkshopCanvas';
-import { BookCanvas } from '../Book/BookCanvas';
+import { lazyWithRetry, namedExport } from '@/shared/utils/lazyWithRetry';
+
+const BookCanvas = lazyWithRetry(() =>
+  import('../Book/BookCanvas').then(namedExport('BookCanvas'))
+);
 import { ColorToolOverlay } from './ColorToolOverlay';
 import { MeasureOverlay } from './MeasureOverlay';
 import type { ColorZone } from '@/features/bin-designer/types/featureColors';
@@ -204,7 +208,12 @@ function formatStackPitch(pitchMm: number): string {
 export function PreviewCanvas(props: PreviewCanvasProps = {}) {
   const itemKind = useDisplayedDesigner((s) => s.itemKind);
   if (itemKind === 'assembly') return <WorkshopCanvas />;
-  if (itemKind === 'book') return <BookCanvas />;
+  if (itemKind === 'book')
+    return (
+      <Suspense fallback={null}>
+        <BookCanvas />
+      </Suspense>
+    );
   return <BinPreviewCanvas {...props} />;
 }
 

@@ -14,6 +14,18 @@ import type { WhatsNewEntry } from './types';
  */
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
   {
+    id: 'book-boxes',
+    date: '2026-12-03',
+    kind: 'new',
+    featured: true,
+    title: { en: 'Book box', key: 'binDesigner.itemKind.book' },
+    body: {
+      en: 'Make a hinged case for matching bins. Design a four-colour jacket, tune the fit, and print single books or a series.',
+      key: 'bookBox.whatsNew',
+    },
+    labs: 'book_box',
+  },
+  {
     id: 'sharper-tool-outlines',
     date: '2026-12-01',
     kind: 'new',

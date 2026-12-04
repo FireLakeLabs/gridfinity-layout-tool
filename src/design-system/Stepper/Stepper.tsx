@@ -368,6 +368,7 @@ export interface StepperProps extends StepperVariantProps {
    * Additional CSS classes.
    */
   className?: string;
+  touchTarget?: boolean;
 }
 
 /**
@@ -433,6 +434,7 @@ export const Stepper = forwardRef<HTMLDivElement, StepperProps>(
       disabled = false,
       commitMode = 'immediate',
       className,
+      touchTarget = false,
       id,
       syncKey,
     },
@@ -509,7 +511,10 @@ export const Stepper = forwardRef<HTMLDivElement, StepperProps>(
         type="button"
         onClick={() => handleStep(-1)}
         disabled={isDecreaseDisabled}
-        className={buttonVariants({ size, position: isVertical ? 'bottom' : 'left' })}
+        className={cn(
+          buttonVariants({ size, position: isVertical ? 'bottom' : 'left' }),
+          touchTarget && 'pointer-coarse:min-h-11 pointer-coarse:min-w-11'
+        )}
         aria-label={decreaseLabel ?? `Decrease ${ariaLabel}`}
       >
         <MinusIcon
@@ -525,7 +530,10 @@ export const Stepper = forwardRef<HTMLDivElement, StepperProps>(
         type="button"
         onClick={() => handleStep(1)}
         disabled={isIncreaseDisabled}
-        className={buttonVariants({ size, position: isVertical ? 'top' : 'right' })}
+        className={cn(
+          buttonVariants({ size, position: isVertical ? 'top' : 'right' }),
+          touchTarget && 'pointer-coarse:min-h-11 pointer-coarse:min-w-11'
+        )}
         aria-label={increaseLabel ?? `Increase ${ariaLabel}`}
       >
         <PlusIcon size="sm" className={iconConfig.className} strokeWidth={iconConfig.strokeWidth} />
@@ -552,7 +560,14 @@ export const Stepper = forwardRef<HTMLDivElement, StepperProps>(
     );
 
     return (
-      <div ref={ref} className={cn(containerVariants({ orientation, size, fullWidth }), className)}>
+      <div
+        ref={ref}
+        className={cn(
+          containerVariants({ orientation, size, fullWidth }),
+          touchTarget && !isVertical && 'pointer-coarse:min-h-11',
+          className
+        )}
+      >
         {isVertical ? (
           <>
             {increaseButton}

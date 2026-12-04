@@ -18,7 +18,11 @@
  */
 
 import type { BookBatchPlacement } from '@/shared/types/bookBatch';
-import type { ExportBookBatchPlateMessage, PlanBookBatchMessage } from './messages';
+import type {
+  ExportBookBatchPlateMessage,
+  ExportBookMeshMessage,
+  PlanBookBatchMessage,
+} from './messages';
 import type { BookBedSize } from '@/shared/utils/bookPlates';
 import type {
   BinParams,
@@ -677,6 +681,15 @@ export class GenerationBridge {
     return runExport(this, 'export', EXPORT_MAX_TIMEOUT_MS, (requestId) => ({
       type: 'EXPORT_BOOK_BATCH_PLATE',
       payload: { ...plate, requestId },
+    }));
+  }
+
+  exportBookMesh(
+    book: Omit<ExportBookMeshMessage['payload'], 'requestId'>
+  ): Promise<{ data: ArrayBuffer; fileName: string }> {
+    return runExport(this, 'export', EXPORT_MAX_TIMEOUT_MS, (requestId) => ({
+      type: 'EXPORT_BOOK_MESH',
+      payload: { ...book, requestId },
     }));
   }
 

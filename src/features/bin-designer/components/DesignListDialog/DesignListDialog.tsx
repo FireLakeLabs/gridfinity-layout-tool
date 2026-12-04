@@ -6,7 +6,7 @@
  * Accessible from the header via the design name/selector.
  */
 
-import { useCallback, useEffect, useState, useMemo, useRef } from 'react';
+import { Suspense, useCallback, useEffect, useState, useMemo, useRef } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { isErr, isOk } from '@/core/result';
 import {
@@ -45,15 +45,22 @@ import { showErrorToast } from '@/shared/hooks/useResultToast';
 import { useSettingsStore } from '@/core/store/settings';
 import { useLatestRef, useResponsive } from '@/shared/hooks';
 import { ItemListShell } from '@/shared/components';
-import { DesignImportView } from '../DesignImportView';
+import { lazyWithRetry, namedExport } from '@/shared/utils/lazyWithRetry';
+import type { ImportedDesign } from '../DesignImportView';
+import { importBookFile } from '../../storage/bookSeriesStorage';
 import { ImportBinDialog, useImportBinDesign } from '../ImportBinDialog';
-import type { SavedDesign, BinParams } from '../../types';
+import type { SavedDesign } from '../../types';
 import { useThumbnailRegeneration } from '../../hooks/useThumbnailRegeneration';
+import { useFeatureFlag } from '@/shared/hooks/useFeatureFlag';
 import { useTranslation } from '@/i18n';
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog/ConfirmDialog';
 import type { ViewMode } from '@/shared/components/ViewModeToggle';
 import { downloadDesignAsFile } from '@/features/bin-designer/utils/designJson';
 import { navigateToPlaceInLayout } from '@/features/bin-designer/hooks/usePlaceBinInLayout';
+
+const DesignImportView = lazyWithRetry(() =>
+  import('../DesignImportView').then(namedExport('DesignImportView'))
+);
 
 interface DesignListDialogProps {
   open: boolean;
@@ -66,7 +73,12 @@ interface DesignListDialogProps {
 export function DesignListDialog({ open, onClose }: DesignListDialogProps) {
   const t = useTranslation();
   const { isMobile } = useResponsive();
-  const [designs, setDesigns] = useState<SavedDesign[]>([]);
+  const bookBoxes = useFeatureFlag('book_box');
+  const [allDesigns, setDesigns] = useState<SavedDesign[]>([]);
+  const designs = useMemo(
+    () => (bookBoxes ? allDesigns : allDesigns.filter(({ kind }) => kind !== 'book')),
+    [allDesigns, bookBoxes]
+  );
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('recent');
@@ -273,6 +285,7 @@ export function DesignListDialog({ open, onClose }: DesignListDialogProps) {
         return;
       }
       newDesign(kind === 'bin' ? undefined : kind);
+      if (kind === 'book') useDesignerStore.getState().setDesignName(t('bookBox.shelf.untitled'));
       syncUrlToDesign(null);
       addToast({ message: t('binDesigner.newDesignCreated'), type: 'success', duration: 2000 });
       onClose();
@@ -582,30 +595,37 @@ export function DesignListDialog({ open, onClose }: DesignListDialogProps) {
   }, []);
 
   const handleImportDesign = useCallback(
-    async (design: { name: string; params: BinParams }) => {
-      const result = await saveDesign({
-        name: design.name,
-        params: design.params,
-        thumbnail: null,
-        exportFileNameConfig: null,
-      });
-      if (isOk(result)) {
-        loadDesign(result.value);
-        navigateToDesign(result.value.id);
+    async (design: ImportedDesign) => {
+      try {
+        let saved: SavedDesign;
+        if ('params' in design) {
+          const result = await saveDesign({
+            name: design.name,
+            params: design.params,
+            thumbnail: null,
+            exportFileNameConfig: null,
+          });
+          if (!isOk(result)) throw new Error('Design import failed');
+          saved = result.value;
+        } else {
+          saved = await importBookFile(design);
+        }
+        loadDesign(saved);
+        navigateToDesign(saved.id);
         addToast({
           message: t('binDesigner.importDesignSuccess', { name: design.name }),
           type: 'success',
           duration: 3000,
         });
+        setShowImport(false);
         onClose();
-      } else {
+      } catch {
         addToast({
           message: t('binDesigner.invalidDesignFile'),
           type: 'error',
           duration: 4000,
         });
       }
-      setShowImport(false);
     },
     [loadDesign, navigateToDesign, addToast, onClose, t]
   );
@@ -668,11 +688,13 @@ export function DesignListDialog({ open, onClose }: DesignListDialogProps) {
         <div className="flex-1 min-h-0 flex flex-col px-5 py-3" aria-busy={loading}>
           {showImport ? (
             <>
-              <DesignImportView
-                onImport={handleImportDesign}
-                onCancel={() => setShowImport(false)}
-                onStlFile={binImport.handleFile}
-              />
+              <Suspense fallback={null}>
+                <DesignImportView
+                  onImport={handleImportDesign}
+                  onCancel={() => setShowImport(false)}
+                  onStlFile={binImport.handleFile}
+                />
+              </Suspense>
               <ImportBinDialog
                 pending={binImport.pending}
                 importing={binImport.importing}

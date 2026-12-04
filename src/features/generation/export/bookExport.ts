@@ -1,11 +1,3 @@
-/**
- * A book box's print plates as 3MF files, written on the main thread from the
- * mesh the preview already shows. What is exported is what was looked at.
- *
- * One file per plate: a slicer moves every piece of a plain file onto its
- * first plate.
- */
-
 import { zipSync } from 'fflate';
 import { build3MFMultiPartBuffer } from './threemfMultiPart';
 import type { ThreeMFPiece } from './threemfMultiPart';
@@ -31,7 +23,7 @@ export interface BookPlateFile {
 /** `parts` are the book's bodies in `listBookBodies` order, each in its printed frame. */
 export function bookPlatePieces(
   plan: BookPlan,
-  parts: readonly BookPartMesh[],
+  parts: readonly Pick<BookPartMesh, 'vertices' | 'indices'>[],
   plate: BookPlate
 ): ThreeMFPiece[] {
   const bodies = listBookBodies(plan.structure);
@@ -59,7 +51,7 @@ export function bookPlatePieces(
 
 export function buildBookPlateFiles(
   plan: BookPlan,
-  parts: readonly BookPartMesh[],
+  parts: readonly Pick<BookPartMesh, 'vertices' | 'indices'>[],
   layout: BookPlateLayout,
   bed?: BookBedSize
 ): BookPlateFile[] {

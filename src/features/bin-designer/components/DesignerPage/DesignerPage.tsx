@@ -9,6 +9,9 @@
  * The useGeneration hook auto-generates mesh when parameters change.
  */
 
+import { useFeatureFlag } from '@/shared/hooks/useFeatureFlag';
+import { Button } from '@/design-system';
+import { useTranslation } from '@/i18n';
 import { ExportDialog } from '@/features/bin-designer/components/ExportDialog';
 import { VersionHistory } from '@/features/bin-designer/components/VersionHistory';
 import { DesignListDialog } from '@/features/bin-designer/components/DesignListDialog';
@@ -55,6 +58,10 @@ import type { AskAiSlots } from '@/shared/types/askAiSlots';
  * and open the export flow.
  */
 export function DesignerPage({ AskAiButton, askAiDock }: AskAiSlots = {}) {
+  const t = useTranslation();
+  const bookBoxes = useFeatureFlag('book_box');
+  const bookActive = useDesignerStore((s) => s.itemKind === 'book');
+  const booksDisabled = bookActive && !bookBoxes;
   // Must be called before useAutoSave to set currentDesignId
   const restore = useDesignerInit();
 
@@ -65,7 +72,7 @@ export function DesignerPage({ AskAiButton, askAiDock }: AskAiSlots = {}) {
   useSyncPhysicalUnits();
 
   // Initialize generation bridge - auto-generates mesh when params change
-  useGeneration();
+  useGeneration(!booksDisabled);
 
   // Auto-save params to IndexedDB (debounced 1s)
   useAutoSave();
@@ -123,10 +130,10 @@ export function DesignerPage({ AskAiButton, askAiDock }: AskAiSlots = {}) {
   // never renders the card, so edits there must not consume the flag or
   // emit a dismissal for UI that was never shown.
   useEffect(() => {
-    if (shouldShowQuickstart && hasEdited && !isMobile) {
+    if (shouldShowQuickstart && hasEdited && !isMobile && !bookActive) {
       markQuickstartSeen('first_edit');
     }
-  }, [shouldShowQuickstart, hasEdited, isMobile, markQuickstartSeen]);
+  }, [shouldShowQuickstart, hasEdited, isMobile, bookActive, markQuickstartSeen]);
 
   return (
     <div className="relative flex h-screen flex-col overflow-hidden bg-surface">
@@ -157,18 +164,25 @@ export function DesignerPage({ AskAiButton, askAiDock }: AskAiSlots = {}) {
       {/* Post-remix continuation banner (renders null unless the design has lineage) */}
       <RemixBanner />
 
-      {/* Main content - responsive layout */}
-      <DesignerMainContent
-        dock={askAiDock}
-        isDesktop={isDesktop}
-        isMobile={isMobile}
-        isLandscape={isLandscape}
-        cutoutEditorOpen={cutoutEditorOpen}
-        bentoWorkspaceOpen={bentoWorkspaceOpen}
-      />
+      {booksDisabled ? (
+        <main className="flex flex-1 flex-col items-center justify-center gap-4 p-4 text-center">
+          <p>{t('bookBox.file.enableLabs')}</p>
+          <Button variant="secondary" onClick={() => useDesignerStore.getState().newDesign('bin')}>
+            {t('binDesigner.newBin')}
+          </Button>
+        </main>
+      ) : (
+        <DesignerMainContent
+          dock={askAiDock}
+          isDesktop={isDesktop}
+          isMobile={isMobile}
+          isLandscape={isLandscape}
+          cutoutEditorOpen={cutoutEditorOpen}
+          bentoWorkspaceOpen={bentoWorkspaceOpen}
+        />
+      )}
 
-      {/* First-run orientation card (desktop/tablet — mobile has no room for it) */}
-      {shouldShowQuickstart && !isMobile && (
+      {shouldShowQuickstart && !isMobile && !bookActive && (
         <DesignerQuickstartCard onDismiss={markQuickstartSeen} />
       )}
 

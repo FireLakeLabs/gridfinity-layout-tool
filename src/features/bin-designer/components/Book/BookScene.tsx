@@ -27,7 +27,11 @@ import type { BookPlan } from '@/shared/utils/bookPlan';
 import { planFilledBookPlates } from '@/shared/utils/bookBinPlates';
 import { lazyWithRetry, namedExport } from '@/shared/utils/lazyWithRetry';
 import type { BookBedSize } from '@/shared/utils/bookPlates';
-import { bookPrintViewBounds, bookViewBounds } from '@/shared/utils/bookView';
+import {
+  bookPrintViewBounds,
+  bookViewBounds,
+  shouldOutlineBookMesh,
+} from '@/shared/utils/bookView';
 import { InvalidateBridge } from '../Workshop/WorkshopSceneBridges';
 import { BookBeds } from './BookBeds';
 import { BookBodyMesh } from './BookBodyMesh';
@@ -92,6 +96,7 @@ export function BookScene({
 }: BookSceneProps) {
   const view = useBookViewStore((s) => s.view);
   const { parts } = useBookParts(plan);
+  const deriveEdges = useMemo(() => shouldOutlineBookMesh(parts), [parts]);
   const bodies = useMemo(() => listBookBodies(plan.structure), [plan]);
   const filled = useMemo(() => planFilledBookPlates(plan, bed), [plan, bed]);
   const { view: layout } = filled;
@@ -153,6 +158,7 @@ export function BookScene({
               <BookBodyMesh
                 key={body.role}
                 part={parts[index]}
+                deriveEdges={deriveEdges}
                 color={plan.structure.colors[body.toolhead]}
               />
             ) : null

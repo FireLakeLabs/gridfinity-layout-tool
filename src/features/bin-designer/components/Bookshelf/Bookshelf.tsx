@@ -6,6 +6,9 @@ import { Button, Checkbox, Input, Select } from '@/design-system';
 import { useTranslation } from '@/i18n';
 import { ConfirmDialog } from '@/shared/components/ConfirmDialog/ConfirmDialog';
 import { ToolSwitcher } from '@/shared/components/ToolSwitcher';
+import { deliverExport } from '@/shared/exportDestination/deliverExport';
+import { exportBookSeriesJSON } from '@/shared/items/book/serializeBookDesign';
+import { sanitizeFileName } from '../../utils/fileNaming';
 import { primeExportFolder } from '@/shared/exportDestination/exportFolder';
 import { useDesignerRouting } from '@/shared/hooks/useDesignerRouting';
 import { bookDescriptor } from '@/shared/items/book/descriptor';
@@ -166,6 +169,31 @@ export function Bookshelf() {
     }
   };
 
+  const exportSeries = (root: SavedBook) =>
+    void mutate(async () => {
+      primeExportFolder();
+      if (!(await settleDesignSaves())) throw new Error('Book save failed');
+      const rows = (await listShelfBooks()).filter(
+        ({ id, variantOf }) => id === root.id || variantOf === root.id
+      );
+      const rootIndex = rows.findIndex(({ id }) => id === root.id);
+      if (rootIndex < 0 || !rows[rootIndex].seriesName) throw new Error('Series no longer exists');
+      const name = rows[rootIndex].seriesName;
+      const json = exportBookSeriesJSON(
+        name,
+        rootIndex,
+        rows.map(({ id, name, structure, overrides }) => ({
+          name,
+          structure,
+          ...(id === root.id || !overrides?.book ? {} : { overrides: overrides.book }),
+        }))
+      );
+      await deliverExport(
+        new Blob([json], { type: 'application/json' }),
+        `${sanitizeFileName(name) || 'book-series'}.json`
+      );
+    });
+
   const toggle = (id: DesignId) =>
     setSelection((previous) => {
       const next = new Set(previous);
@@ -175,11 +203,11 @@ export function Bookshelf() {
     });
 
   return (
-    <div className="flex h-dvh flex-col bg-surface text-content">
+    <div className="flex h-dvh min-w-0 flex-col bg-surface text-content pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_select]:min-h-11 pointer-coarse:[&_input:not([type=checkbox])]:min-h-11 pointer-coarse:[&_label:has(input[type=checkbox])]:min-h-11 pointer-coarse:[&_label:has(input[type=checkbox])]:min-w-11 pointer-coarse:[&_label:has(input[type=checkbox])]:justify-center">
       <header className="flex flex-wrap items-center gap-3 border-b border-stroke-subtle px-4 py-3">
         <ToolSwitcher labelsFromXl />
       </header>
-      <main className="mx-auto w-full max-w-6xl flex-1 space-y-5 overflow-auto p-4 sm:p-8">
+      <main className="mx-auto w-full max-w-6xl min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto overflow-x-hidden p-4 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-2xl font-semibold">{t('bookBox.shelf.title')}</h2>
           <Button variant="primary" disabled={busy} onClick={createBook}>
@@ -245,7 +273,9 @@ export function Bookshelf() {
             aria-label={active.name}
             className="space-y-3 rounded-lg border border-stroke-subtle bg-surface-elevated p-3"
           >
-            <p className="font-medium">{active.structure.text.title.text || active.name}</p>
+            <p className="break-words font-medium">
+              {active.structure.text.title.text || active.name}
+            </p>
             <div className="flex flex-wrap gap-2">
               <Button size="sm" onClick={() => navigateToDesign(active.id)}>
                 {t('bookBox.shelf.open')}
@@ -339,10 +369,10 @@ export function Bookshelf() {
             const shown = members.filter(({ id }) => visible.has(id));
             if (!shown.length) return null;
             return (
-              <section key={root?.id ?? 'standalone'} className="space-y-2">
+              <section key={root?.id ?? 'standalone'} className="min-w-0 space-y-2">
                 {root && (
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-lg font-semibold">{root.seriesName}</h3>
+                    <h3 className="break-words text-lg font-semibold">{root.seriesName}</h3>
                     {FORMATS.map((format) => (
                       <Button
                         key={format}
@@ -355,6 +385,14 @@ export function Bookshelf() {
                         {format.toUpperCase()}
                       </Button>
                     ))}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => exportSeries(root)}
+                    >
+                      {t('bookBox.file.exportSeries')}
+                    </Button>
                     <Button
                       size="sm"
                       variant="ghost"

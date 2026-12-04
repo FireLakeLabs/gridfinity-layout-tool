@@ -1,8 +1,3 @@
-/**
- * Left-pane editor for a book box: how many cells it holds and how tall a bin
- * it closes over, the closure magnet, and printing (the bed it is laid out
- * for and the files it exports).
- */
 import { Suspense, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useLayoutStore } from '@/core/store/layout';
@@ -18,6 +13,7 @@ import { PrinterPresetSelect } from '@/shared/components/PrinterPresetSelect';
 import { SettingsRow } from '@/shared/components/SettingsRow';
 import { StickyGroupHeader } from '@/shared/components/StickyGroupHeader';
 import {
+  BOOK_FIT_KEYS,
   BOOK_FIT_RANGES,
   BOOK_MAGNET_SIZES,
   DEFAULT_BOOK_FIT_PROFILE,
@@ -27,7 +23,6 @@ import { useTypeFontsFailed, useTypeMeasurer } from '@/shared/hooks/useTypeMeasu
 import { bookDecorationRole } from '@/shared/utils/bookBodies';
 import { bookFirstLayer, bookToolChangeHeight } from '@/shared/utils/bookFirstLayer';
 import { bookInlayFonts, planBookInlays } from '@/shared/utils/bookInlays';
-import { BOOK_FIT_KEYS } from '@/shared/utils/bookSettings';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
 import { planFilledBookPlates } from '@/shared/utils/bookBinPlates';
 import { invalidBookBins } from '@/shared/utils/bookBins';
@@ -55,6 +50,7 @@ const EXPORT_FORMATS: ReadonlyArray<{ format: BookExportFormat; labelKey: string
   { format: '3mf', labelKey: 'workshop.export.threeMf' },
   { format: 'stl', labelKey: 'workshop.export.stl' },
   { format: 'step', labelKey: 'workshop.export.step' },
+  { format: 'json', labelKey: 'bookBox.file.exportBook' },
 ];
 
 function millimetres(value: number): string {
@@ -136,19 +132,23 @@ export function BookPanel() {
         : t('bookBox.print.plates', { plates: layout.plates.length });
 
   return (
-    <div className="flex h-full flex-col" data-testid="book-panel">
+    <div
+      className="flex h-full min-w-0 flex-col pointer-coarse:[&_button:not([data-book-cell])]:min-h-11 pointer-coarse:[&_select]:min-h-11 pointer-coarse:[&_input:not([type=checkbox])]:min-h-11 pointer-coarse:[&_label:has(input[type=checkbox])]:min-h-11"
+      data-testid="book-panel"
+    >
       <div className="flex items-center justify-between border-b border-stroke-subtle px-4 py-3">
         <Button variant="ghost" size="sm" onClick={() => newDesign('bin')}>
           {`← ${t('binDesigner.newBin')}`}
         </Button>
       </div>
 
-      <div className="relative flex-1 overflow-y-scroll scroll-pt-10 scrollbar-thin">
+      <div className="relative flex-1 overflow-y-auto overflow-x-hidden scroll-pt-10 scrollbar-thin">
         <BookSeriesControls book={book} />
         <StickyGroupHeader title={t('common.size')} expanded onExpandedChange={() => {}}>
           <PanelSection>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-3">
               <StepperField
+                touchTarget
                 label={t('bookBox.size.columns')}
                 info={t('bookBox.size.columnsInfo')}
                 value={columns}
@@ -165,6 +165,7 @@ export function BookPanel() {
                 aria-label={t('bookBox.size.columns')}
               />
               <StepperField
+                touchTarget
                 label={t('bookBox.size.rows')}
                 info={t('bookBox.size.rowsInfo')}
                 value={rows}
@@ -181,6 +182,7 @@ export function BookPanel() {
             </div>
             <div className="mt-3">
               <StepperField
+                touchTarget
                 label={t('bookBox.size.height')}
                 unit="U"
                 info={t('bookBox.size.heightInfo')}
@@ -267,7 +269,7 @@ export function BookPanel() {
 
         <StickyGroupHeader title={t('bookBox.fit.title')} expanded onExpandedChange={() => {}}>
           <PanelSection>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2">
               {BOOK_FIT_KEYS.map((key) => {
                 const label = t(FIT_LABELS[key]);
                 if (key === 'latchClearanceMm' && !book.snapLatch) return null;
@@ -275,6 +277,7 @@ export function BookPanel() {
                 const update = (next: number) => updateBook({ fit: { ...book.fit, [key]: next } });
                 return (
                   <StepperField
+                    touchTarget
                     key={key}
                     label={label}
                     unit="mm"
@@ -356,9 +359,8 @@ export function BookPanel() {
                   size="sm"
                   disabled={
                     exporting !== null ||
-                    decorationsBlockExport ||
-                    invalid.size > 0 ||
-                    (book.bins.length > 0 && !filled.view.fits)
+                    (format !== 'json' &&
+                      (decorationsBlockExport || invalid.size > 0 || !filled.view.fits))
                   }
                   onClick={() => void exportBook(format)}
                 >

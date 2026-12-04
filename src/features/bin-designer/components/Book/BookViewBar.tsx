@@ -44,8 +44,8 @@ export function BookViewBar({ onPreset, onFit, projection, onProjectionToggle }:
   const swings = view.pose === 'open' || view.pose === 'exploded';
 
   return (
-    <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-end justify-between gap-2">
-      <div className="flex items-center gap-3 rounded-lg border border-stroke-subtle bg-surface-elevated/90 p-1 shadow-sm backdrop-blur">
+    <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-end justify-between gap-2 pointer-coarse:[&_button]:min-h-11">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-stroke-subtle bg-surface-elevated/90 p-1 shadow-sm backdrop-blur">
         <SegmentedControl
           options={poseOptions}
           value={view.pose}
@@ -56,7 +56,7 @@ export function BookViewBar({ onPreset, onFit, projection, onProjectionToggle }:
         {swings && (
           <div className="flex items-center gap-2 pr-2">
             <Slider
-              className="w-28"
+              className="w-20 sm:w-28"
               value={view.openDeg}
               onChange={setOpenDeg}
               min={0}

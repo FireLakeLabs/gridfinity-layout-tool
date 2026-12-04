@@ -19,6 +19,7 @@ import {
 } from '@/shared/schema/keys';
 import {
   BIN_DESIGN_SCHEMA_FILE,
+  BOOK_DESIGN_SCHEMA_FILE,
   CUTOUT_LIBRARY_SCHEMA_FILE,
   LAYOUT_SCHEMA_FILE,
   defsOf,
@@ -83,14 +84,16 @@ describe('schema $defs are covered by a key manifest', () => {
 });
 
 describe('schema roots match their document manifests', () => {
-  it.each([LAYOUT_SCHEMA_FILE, BIN_DESIGN_SCHEMA_FILE, CUTOUT_LIBRARY_SCHEMA_FILE])(
-    '%s',
-    (file) => {
-      const manifest = (SCHEMA_ROOT_KEYS as Record<string, readonly string[]>)[file];
-      expect(manifest, `no SCHEMA_ROOT_KEYS entry for ${file}`).toBeDefined();
-      expect([...propertyNames(schemas[file])].sort()).toEqual([...manifest].sort());
-    }
-  );
+  it.each([
+    LAYOUT_SCHEMA_FILE,
+    BIN_DESIGN_SCHEMA_FILE,
+    BOOK_DESIGN_SCHEMA_FILE,
+    CUTOUT_LIBRARY_SCHEMA_FILE,
+  ])('%s', (file) => {
+    const manifest = (SCHEMA_ROOT_KEYS as Record<string, readonly string[]>)[file];
+    expect(manifest, `no SCHEMA_ROOT_KEYS entry for ${file}`).toBeDefined();
+    expect([...propertyNames(schemas[file])].sort()).toEqual([...manifest].sort());
+  });
 });
 
 describe('every $ref resolves', () => {
@@ -127,7 +130,7 @@ describe('every $ref resolves', () => {
  * what stops a new manifest from silently shipping without one.
  */
 describe('every manifest has a compile-time assertion', () => {
-  const MANIFEST_FILES = ['layoutKeys.ts', 'binDesignKeys.ts', 'binContentKeys.ts'];
+  const MANIFEST_FILES = ['layoutKeys.ts', 'binDesignKeys.ts', 'binContentKeys.ts', 'bookKeys.ts'];
   const exempt = new Set<string>(UNTYPED_MANIFESTS);
 
   it.each(MANIFEST_FILES)('%s', (file) => {

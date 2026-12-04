@@ -332,3 +332,8 @@ export function useBackgroundThumbnailRegen(
 export function __resetForTests(): void {
   sessionStarted = false;
 }
+
+export function BackgroundThumbnailRegen() {
+  useBackgroundThumbnailRegen();
+  return null;
+}

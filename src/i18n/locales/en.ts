@@ -3050,6 +3050,22 @@ const en: Record<string, string> = {
     'Hinged case shaped like a book that holds Gridfinity bins',
   'binDesigner.newWorkshop': 'New Workshop build (experimental)',
   // Book box
+  'bookBox.file.exportBook': 'Book design JSON',
+  'bookBox.file.exportSeries': 'Series JSON',
+  'bookBox.file.enableLabs': 'Turn on Book Boxes in Settings → Labs to open this file or design.',
+  'bookBox.file.invalidField': 'Check the field {path}.',
+  'bookBox.help.start':
+    'Create a book box in Saved designs or from selected bins in the layout inspector.',
+  'bookBox.help.jacket':
+    'Edit the jacket to position lettering and SVG inlays, add frames and bands, and assign four toolheads.',
+  'bookBox.help.inside':
+    'Add or move matching bins, use 21 mm pockets, and export the bins on their own plates.',
+  'bookBox.help.fit':
+    'Print a Book Fit Kit to choose clearances for filament pins, magnets, and the printed latch.',
+  'bookBox.help.shelf':
+    'Use Bookshelf to organize series, export print plates as a batch, and save a series as JSON.',
+  'bookBox.whatsNew':
+    'Make a hinged case for matching bins. Design a four-colour jacket, tune the fit, and print single books or a series.',
   'bookBox.new': 'New book box',
   'bookBox.shelf.title': 'Bookshelf',
   'bookBox.shelf.untitled': 'Untitled Book Box',

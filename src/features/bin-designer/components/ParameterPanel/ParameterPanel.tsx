@@ -10,7 +10,7 @@
  * resizable frame.
  */
 
-import { useCallback, useState } from 'react';
+import { Suspense, useCallback, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Button, IconButton, SidePanel, Tooltip } from '@/design-system';
 import { isErr, isOk } from '@/core/result';
@@ -55,7 +55,11 @@ import { AttributionFooter } from '@/shared/components/AttributionFooter';
 import { ToolRackParameterPanel } from '../panel/ToolRackSection/ToolRackParameterPanel';
 import { ImportedMeshPanel } from '../panel/ImportedMeshSection/ImportedMeshPanel';
 import { WorkshopPanel } from '../Workshop/WorkshopPanel/WorkshopPanel';
-import { BookPanel } from '../Book/BookPanel/BookPanel';
+import { lazyWithRetry, namedExport } from '@/shared/utils/lazyWithRetry';
+
+const BookPanel = lazyWithRetry(() =>
+  import('../Book/BookPanel/BookPanel').then(namedExport('BookPanel'))
+);
 
 export interface ParameterPanelProps {
   /** docked = desktop frame (resizable, collapsible); plain = fill the parent. */
@@ -69,7 +73,17 @@ export function ParameterPanel({ frame = 'plain' }: ParameterPanelProps) {
   if (itemKind === 'importedMesh')
     return <SinglePagePanel frame={frame} panel={<ImportedMeshPanel />} />;
   if (itemKind === 'assembly') return <SinglePagePanel frame={frame} panel={<WorkshopPanel />} />;
-  if (itemKind === 'book') return <SinglePagePanel frame={frame} panel={<BookPanel />} />;
+  if (itemKind === 'book')
+    return (
+      <SinglePagePanel
+        frame={frame}
+        panel={
+          <Suspense fallback={null}>
+            <BookPanel />
+          </Suspense>
+        }
+      />
+    );
   return <BinParameterPanel frame={frame} />;
 }
 

@@ -1,9 +1,8 @@
-import { buildBookBinPlateFiles } from '@/features/generation/export/bookBinExport';
+import { serializeBookMesh } from '../../handlers/bookMeshExportHandler';
 import { parseSTLBinary } from '@/shared/generation/stlParser';
 import { isOk } from '@/core/result';
-import { planFilledBookPlates } from '@/shared/utils/bookBinPlates';
 import { BOOK_U1_BED } from '@/shared/utils/bookBinParams';
-import { exportBin, getLastSolid } from '../binGenerator';
+import { getLastSolid } from '../binGenerator';
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { strFromU8, unzipSync } from 'fflate';
@@ -628,8 +627,6 @@ describe('book box in the designer', () => {
       binMagnets: true,
       bins: [first, { ...first, id: 'two', x: 0.5, label: 'Second bin' }],
     });
-    const filled = resolveBookPlan(structure);
-    const layout = planFilledBookPlates(filled, BOOK_U1_BED);
     const stl = await exportBook(structure, 'stl');
     const stlFiles = unzipSync(new Uint8Array(stl.data));
     expect(Object.keys(stlFiles)).toHaveLength(2);
@@ -655,12 +652,12 @@ describe('book box in the designer', () => {
         part.delete();
       }
     }
-    const [binPlate] = await buildBookBinPlateFiles(
-      filled,
-      layout,
-      async (bin) => (await exportBin(matchingBookBin(filled, bin), 'stl')).data
-    );
-    const files = unzipSync(binPlate.data);
+    const joined = generateBook(structure, () => {});
+    const parts = splitBookMesh(joined, listBookBodies(structure).length);
+    if (!parts) throw new Error('Missing exact book mesh');
+    const color = serializeBookMesh({ structure, parts, bed: BOOK_U1_BED });
+    const plates = unzipSync(new Uint8Array(color.data));
+    const files = unzipSync(plates['book_box_1x1_4u_bins_1.3mf']);
     const manifest = strFromU8(files['Metadata/model_settings.config']);
     expect(manifest).toContain('Small bin');
     expect(manifest).toContain('Second bin');

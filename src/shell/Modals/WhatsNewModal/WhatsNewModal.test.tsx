@@ -17,10 +17,14 @@ import { useSettingsStore } from '@/core/store/settings';
 import { useViewStore } from '@/core/store/view';
 import { resetAllStores } from '@/test/testUtils';
 
-vi.mock('@/i18n', () => ({
-  useTranslation: () => (key: string) => key,
-  useCurrentLocale: () => 'en' as const,
-}));
+vi.mock('@/i18n', async () => {
+  const { default: en } = await import('@/i18n/locales/en');
+  return {
+    useTranslation: () => (key: string) =>
+      key === 'binDesigner.itemKind.book' || key === 'bookBox.whatsNew' ? en[key] : key,
+    useCurrentLocale: () => 'en' as const,
+  };
+});
 
 /**
  * Every test runs on this day unless it sets its own. A fixed day keeps the shown

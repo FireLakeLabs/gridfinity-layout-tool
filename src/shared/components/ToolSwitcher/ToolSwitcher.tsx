@@ -1,5 +1,3 @@
-/** Switches between the available editors and the Bookshelf. */
-
 import { Button } from '@/design-system';
 import { useDesignerRouting } from '@/shared/hooks/useDesignerRouting';
 import { useBaseplateRouting } from '@/shared/hooks/useBaseplateRouting';
@@ -146,6 +144,7 @@ export function ToolSwitcher({
               key={id}
               variant="ghost"
               role="tab"
+              touchTarget={available}
               aria-selected={activeTool === id}
               aria-label={t(labelKey)}
               onClick={() => handleSwitch(id)}

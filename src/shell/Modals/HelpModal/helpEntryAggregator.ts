@@ -20,14 +20,21 @@
 import { helpEntries as gridEditorHelpEntries } from '@/features/grid-editor';
 import { helpEntries as layersHelpEntries } from '@/features/layers';
 import { helpEntries as categoriesHelpEntries } from '@/features/categories';
-import { helpEntries as binDesignerHelpEntries } from '@/features/bin-designer';
+import {
+  bookHelpEntries,
+  helpEntries as binDesignerHelpEntries,
+} from '@/features/bin-designer/helpEntries';
 import { helpEntries as baseplateHelpEntries } from '@/features/baseplate/helpEntries';
 import { helpEntries as whatsNewHelpEntries } from '@/features/whats-new/helpEntries';
 import { helpEntries as shellHelpEntries } from './shellHelpEntries';
 import { shortcutCatalogToHelpEntries } from './shellShortcuts';
 import type { HelpEntry, HelpRoute } from '@/shared/help/helpEntry';
 
-export function getAllHelpEntries(currentRoute?: HelpRoute, askAiOn?: boolean): HelpEntry[] {
+export function getAllHelpEntries(
+  currentRoute?: HelpRoute,
+  askAiOn?: boolean,
+  bookBoxes = false
+): HelpEntry[] {
   const all: HelpEntry[] = [
     ...shortcutCatalogToHelpEntries(askAiOn),
     ...shellHelpEntries,
@@ -35,6 +42,7 @@ export function getAllHelpEntries(currentRoute?: HelpRoute, askAiOn?: boolean): 
     ...layersHelpEntries,
     ...categoriesHelpEntries,
     ...binDesignerHelpEntries,
+    ...(bookBoxes ? bookHelpEntries : []),
     ...baseplateHelpEntries,
     ...whatsNewHelpEntries,
   ];

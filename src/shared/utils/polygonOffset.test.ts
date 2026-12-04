@@ -1,3 +1,4 @@
+import { startThreadTimer } from '@/test/threadTime';
 import { describe, it, expect } from 'vitest';
 import { timeLimitMs } from '@/test/timeLimit';
 import { COINCIDENT_POINT_EPSILON } from './polyline';
@@ -450,23 +451,23 @@ describe('offsetClosedPolygonWithinReach', () => {
     // Every regeneration of a chamfered path runs refine, rim and base. A
     // drawn path reaches 2400 points and an imported SVG has no cap.
     const d = 1.05;
-    const started = performance.now();
+    const elapsed = startThreadTimer();
     for (const poly of [star(2400, 12), star(2400, 80), comb(40, 4)]) {
       const refined = refine(poly, d);
       const rim = offsetClosedPolygonWithinReach(refined, d);
       offsetClosedPolygonWithinReach(refined, 0.25, rim.reach);
     }
-    expect(performance.now() - started).toBeLessThan(timeLimitMs(750));
+    expect(elapsed()).toBeLessThan(timeLimitMs(750));
   });
 
   // Shared links and community designs run their paths in the viewer's worker,
   // so a path crafted to defeat thinning must still come out bounded.
   const chamferedPath = (poly: Pt[]): { refined: Pt[]; ms: number } => {
-    const started = performance.now();
+    const elapsed = startThreadTimer();
     const refined = refine(poly, 1.5);
     const rim = offsetClosedPolygonWithinReach(refined, 1.5);
     offsetClosedPolygonWithinReach(refined, 0.7, rim.reach);
-    return { refined, ms: performance.now() - started };
+    return { refined, ms: elapsed() };
   };
 
   it('bounds the work on a compact scribble too detailed to thin within print resolution', () => {
@@ -519,11 +520,11 @@ describe('offsetClosedPolygonWithinReach', () => {
     // every other, and an imported SVG can sample one as densely as it likes.
     const d = 1.5;
     const chamfer = (poly: Pt[]): number => {
-      const started = performance.now();
+      const elapsed = startThreadTimer();
       const refined = refine(poly, d);
       const rim = offsetClosedPolygonWithinReach(refined, d);
       offsetClosedPolygonWithinReach(refined, 0.7, rim.reach);
-      return performance.now() - started;
+      return elapsed();
     };
     const fastest = (poly: Pt[]): number => Math.min(chamfer(poly), chamfer(poly), chamfer(poly));
     chamfer(bite(500));

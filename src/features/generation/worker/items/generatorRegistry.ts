@@ -50,3 +50,9 @@ export function getItemGenerator(kind: ItemKind): ItemGeneratorModule {
   }
   return module;
 }
+
+export async function loadItemGenerator(kind: ItemKind): Promise<ItemGeneratorModule> {
+  return kind === 'book'
+    ? (await import('./bookItem')).bookGeneratorModule
+    : getItemGenerator(kind);
+}

@@ -5,7 +5,7 @@ import { splitBookMesh } from '@/shared/utils/bookMesh';
 import type { BookPartMesh } from '@/shared/utils/bookMesh';
 import type { BookPlan } from '@/shared/utils/bookPlan';
 import { buildBookProxyMesh } from '@/shared/utils/bookProxy';
-import { bookGeometryKey } from '@/shared/utils/bookSettings';
+import { bookGeometryKey } from '@/shared/utils/bookGeometryKey';
 import { bookPartsMatch } from '@/shared/utils/bookView';
 
 export interface BookParts {

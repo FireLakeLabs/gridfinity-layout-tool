@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { expectOk } from '@/test/testUtils';
 import { DEFAULT_BIN_PARAMS } from '@/shared/constants/bin';
+import { exportBookSeriesJSON } from '@/shared/items/book/serializeBookDesign';
+import { validateBookFile } from '@/shared/items/book/designFile';
+import { fullBookFixture } from '@/test/fullBookFixture';
 import { bookItemStructure } from '@/shared/items/book/descriptor';
 import { createDefaultEnvelope } from '@/shared/items/defaultEnvelope';
 import type { BookStructure } from '@/shared/types/book';
@@ -8,6 +11,7 @@ import { deleteDesign, saveDesign } from './DesignerStorage';
 import { closeDesignerDb } from './designerDb';
 import {
   addBookToSeries,
+  importBookFile,
   listShelfBooks,
   moveShelfBook,
   nameBookSeries,
@@ -39,6 +43,39 @@ beforeEach(async () => {
 });
 
 describe('book series in the design library', () => {
+  it('imports ordered volumes with fresh IDs and live overrides', async () => {
+    const structure = fullBookFixture();
+    const rootSource = { name: 'First', structure };
+    const volume = {
+      name: 'Second',
+      structure: { ...structure, volume: '2' },
+      overrides: { 'color.1': '#123456', bands: null },
+    };
+    const parsed = validateBookFile(
+      JSON.parse(exportBookSeriesJSON('Atlas', 1, [volume, rootSource]))
+    );
+    if ('errors' in parsed) throw new Error(JSON.stringify(parsed.errors));
+    const root = await importBookFile(parsed.file);
+    const ordered = await listShelfBooks();
+    expect(ordered.map(({ name }) => name)).toEqual(['Second', 'First']);
+    expect(root).toMatchObject({ seriesName: 'Atlas', structure });
+    expect(ordered[0]).toMatchObject({
+      variantOf: root.id,
+      overrides: { book: volume.overrides },
+      structure: { volume: '2', colors: { 1: '#123456' }, jacket: { bands: null } },
+    });
+    await saveSeriesBook(
+      root.id,
+      { ...root.structure, snapLatch: false },
+      envelope,
+      root.structure
+    );
+    expect((await listShelfBooks())[0].structure).toMatchObject({
+      snapLatch: false,
+      colors: { 1: '#123456' },
+    });
+  });
+
   it('inherits shared settings, preserving a volume’s contents, and resets one field', async () => {
     const first = await create('First');
     const second = await create('Second', {

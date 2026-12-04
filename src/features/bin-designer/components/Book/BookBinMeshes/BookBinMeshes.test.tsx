@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { planFilledBookPlates } from '@/shared/utils/bookBinPlates';
 import { BOOK_U1_BED } from '@/shared/utils/bookBinParams';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
+import type { BookBodyInstance } from '../BookBodyMesh';
 import { BookBinMeshes } from './BookBinMeshes';
 
 const worker = vi.hoisted(() => ({
@@ -22,7 +23,13 @@ vi.mock('@/shared/generation/bridge', () => ({
 
 vi.mock('@react-three/fiber', () => ({ useThree: () => vi.fn() }));
 vi.mock('../BookBodyMesh', () => ({
-  BookBodyMesh: ({ color }: { color: string }) => <div data-testid="book-bin-mesh">{color}</div>,
+  BookBodyMesh: ({ instances }: { instances: readonly BookBodyInstance[] }) => (
+    <div data-testid="book-bin-mesh">
+      {instances.map(({ id, position }) => (
+        <span key={id} data-position={position.join(',')} />
+      ))}
+    </div>
+  ),
 }));
 
 it('generates repeated bins once and draws each on the pocket floor', async () => {
@@ -41,10 +48,10 @@ it('generates repeated bins once and draws each on the pocket floor', async () =
   const { container, rerender } = render(
     <BookBinMeshes plan={plan} filled={filled} bed={BOOK_U1_BED} view="open" />
   );
-  await waitFor(() => expect(screen.getAllByTestId('book-bin-mesh')).toHaveLength(2));
+  await waitFor(() => expect(screen.getAllByTestId('book-bin-mesh')).toHaveLength(1));
   expect(worker.generateImmediate).toHaveBeenCalledTimes(1);
-  const poses = [...container.querySelectorAll('group')].map((group) =>
-    group.getAttribute('position')
+  const poses = [...container.querySelectorAll('[data-position]')].map((group) =>
+    group.getAttribute('data-position')
   );
   expect(poses).toEqual([`-21,-42,${plan.z.pocketFloor}`, `21,-42,${plan.z.pocketFloor}`]);
   rerender(<BookBinMeshes plan={plan} filled={filled} bed={BOOK_U1_BED} view="closed" />);

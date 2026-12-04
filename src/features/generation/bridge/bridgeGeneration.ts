@@ -1,4 +1,4 @@
-import { bookGeometryKey } from '@/shared/utils/bookSettings';
+import { bookGeometryKey } from '@/shared/utils/bookGeometryKey';
 /**
  * Generation flow for `GenerationBridge` — bin and baseplate.
  *

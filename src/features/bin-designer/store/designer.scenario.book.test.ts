@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { useDesignerStore } from '@/features/bin-designer/store/designer';
 import { DEFAULT_BOOK_STRUCTURE } from '@/shared/types/book';
 import type { BookItemStructure } from '@/shared/types/book';
-import { bookGeometryKey } from '@/shared/utils/bookSettings';
+import { bookGeometryKey } from '@/shared/utils/bookGeometryKey';
 
 function book(): BookItemStructure {
   const { structure } = useDesignerStore.getState();

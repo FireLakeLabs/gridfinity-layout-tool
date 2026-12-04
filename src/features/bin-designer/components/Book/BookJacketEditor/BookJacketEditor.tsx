@@ -24,7 +24,7 @@ import {
 import { artBounds, bookArtIssue } from '@/shared/utils/bookArt';
 import { BOOK_INLAY_FONT, placeBookArt } from '@/shared/utils/bookInlays';
 import type { BookInkRole, planBookInlays } from '@/shared/utils/bookInlays';
-import { BOOK_FONTS } from '@/shared/utils/bookJacketSchema';
+import { BOOK_FONTS } from '@/shared/types/bookJacket';
 import type { BookPlan } from '@/shared/utils/bookPlan';
 import { bookTemplate } from '@/shared/utils/bookTemplates';
 import type { TypeMeasurer } from '@/shared/utils/typePlan';
@@ -184,6 +184,7 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
     const value = placement[axis];
     return (
       <StepperField
+        touchTarget
         key={axis}
         label={name}
         aria-label={name}
@@ -202,9 +203,9 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
 
   return (
     <Dialog.Root open onClose={onClose} size="xl">
-      <Dialog.Header title={t('bookBox.jacket.editor')} />
+      <Dialog.Header title={t('bookBox.jacket.editor')} closeAriaLabel={t('common.close')} />
       <Dialog.Body>
-        <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_15rem]">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_15rem] pointer-coarse:[&_button]:min-h-11 pointer-coarse:[&_select]:min-h-11 pointer-coarse:[&_input:not([type=checkbox])]:min-h-11 pointer-coarse:[&_label:has(input[type=checkbox])]:min-h-11">
           <div className="space-y-3">
             <JacketBoard
               plan={plan}
@@ -401,6 +402,7 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
                       }}
                     />
                     <StepperField
+                      touchTarget
                       size="sm"
                       fullWidth
                       unit="mm"
@@ -425,6 +427,7 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
                 )}
                 {item && item.kind !== 'text' && index !== null && (
                   <StepperField
+                    touchTarget
                     size="sm"
                     fullWidth
                     unit={item.kind === 'art' ? 'mm' : '%'}
@@ -503,7 +506,9 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
         </div>
       </Dialog.Body>
       <Dialog.Footer>
-        <Button onClick={onClose}>{t('common.done')}</Button>
+        <Button touchTarget onClick={onClose}>
+          {t('common.done')}
+        </Button>
       </Dialog.Footer>
     </Dialog.Root>
   );

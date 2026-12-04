@@ -134,8 +134,8 @@ export function JacketBoard({
   };
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <div className="flex gap-1">
-        {surfaces.map(({ face, width }) => (
+      <div className="grid grid-cols-3 gap-1">
+        {surfaces.map(({ face }) => (
           <Button
             size="sm"
             variant="ghost"
@@ -144,7 +144,6 @@ export function JacketBoard({
             aria-pressed={activeFace === face}
             onClick={() => onFace(face)}
             className="min-w-0 rounded-md border border-stroke-subtle px-1 py-1.5 text-label aria-pressed:border-accent aria-pressed:text-accent"
-            style={{ flexGrow: width, flexBasis: 0 }}
           >
             {t(FACE_LABELS[face])}
           </Button>

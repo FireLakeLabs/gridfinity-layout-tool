@@ -15,7 +15,7 @@
  * scrolls + pulses the target control.
  */
 
-import type { FeatureHelpEntry } from '@/shared/help/helpEntry';
+import type { FeatureHelpEntry, TipHelpEntry } from '@/shared/help/helpEntry';
 
 export const helpEntries: FeatureHelpEntry[] = [
   {
@@ -151,5 +151,38 @@ export const helpEntries: FeatureHelpEntry[] = [
     category: 'base',
     routes: ['designer'],
     target: { surface: 'binDesigner:finishing', controlId: 'bd-physical-units' },
+  },
+];
+
+export const bookHelpEntries: TipHelpEntry[] = [
+  {
+    id: 'tip/book-box',
+    kind: 'tip',
+    titleKey: 'binDesigner.itemKind.book',
+    descriptionKey: 'bookBox.help.start',
+  },
+  {
+    id: 'tip/book-jacket',
+    kind: 'tip',
+    titleKey: 'bookBox.jacket.editor',
+    descriptionKey: 'bookBox.help.jacket',
+  },
+  {
+    id: 'tip/book-inside',
+    kind: 'tip',
+    titleKey: 'bookBox.inside.title',
+    descriptionKey: 'bookBox.help.inside',
+  },
+  {
+    id: 'tip/book-fit',
+    kind: 'tip',
+    titleKey: 'bookBox.fit.title',
+    descriptionKey: 'bookBox.help.fit',
+  },
+  {
+    id: 'tip/bookshelf',
+    kind: 'tip',
+    titleKey: 'bookBox.shelf.title',
+    descriptionKey: 'bookBox.help.shelf',
   },
 ];

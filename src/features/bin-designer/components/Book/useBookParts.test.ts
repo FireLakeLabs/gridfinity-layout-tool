@@ -7,7 +7,7 @@ import { listBookBodies } from '@/shared/utils/bookBodies';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
 import type { BookPlan } from '@/shared/utils/bookPlan';
 import { buildBookProxyMesh } from '@/shared/utils/bookProxy';
-import { bookGeometryKey } from '@/shared/utils/bookSettings';
+import { bookGeometryKey } from '@/shared/utils/bookGeometryKey';
 import { chooseBookParts, useBookParts } from './useBookParts';
 
 function workerMesh(plan: BookPlan): GenerationResult {

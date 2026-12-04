@@ -1,5 +1,8 @@
+import { TEXT_FONT_FAMILIES } from './bin';
 import type { TextFontFamily } from './bin';
 import type { BookToolhead } from './book';
+
+export const BOOK_FONTS = [...TEXT_FONT_FAMILIES, 'source-serif', 'source-serif-italic'] as const;
 
 export const BOOK_FACES = ['backCover', 'spine', 'frontCover'] as const;
 export type BookFace = (typeof BOOK_FACES)[number];

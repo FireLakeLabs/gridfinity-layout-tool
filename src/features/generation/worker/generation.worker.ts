@@ -36,7 +36,6 @@ import {
   handleGenerateBaseplate,
   handleGenerateBaseplateMargin,
 } from './handlers/generateHandler';
-import { handleExportBookFitKit } from './handlers/bookFitKitHandler';
 import {
   cancelPendingBookGeneration,
   handleGenerateItem,
@@ -158,8 +157,12 @@ self.addEventListener('message', (event: MessageEvent<WorkerMessage>) => {
         await (await import('./handlers/bookBatchHandler')).handleBookBatchPlate(message);
         break;
 
+      case 'EXPORT_BOOK_MESH':
+        await (await import('./handlers/bookMeshExportHandler')).handleBookMeshExport(message);
+        break;
+
       case 'EXPORT_BOOK_FIT_KIT':
-        await handleExportBookFitKit(message);
+        await (await import('./handlers/bookFitKitHandler')).handleExportBookFitKit(message);
         break;
 
       case 'GENERATE_SPLIT_PREVIEW':

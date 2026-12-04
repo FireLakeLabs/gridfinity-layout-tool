@@ -6,6 +6,12 @@ export const LazySyncSessionMount = lazyWithRetry(() =>
   import('@/shell/sync/SyncSessionMount').then(namedExport('SyncSessionMount'))
 );
 
+export const BackgroundThumbnailRegen = lazyWithRetry(() =>
+  import('@/features/bin-designer/hooks/useBackgroundThumbnailRegen').then(
+    namedExport('BackgroundThumbnailRegen')
+  )
+);
+
 export const CommandPalette = lazyWithRetry(() =>
   import('@/features/command-palette/components/CommandPalette').then(namedExport('CommandPalette'))
 );

@@ -7,6 +7,11 @@
 
 import { useState, useRef, useCallback } from 'react';
 import type { ChangeEvent } from 'react';
+import { BOOK_DESIGN_TYPE, BOOK_SERIES_TYPE } from '@/shared/items/book/serializeBookDesign';
+import { validateBookFile } from '@/shared/items/book/designFile';
+import type { BookFile } from '@/shared/items/book/designFile';
+import { useFeatureFlag } from '@/shared/hooks/useFeatureFlag';
+import { isRecord } from '@/shared/utils/isRecord';
 import { parseDesignJSON } from '@/features/bin-designer/utils/designJson';
 import type { BinParams } from '@/features/bin-designer/types';
 import { useTranslation } from '@/i18n';
@@ -15,8 +20,10 @@ import { ImportDropZone } from '@/shared/components/ImportDropZone';
 import { ImportValidationErrors } from '@/shared/components/ImportValidationErrors';
 import { ImportPreviewPanel } from '@/shared/components/ImportPreviewPanel';
 
+export type ImportedDesign = { name: string; params: BinParams } | BookFile;
+
 interface DesignImportViewProps {
-  onImport: (design: { name: string; params: BinParams }) => void;
+  onImport: (design: ImportedDesign) => void;
   onCancel: () => void;
   /**
    * When provided, `.stl` files picked or dropped here are routed to the
@@ -28,7 +35,7 @@ interface DesignImportViewProps {
 interface ImportPreview {
   name: string;
   dimensions: string;
-  compartmentCount: number;
+  compartmentCount?: number;
 }
 
 /**
@@ -36,10 +43,11 @@ interface ImportPreview {
  */
 export function DesignImportView({ onImport, onCancel, onStlFile }: DesignImportViewProps) {
   const t = useTranslation();
+  const bookBoxes = useFeatureFlag('book_box');
   const [jsonText, setJsonText] = useState('');
   const [errors, setErrors] = useState<string[]>([]);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
-  const [validDesign, setValidDesign] = useState<{ name: string; params: BinParams } | null>(null);
+  const [validDesign, setValidDesign] = useState<ImportedDesign | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -52,7 +60,30 @@ export function DesignImportView({ onImport, onCancel, onStlFile }: DesignImport
 
       if (!text.trim()) return;
 
-      // Try to parse as design JSON
+      let raw: unknown;
+      try {
+        raw = JSON.parse(text);
+      } catch {
+        // The bin design parser reports a localized JSON syntax error.
+      }
+      if (isRecord(raw) && (raw.type === BOOK_DESIGN_TYPE || raw.type === BOOK_SERIES_TYPE)) {
+        if (!bookBoxes) {
+          setErrors([t('bookBox.file.enableLabs')]);
+          return;
+        }
+        const result = validateBookFile(raw);
+        if ('errors' in result) {
+          setErrors(result.errors.map(({ path }) => t('bookBox.file.invalidField', { path })));
+          return;
+        }
+        const { file } = result;
+        const book = file.type === BOOK_DESIGN_TYPE ? file : file.books[file.rootIndex];
+        const { columns, rows, heightUnits } = book.structure;
+        setPreview({ name: file.name, dimensions: `${columns}×${rows}×${heightUnits}` });
+        setValidDesign(file);
+        return;
+      }
+
       const result = parseDesignJSON(text, t);
 
       if (result.design) {
@@ -71,7 +102,7 @@ export function DesignImportView({ onImport, onCancel, onStlFile }: DesignImport
         setErrors(result.errors);
       }
     },
-    [t]
+    [bookBoxes, t]
   );
 
   const handleTextChange = useCallback(
@@ -103,10 +134,10 @@ export function DesignImportView({ onImport, onCancel, onStlFile }: DesignImport
   );
 
   const handleImport = useCallback(() => {
-    if (validDesign) {
+    if (validDesign && ('params' in validDesign || bookBoxes)) {
       onImport(validDesign);
     }
-  }, [validDesign, onImport]);
+  }, [validDesign, onImport, bookBoxes]);
 
   const handleClear = useCallback(() => {
     setJsonText('');
@@ -166,7 +197,9 @@ export function DesignImportView({ onImport, onCancel, onStlFile }: DesignImport
           rows={[
             { label: t('layouts.name'), value: preview.name, emphasis: true },
             { label: t('binDesigner.dimensions'), value: preview.dimensions },
-            { label: t('binDesigner.compartments'), value: preview.compartmentCount },
+            ...(preview.compartmentCount === undefined
+              ? []
+              : [{ label: t('binDesigner.compartments'), value: preview.compartmentCount }]),
           ]}
         />
       )}

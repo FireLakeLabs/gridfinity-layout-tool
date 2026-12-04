@@ -31,7 +31,7 @@ import {
 } from '../utils/generationPayload';
 import { buildsDraftOnly, draftBridgeFor, exactTimeoutFloorMs } from '../utils/buildPolicy';
 import type { BinParams } from '../types';
-import { bookGeometryKey } from '@/shared/utils/bookSettings';
+import { bookGeometryKey } from '@/shared/utils/bookGeometryKey';
 import type { GridfinityItem } from '@/shared/types/item';
 
 /**
@@ -50,7 +50,7 @@ import type { GridfinityItem } from '@/shared/types/item';
 /** Idle gap after the exact result before speculatively warming the export shell. */
 const EXPORT_WARM_IDLE_MS = 2000;
 
-export function useGeneration(): void {
+export function useGeneration(enabled = true): void {
   const bridgeRef = useRef<GenerationBridge | null>(null);
   const previewBridgeRef = useRef<GenerationBridge | null>(null);
   const initializedRef = useRef(false);
@@ -357,6 +357,7 @@ export function useGeneration(): void {
 
   // Initialize bridge on mount via BridgeManager (ref-counted singleton)
   useEffect(() => {
+    if (!enabled) return;
     let cancelled = false;
     let acquiredPreview = false;
     setWasmStatus('loading');
@@ -476,7 +477,7 @@ export function useGeneration(): void {
       const store = useDesignerStore.getState();
       if (store.generation.status === 'generating') store.setGenerationStatus('idle');
     };
-  }, [setWasmStatus, setDraftResult, runGeneration, runItemGeneration, dispatchDraft]);
+  }, [enabled, setWasmStatus, setDraftResult, runGeneration, runItemGeneration, dispatchDraft]);
 
   // Re-generate when epoch changes (after initialization)
   useEffect(() => {

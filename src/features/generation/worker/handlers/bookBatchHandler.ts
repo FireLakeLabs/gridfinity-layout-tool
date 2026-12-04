@@ -19,7 +19,7 @@ export async function handleBookBatchPlate({
 }: ExportBookBatchPlateMessage): Promise<void> {
   await runExport(
     payload.requestId,
-    'BOOK_FIT_KIT_EXPORT_RESULT',
+    'BOOK_FILE_EXPORT_RESULT',
     async () => ({ data: await exportBookBatchPlate(payload), fileName: '' }),
     'Book batch plate export failed',
     ({ data }) => [data],

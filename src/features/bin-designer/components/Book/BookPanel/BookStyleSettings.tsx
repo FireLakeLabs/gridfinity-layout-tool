@@ -83,6 +83,7 @@ export function BookStyleSettings({
                   />
                   {field.text.trim() && (
                     <StepperField
+                      touchTarget
                       label={t('bookBox.inlay.capHeight')}
                       unit="mm"
                       min={BOOK_TEXT_CAP_RANGE.min}

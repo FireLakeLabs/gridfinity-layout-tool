@@ -31,7 +31,7 @@ test.describe('Book box', () => {
   });
 
   test.afterEach(async ({ page }) => {
-    await clearAllStorage(page);
+    if (page.url() !== 'about:blank') await clearAllStorage(page);
   });
 
   /** Whether the saved designs list holds a card with this size line. */

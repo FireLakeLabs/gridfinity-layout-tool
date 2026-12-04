@@ -22,7 +22,6 @@ import {
   BOOK_HINGE_LEAF_EDGE_MM,
   BOOK_HINGE_PIN_DIAMETER_MM,
   BOOK_MAGNET_POCKET_EXTRA_DEPTH_MM,
-  BOOK_MAGNET_SIZES,
   bookInlayDepthMm,
 } from '@/shared/constants/bookFit';
 import type { BookFitProfile, BookMagnetSize } from '@/shared/constants/bookFit';
@@ -40,19 +39,13 @@ import {
 import { GRIDFINITY_SPEC } from '@/shared/printSettings/gridfinityGeometry';
 import { magnetPositionsForCell } from '@/shared/generation/magnetPositions';
 import { HALF_BIN_SCALE } from '@/core/constants';
-import {
-  BOOK_COLUMNS_RANGE,
-  BOOK_HEIGHT_UNITS_RANGE,
-  BOOK_ROWS_RANGE,
-  DEFAULT_BOOK_STRUCTURE,
-} from '@/shared/types/book';
+import { DEFAULT_BOOK_STRUCTURE } from '@/shared/types/book';
 import type { BookPieceId, BookStructure, BookTextRole } from '@/shared/types/book';
 import { resolveBookJacketPlan, BOOK_JACKET_MARGIN_MM } from './bookJacketPlan';
 import type { BookJacketPlan } from './bookJacketPlan';
-import { normalizeBookSettings } from './bookSettings';
+import { bookMagnetSize, normalizeBookStructure } from './bookSettings';
 import { planBookLatch } from './bookLatchPlan';
 import type { BookLatchPlan } from './bookLatchPlan';
-import { normalizeBookBins } from './bookBinSchema';
 
 export interface BookRect {
   readonly xMin: number;
@@ -146,37 +139,6 @@ export interface BookPlan {
     readonly boreDiameterMm: number;
     readonly pocketDepthMm: number;
     readonly centers: readonly BookPoint[];
-  };
-}
-
-function clampInt(value: number, range: { readonly min: number; readonly max: number }): number {
-  if (!Number.isFinite(value)) return range.min;
-  return Math.min(range.max, Math.max(range.min, Math.round(value)));
-}
-
-export function bookMagnetSize(id: string): BookMagnetSize {
-  return BOOK_MAGNET_SIZES.find((size) => size.id === id) ?? BOOK_MAGNET_SIZES[0];
-}
-
-export function normalizeBookStructure(structure: Partial<BookStructure>): BookStructure {
-  return {
-    columns: clampInt(structure.columns ?? DEFAULT_BOOK_STRUCTURE.columns, BOOK_COLUMNS_RANGE),
-    rows: clampInt(structure.rows ?? DEFAULT_BOOK_STRUCTURE.rows, BOOK_ROWS_RANGE),
-    heightUnits: clampInt(
-      structure.heightUnits ?? DEFAULT_BOOK_STRUCTURE.heightUnits,
-      BOOK_HEIGHT_UNITS_RANGE
-    ),
-    magnetId: bookMagnetSize(structure.magnetId ?? DEFAULT_BOOK_STRUCTURE.magnetId).id,
-    closureMagnets: structure.closureMagnets !== false,
-    snapLatch: structure.snapLatch === true,
-    volume: (structure.volume ?? '')
-      .replace(/[\r\n]+/g, ' ')
-      .trim()
-      .slice(0, 12),
-    halfPockets: structure.halfPockets === true,
-    binMagnets: structure.binMagnets === true,
-    bins: normalizeBookBins(structure.bins),
-    ...normalizeBookSettings(structure),
   };
 }
 

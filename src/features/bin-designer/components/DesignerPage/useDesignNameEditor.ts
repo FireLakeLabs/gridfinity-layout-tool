@@ -103,8 +103,10 @@ export function useDesignNameEditor(): DesignNameEditor {
     const untitled =
       itemKind === 'bin'
         ? 'Untitled Bin'
-        : ((hasItemDescriptor(itemKind) ? getItemDescriptor(itemKind).defaultName : undefined) ??
-          'Untitled');
+        : itemKind === 'book'
+          ? t('bookBox.shelf.untitled')
+          : ((hasItemDescriptor(itemKind) ? getItemDescriptor(itemKind).defaultName : undefined) ??
+            'Untitled');
     const name = editNameValue.trim() || untitled;
     setDesignName(name);
     setIsEditingName(false);

@@ -1,9 +1,3 @@
-/**
- * A book box for the designer: the mesh its preview draws, and the files a
- * format without bodies needs. The 3MF is not written here. It is built on the
- * main thread from the preview's own mesh (`export/bookExport.ts`).
- */
-
 import { compound, exportSTEP, mesh, translate, unwrap } from 'brepjs';
 import type { BookBedSize } from '@/shared/utils/bookPlates';
 import type { Shape3D } from 'brepjs';
@@ -32,7 +26,6 @@ export function generateBook(
     vertices: joined.vertices,
     normals: joined.normals,
     indices: joined.indices,
-    // The preview derives each body's edges from its own triangles.
     edgeVertices: new Float32Array(0),
     triangleCount: joined.indices.length / 3,
     faceGroups: joined.faceGroups,

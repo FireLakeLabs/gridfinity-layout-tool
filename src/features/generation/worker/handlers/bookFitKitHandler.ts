@@ -6,7 +6,7 @@ import { classifyExportError, runExport } from './workerContext';
 export async function handleExportBookFitKit(message: ExportBookFitKitMessage): Promise<void> {
   await runExport(
     message.payload.requestId,
-    'BOOK_FIT_KIT_EXPORT_RESULT',
+    'BOOK_FILE_EXPORT_RESULT',
     async () => {
       const { buildBookFitKitFiles, BOOK_FIT_KIT_FONTS } =
         await import('../generators/book/fitKitFiles');

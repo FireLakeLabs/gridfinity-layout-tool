@@ -21,14 +21,3 @@ export type {
   ThreeMFOptions,
   ThreeMFPrintSettings,
 } from '@/features/generation/export/threemfExporter';
-export { buildBookPlateFiles, packBookPlateFiles } from '@/features/generation/export/bookExport';
-export type { BookPlateFile } from '@/features/generation/export/bookExport';
-
-import type { buildBookBinPlateFiles as BookBinWriter } from '@/features/generation/export/bookBinExport';
-
-export async function buildBookBinPlateFiles(
-  ...args: Parameters<typeof BookBinWriter>
-): ReturnType<typeof BookBinWriter> {
-  const writer = await import('@/features/generation/export/bookBinExport');
-  return writer.buildBookBinPlateFiles(...args);
-}

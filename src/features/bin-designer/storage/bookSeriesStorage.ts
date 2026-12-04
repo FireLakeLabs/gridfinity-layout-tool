@@ -1,9 +1,15 @@
 import type { IDBPObjectStore } from 'idb';
+import { generateId } from '@/core/constants';
+import { DEFAULT_BIN_PARAMS } from '@/shared/constants/bin';
+import { designId } from '@/core/types';
 import type { DesignId } from '@/core/types';
 import type { SavedDesign } from '../types';
 import type { BookItemStructure } from '@/shared/types/book';
 import type { ItemEnvelope } from '@/shared/types/item';
-import { bookItemStructure } from '@/shared/items/book/descriptor';
+import { createDefaultEnvelope } from '@/shared/items/defaultEnvelope';
+import { BOOK_DESIGN_TYPE } from '@/shared/items/book/serializeBookDesign';
+import type { BookFile } from '@/shared/items/book/designFile';
+import { bookItemStructure, migrateBook } from '@/shared/items/book/descriptor';
 import {
   applyBookSeries,
   sameBookSeriesStyle,
@@ -36,7 +42,7 @@ export async function listShelfBooks(): Promise<SavedBook[]> {
   const rows = (await db.getAllFromIndex(DESIGNS_STORE, 'kind', 'book')) as SavedDesign[];
   return rows
     .filter(isBook)
-    .map((row) => ({ ...row, thumbnail: null, structure: bookItemStructure(row.structure) }))
+    .map((row) => ({ ...row, thumbnail: null, structure: migrateBook(row.structure) }))
     .sort(compareShelfOrder);
 }
 
@@ -76,7 +82,7 @@ async function changeBooks(
 async function readBook(store: BookStore, id: DesignId): Promise<SavedBook> {
   const row = (await store.get(id)) as SavedDesign | undefined;
   if (!isBook(row)) throw new Error('Missing saved book');
-  return { ...row, structure: bookItemStructure(row.structure) };
+  return { ...row, structure: migrateBook(row.structure) };
 }
 
 async function volumes(store: BookStore, id: DesignId): Promise<SavedBook[]> {
@@ -208,4 +214,50 @@ export async function saveSeriesBook(
     ];
   });
   return saved;
+}
+
+export async function importBookFile(file: BookFile): Promise<SavedBook> {
+  const entries = file.type === BOOK_DESIGN_TYPE ? [file] : file.books;
+  const rootIndex = file.type === BOOK_DESIGN_TYPE ? 0 : file.rootIndex;
+  const rootId = designId(generateId());
+  const now = new Date().toISOString();
+  const rootStructure = bookItemStructure(entries[rootIndex].structure);
+  const rows = await changeBooks(async (store) => {
+    const latestOrder =
+      file.type === BOOK_DESIGN_TYPE
+        ? 0
+        : ((await store.index('kind').getAll('book')) as SavedDesign[]).reduce(
+            (order, row) => Math.max(order, row.shelfOrder ?? Date.parse(row.createdAt)),
+            Date.parse(now)
+          );
+    return entries.map((entry, index): SavedBook => {
+      const root = index === rootIndex;
+      const overrides = 'overrides' in entry ? (entry.overrides ?? {}) : {};
+      const structure = root
+        ? rootStructure
+        : bookItemStructure(applyBookSeries(entry.structure, rootStructure, overrides));
+      return {
+        id: root ? rootId : designId(generateId()),
+        name: entry.name,
+        kind: 'book',
+        structure,
+        envelope: {
+          ...createDefaultEnvelope(DEFAULT_BIN_PARAMS.featureColors),
+          width: structure.columns,
+          depth: structure.rows,
+        },
+        createdAt: now,
+        updatedAt: now,
+        thumbnail: null,
+        exportFileNameConfig: null,
+        ...(file.type === BOOK_DESIGN_TYPE ? {} : { shelfOrder: latestOrder + index + 1 }),
+        ...(file.type === BOOK_DESIGN_TYPE
+          ? {}
+          : root
+            ? { seriesName: file.name }
+            : { variantOf: rootId, parentDesignId: rootId, overrides: { book: overrides } }),
+      };
+    });
+  });
+  return rows[rootIndex];
 }

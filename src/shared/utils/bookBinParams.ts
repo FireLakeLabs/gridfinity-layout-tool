@@ -24,7 +24,6 @@ export function matchingBookBin(plan: BookPlan, bin: BookBin): BinParams {
   };
 }
 
-/** Centre of the generated bin in the assembled frame. */
 export function bookBinPosition(plan: BookPlan, bin: BookBin): [number, number, number] {
   const pitch = plan.cellMm / plan.step;
   return [

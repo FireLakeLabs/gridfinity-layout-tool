@@ -30,9 +30,9 @@ export function DesignListHeader({
   const bookBoxes = useFeatureFlag('book_box');
 
   return (
-    <div className="flex items-center justify-between border-b border-stroke-subtle px-5 py-4">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stroke-subtle px-5 py-4">
       <h2 className="text-page font-semibold text-content">{t('binDesigner.savedDesigns')}</h2>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 pointer-coarse:[&_button]:min-h-11">
         {showSelectButton && (
           <Button
             variant="secondary"

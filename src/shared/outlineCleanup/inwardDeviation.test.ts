@@ -1,3 +1,4 @@
+import { startThreadTimer } from '@/test/threadTime';
 import { describe, it, expect } from 'vitest';
 import type { PathPoint } from '@/shared/types/bin';
 import { inwardDeviation, islandsApart } from './inwardDeviation';
@@ -267,9 +268,9 @@ describe('inwardDeviation, with islands that the cleaned pocket drops', () => {
     'measures a pocket that drops the islands about as fast as one that keeps them',
     () => {
       const time = (cleaned: typeof kept) => {
-        const start = performance.now();
+        const elapsed = startThreadTimer();
         inwardDeviation(cleaned, original);
-        return performance.now() - start;
+        return elapsed();
       };
       time(kept);
       const keeping = Math.min(time(kept), time(kept));
@@ -341,9 +342,9 @@ describe('inwardDeviation, with islands that the cleaned pocket shrinks', () => 
     'measures them about as fast as islands that it keeps',
     () => {
       const time = (cleaned: typeof kept) => {
-        const start = performance.now();
+        const elapsed = startThreadTimer();
         inwardDeviation(cleaned, original);
-        return performance.now() - start;
+        return elapsed();
       };
       time(kept);
       const keeping = Math.min(time(kept), time(kept));
@@ -361,9 +362,9 @@ describe('inwardDeviation, with the slow cases of its grid', () => {
     inwardDeviation(cleaned, original);
     let best = Infinity;
     for (let run = 0; run < 3; run++) {
-      const start = performance.now();
+      const elapsed = startThreadTimer();
       inwardDeviation(cleaned, original);
-      best = Math.min(best, performance.now() - start);
+      best = Math.min(best, elapsed());
     }
     return best;
   };
@@ -477,16 +478,10 @@ describe('inwardDeviation, with a shortfall on one side and islands that it drop
       return fineBox(x, y, x + 3, y + 3);
     }),
   };
-  // The best of three runs after a warm-up, as above.
   const timeOf = (cleaned: { path: PathPoint[]; holes: PathPoint[][] }) => {
-    inwardDeviation(cleaned, original);
-    let best = Infinity;
-    for (let run = 0; run < 3; run++) {
-      const start = performance.now();
-      inwardDeviation(cleaned, original);
-      best = Math.min(best, performance.now() - start);
-    }
-    return best;
+    const elapsed = startThreadTimer();
+    const shortfall = inwardDeviation(cleaned, original);
+    return { elapsed: elapsed(), shortfall };
   };
 
   it(
@@ -508,8 +503,12 @@ describe('inwardDeviation, with a shortfall on one side and islands that it drop
         holes: [],
       };
       const whole = { path: rings(fineBox(0, 0, 150, 60)), holes: [] };
-      expect(inwardDeviation(notched, original)).toBeCloseTo(3, 6);
-      expect(timeOf(notched)).toBeLessThan(4 * timeOf(whole) + 50);
+      inwardDeviation(whole, original);
+      inwardDeviation(notched, original);
+      const baseline = timeOf(whole);
+      const measured = timeOf(notched);
+      expect(measured.shortfall).toBeCloseTo(3, 6);
+      expect(measured.elapsed).toBeLessThan(4 * baseline.elapsed + 50);
     },
     timeBudget(30_000)
   );

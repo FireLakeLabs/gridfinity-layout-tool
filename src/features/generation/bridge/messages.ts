@@ -5,6 +5,8 @@
  * Web Worker (generation.worker.ts), plus every request payload it carries.
  */
 
+import type { BookItemStructure } from '@/shared/types/book';
+import type { BookPartMesh } from '@/shared/utils/bookMesh';
 import type { BatchBook, BookBatchPlacement } from '@/shared/types/bookBatch';
 import type { BookBedSize } from '@/shared/utils/bookPlates';
 import type {
@@ -36,6 +38,7 @@ export type WorkerMessage =
   | CleanupMessage
   | ExportMessage
   | ExportItemMessage
+  | ExportBookMeshMessage
   | ExportBookFitKitMessage
   | ExportBookBatchPlateMessage
   | PlanBookBatchMessage
@@ -210,6 +213,16 @@ export interface ExportBookBatchPlateMessage {
     readonly books: readonly BatchBook[];
     readonly placements: readonly BookBatchPlacement[];
     readonly format: ExportFormat | '3mf';
+  };
+}
+
+export interface ExportBookMeshMessage {
+  readonly type: 'EXPORT_BOOK_MESH';
+  readonly payload: {
+    readonly requestId: string;
+    readonly structure: BookItemStructure;
+    readonly parts: readonly Pick<BookPartMesh, 'vertices' | 'indices'>[];
+    readonly bed: BookBedSize;
   };
 }
 

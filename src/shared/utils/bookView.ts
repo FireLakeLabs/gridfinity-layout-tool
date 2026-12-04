@@ -30,7 +30,21 @@ export interface BookBounds {
  */
 const BOOK_MESH_MATCH_TOLERANCE_MM = 3;
 
+// Three's edge extraction welds and sorts triangles synchronously on the UI thread.
+const BOOK_PREVIEW_EDGE_TRIANGLES = 10_000;
+
+export function shouldOutlineBookMesh(parts: readonly BookPartMesh[]): boolean {
+  return (
+    parts.reduce((triangles, part) => triangles + part.indices.length / 3, 0) <=
+    BOOK_PREVIEW_EDGE_TRIANGLES
+  );
+}
+
+const partBounds = new WeakMap<BookPartMesh, BookBounds>();
+
 export function bookPartBounds(part: BookPartMesh): BookBounds {
+  const cached = partBounds.get(part);
+  if (cached) return cached;
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
   const { vertices } = part;
@@ -41,7 +55,9 @@ export function bookPartBounds(part: BookPartMesh): BookBounds {
       if (value > max[axis]) max[axis] = value;
     }
   }
-  return { min: [min[0], min[1], min[2]], max: [max[0], max[1], max[2]] };
+  const bounds: BookBounds = { min: [min[0], min[1], min[2]], max: [max[0], max[1], max[2]] };
+  partBounds.set(part, bounds);
+  return bounds;
 }
 
 /**

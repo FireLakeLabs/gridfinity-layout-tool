@@ -21,7 +21,8 @@ import {
   DEFAULT_BOOK_STRUCTURE,
 } from '@/shared/types/book';
 import type { BookStructure } from '@/shared/types/book';
-import { bookPrintFootprints, normalizeBookStructure, resolveBookPlan } from './bookPlan';
+import { bookPrintFootprints, resolveBookPlan } from './bookPlan';
+import { normalizeBookStructure } from './bookSettings';
 
 function everyStructure(): BookStructure[] {
   const all: BookStructure[] = [];

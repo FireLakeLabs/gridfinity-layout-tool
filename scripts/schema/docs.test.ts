@@ -27,9 +27,15 @@ import {
   schemaIndex,
 } from './genSchemaDocs';
 import { INDEXED_DEFS, UNCHECKED_DEFS } from '@/shared/schema/keys';
-import { BIN_DESIGN_SCHEMA_FILE, LAYOUT_SCHEMA_FILE, defsOf, readSchema } from './loadSchemas';
+import {
+  BIN_DESIGN_SCHEMA_FILE,
+  BOOK_DESIGN_SCHEMA_FILE,
+  LAYOUT_SCHEMA_FILE,
+  defsOf,
+  readSchema,
+} from './loadSchemas';
 
-const GENERATED_DOCS = ['layout.md', 'bin-design.md'];
+const GENERATED_DOCS = ['layout.md', 'bin-design.md', 'book-design.md'];
 const ALL_DOCS = [...GENERATED_DOCS, 'README.md', 'constraints.md'];
 
 const index = schemaIndex();
@@ -69,6 +75,7 @@ describe('every schema definition is documented', () => {
   const defNames = [
     ...Object.keys(defsOf(readSchema(LAYOUT_SCHEMA_FILE))),
     ...Object.keys(defsOf(readSchema(BIN_DESIGN_SCHEMA_FILE))),
+    ...Object.keys(defsOf(readSchema(BOOK_DESIGN_SCHEMA_FILE))),
   ];
   const unique = [...new Set(defNames)].sort();
 
@@ -80,6 +87,7 @@ describe('every schema definition is documented', () => {
   });
 
   it('both document roots are documented', () => {
+    expect(found.has('root:book-design.schema.json')).toBe(true);
     expect(found.has('root:layout.schema.json')).toBe(true);
     expect(found.has('root:bin-design.schema.json')).toBe(true);
   });

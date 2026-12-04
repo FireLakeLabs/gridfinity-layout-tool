@@ -10,6 +10,7 @@ import { contentRoutesPlugin } from './scripts/vite-plugin-content-routes';
 import { mediapipeAssetsPlugin } from './scripts/vite-plugin-mediapipe-assets';
 import { minifyJsonAssets } from './scripts/vite-plugin-minify-json-assets';
 import { posthogSourcemaps } from './scripts/vite-plugin-posthog-sourcemaps';
+import { sharedFontParser } from './scripts/vite-plugin-shared-font-parser';
 import {
   CONTENT_LOCALES,
   CONTENT_SLUGS,
@@ -114,6 +115,8 @@ function startupModules(ctx: Rolldown.ChunkingContext): Set<string> {
 }
 
 // https://vite.dev/config/
+const fontParser = sharedFontParser();
+
 export default defineConfig({
   server: {
     headers: {
@@ -149,9 +152,10 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
-    plugins: () => [wasm(), posthogSourcemaps()] as PluginOption[],
+    plugins: () => [fontParser(false), wasm(), posthogSourcemaps()] as PluginOption[],
   },
   plugins: [
+    fontParser(true),
     wasm(),
     react(),
     tailwindcss(),

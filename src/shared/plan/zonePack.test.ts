@@ -1,3 +1,4 @@
+import { startThreadTimer } from '@/test/threadTime';
 import { describe, expect, it } from 'vitest';
 import { CONSTRAINTS, STAGING_ID } from '@/core/constants';
 import { isOk } from '@/core/result';
@@ -589,9 +590,9 @@ describe('the work budget', () => {
     'places a plan with %s at the input limits, stashing no more than largest first',
     (_, value) => {
       const input = planInput.parse(value);
-      const started = performance.now();
+      const elapsed = startThreadTimer();
       const { stashed } = build(input);
-      expect(performance.now() - started).toBeLessThan(timeBudget(3000));
+      expect(elapsed()).toBeLessThan(timeBudget(3000));
       expect(stashed.length).toBeLessThanOrEqual(build(input, 'largest-first').stashed.length);
     }
   );

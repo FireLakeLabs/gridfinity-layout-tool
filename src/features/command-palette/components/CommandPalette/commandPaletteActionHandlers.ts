@@ -37,6 +37,8 @@ import { expandPairIds } from '@/shared/utils/binPairs';
 import { useAlignBins } from '@/shared/hooks/useAlignBins';
 import { useSelectionActions } from '@/shared/hooks/useSelectionActions';
 import { useExpandToFit } from '@/shared/hooks/useExpandToFit';
+import { navigateToBookshelf } from '@/shared/hooks/useBookshelfRouting';
+import { isFeatureEnabled } from '@/shared/hooks/useFeatureFlag';
 import { useDesignerRouting } from '@/shared/hooks/useDesignerRouting';
 import { useScanLaunch } from '@/shared/hooks/useScanLaunch';
 import { useResponsive } from '@/shared/hooks/useResponsive';
@@ -222,6 +224,9 @@ export function useActionHandlers(): Record<string, ActionHandler> {
     }
 
     const navigation: Record<string, ActionHandler> = {
+      'open-bookshelf': () => {
+        if (isFeatureEnabled('book_box')) navigateToBookshelf();
+      },
       'open-layout-manager': () => setShowLayoutManager(true),
       'open-baseplate-library': () => setShowBaseplateLibrary(true),
       'open-settings': () => dispatchWindowEvent('open-settings-modal'),

@@ -36,7 +36,9 @@ The `book` item kind, behind the `book_box` labs flag, kept out of the layout's 
 - **Contents** are saved as one flat pocket layout. The planner uses the drawer's placement tests. A bin built by `matchingBookBin` stands at `pocketFloor`. Matching bins use native 21 mm pitch because half sockets retain the 42 mm magnet lattice. Floor magnet bores use 6 × 2 mm hardware and leave a skin over back-cover inlays.
 - **Filled exports** keep bin plates separate by toolhead to avoid changes up tall bin walls. Each file holds one plate. The preview uses an independent bridge for bin meshes so it cannot cancel the shell build.
 - **Inlays** share `planBookInlays` between editor and worker. Jacket coordinates read from the outside. Cut and fill the same prism in print coordinates. SVG imports store bounded polygon rings with holes and reject geometry that cannot be printed. STL and STEP use the uncut shell as the union, with band and page relief included. Band shoulders use 45° channels beside the colored crests so the spine still prints flat.
-- **3MF** keeps per-body toolhead numbers. `bookFirstLayer` orders inks before their hosts per plate. Free assignment can create a cycle, which the panel reports. Open the file to apply its first-layer order.
+- **3MF** serializes the exact preview arrays on the generation worker. It keeps per-body toolhead numbers. `bookFirstLayer` orders inks before their hosts per plate. Free assignment can create a cycle, which the panel reports. Open the file to apply its first-layer order.
+- **Files:** `designFile.ts` validates structure before import. Series files retain shelf order and overrides with fresh IDs. Run `pnpm run gen:schema-docs` after schema edits. Use the descriptor migration for saved rows.
+- **Preview cost:** derive outlines only below the triangle budget and share matching-bin geometry by size.
 - **Latch:** the fore-edge catch and lid spring fuse to the wall and front cover. Their profiles come from the plan and also make the Fit Kit coupon.
 - **Bookshelf:** series reuse `variantOf` and the design library. Shared edits and materialized volumes commit together. Batch export uses a dedicated generation bridge and one file per plate.
 - **A book's saved row is a book from its first save** (`useDesignerInit`), and `useBookAutoSave` writes through `designSaveGate`.
@@ -55,7 +57,7 @@ The `book` item kind, behind the `book_box` labs flag, kept out of the layout's 
 ## Checks
 
 ```bash
-pnpm run test:run src/shared/utils/bookPlan
+pnpm run test:run src/shared/utils/bookPlan scripts/schema/bookDesignExport.test.ts
 pnpm exec vitest run --project generators src/features/generation/worker/generators/book/
 pnpm run test:run src/features/bin-designer/components/Book
 pnpm exec tsx --tsconfig tsconfig.app.json scripts/export-book-box.ts <out-dir>

@@ -28,6 +28,20 @@ describe('getAllHelpEntries', () => {
     expect(ids).toContain('feature/categories/panel');
   });
 
+  it('includes book help when the experiment is on, including the shelf and jacket', () => {
+    const ids = (enabled: boolean) =>
+      getAllHelpEntries('designer', false, enabled).map(({ id }) => id);
+    expect(ids(false)).not.toContain('tip/bookshelf');
+    expect(ids(true)).toEqual(
+      expect.arrayContaining([
+        'tip/book-jacket',
+        'tip/book-inside',
+        'tip/book-fit',
+        'tip/bookshelf',
+      ])
+    );
+  });
+
   it('produces unique ids across all entries', () => {
     const ids = getAllHelpEntries().map((e) => e.id);
     expect(new Set(ids).size).toBe(ids.length);

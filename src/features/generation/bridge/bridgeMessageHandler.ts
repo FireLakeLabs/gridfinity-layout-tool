@@ -352,7 +352,7 @@ export function installMessageHandler(ctx: MessageHandlerContext): void {
         ctx.resolveExport('export', response.requestId, response.plates);
         break;
 
-      case 'BOOK_FIT_KIT_EXPORT_RESULT':
+      case 'BOOK_FILE_EXPORT_RESULT':
         ctx.resolveExport('export', response.requestId, {
           data: response.data,
           fileName: response.fileName,

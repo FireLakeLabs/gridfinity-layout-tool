@@ -128,49 +128,57 @@ export function BookBinsEditor({ plan, invalid, updateBook }: BookBinsEditorProp
       {book.bins.length > 0 && (
         <div className="space-y-2">
           <Hint>{t('bookBox.inside.moveHint')}</Hint>
-          <div
-            className="grid gap-px rounded border border-stroke-subtle bg-stroke-subtle"
-            style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
-          >
-            {plan.cells.map((_, i) => {
-              const { x, y } = cellAt(i);
-              const bin = book.bins.find(
-                (b) =>
-                  !invalid.has(b.id) &&
-                  x >= b.x &&
-                  x < b.x + b.width &&
-                  y >= b.y &&
-                  y < b.y + b.depth
-              );
-              return (
-                <Button
-                  key={i}
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  tabIndex={!bin || (x === bin.x && y === bin.y) ? undefined : -1}
-                  className="aspect-square h-auto min-w-0 rounded-none bg-surface p-0"
-                  style={
-                    bin
-                      ? {
-                          backgroundColor: book.colors[bin.toolhead],
-                          opacity: active?.id === bin.id ? 1 : 0.65,
-                        }
-                      : undefined
-                  }
-                  aria-label={
-                    bin ? readout(bin) : t('bookBox.inside.cell', { x: x + step, y: y + step })
-                  }
-                  aria-pressed={bin ? active?.id === bin.id : undefined}
-                  onClick={() => {
-                    if (bin) {
-                      select(bin.id);
-                      setMessage(undefined);
-                    } else if (active) edit({ ...active, x, y });
-                  }}
-                />
-              );
-            })}
+          <div className="overflow-x-auto">
+            <div
+              className="grid [grid-template-columns:var(--book-grid)] gap-px rounded border border-stroke-subtle bg-stroke-subtle pointer-coarse:[grid-template-columns:var(--book-touch-grid)]"
+              style={
+                {
+                  '--book-grid': `repeat(${cols}, minmax(0, 1fr))`,
+                  '--book-touch-grid': `repeat(${cols}, minmax(44px, 1fr))`,
+                } as React.CSSProperties
+              }
+            >
+              {plan.cells.map((_, i) => {
+                const { x, y } = cellAt(i);
+                const bin = book.bins.find(
+                  (b) =>
+                    !invalid.has(b.id) &&
+                    x >= b.x &&
+                    x < b.x + b.width &&
+                    y >= b.y &&
+                    y < b.y + b.depth
+                );
+                return (
+                  <Button
+                    key={i}
+                    data-book-cell=""
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    tabIndex={!bin || (x === bin.x && y === bin.y) ? undefined : -1}
+                    className="aspect-square h-auto min-w-0 rounded-none bg-surface p-0"
+                    style={
+                      bin
+                        ? {
+                            backgroundColor: book.colors[bin.toolhead],
+                            opacity: active?.id === bin.id ? 1 : 0.65,
+                          }
+                        : undefined
+                    }
+                    aria-label={
+                      bin ? readout(bin) : t('bookBox.inside.cell', { x: x + step, y: y + step })
+                    }
+                    aria-pressed={bin ? active?.id === bin.id : undefined}
+                    onClick={() => {
+                      if (bin) {
+                        select(bin.id);
+                        setMessage(undefined);
+                      } else if (active) edit({ ...active, x, y });
+                    }}
+                  />
+                );
+              })}
+            </div>
           </div>
           <Select
             size="sm"
@@ -200,7 +208,7 @@ export function BookBinsEditor({ plan, invalid, updateBook }: BookBinsEditorProp
               )
             }
           />
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2">
             {BIN_DIMENSIONS.map((field) => {
               const label = t(field === 'height' ? 'bookBox.size.height' : `common.${field}`);
               const min = field === 'height' ? CONSTRAINTS.MIN_BIN_HEIGHT : step;
@@ -212,6 +220,7 @@ export function BookBinsEditor({ plan, invalid, updateBook }: BookBinsEditorProp
                     : book.rows;
               return (
                 <StepperField
+                  touchTarget
                   key={field}
                   label={label}
                   value={active[field]}

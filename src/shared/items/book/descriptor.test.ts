@@ -3,7 +3,8 @@ import { createDefaultEnvelope } from '@/shared/items/defaultEnvelope';
 import { BOOK_HEIGHT_UNITS_RANGE, DEFAULT_BOOK_STRUCTURE } from '@/shared/types/book';
 import type { FeatureColorConfig } from '@/shared/types/bin';
 import { bookFileStem } from '@/shared/utils/bookBodies';
-import { bookDescriptor, bookItemStructure, bookSchema } from './descriptor';
+import { bookDescriptor, bookItemStructure } from './descriptor';
+import { bookSchema } from './schema';
 
 const envelope = createDefaultEnvelope({ enabled: false } as FeatureColorConfig);
 
@@ -23,6 +24,32 @@ describe('bookDescriptor', () => {
       bookSchema.safeParse({ ...valid, heightUnits: BOOK_HEIGHT_UNITS_RANGE.min - 1 }).success
     ).toBe(false);
     expect(bookSchema.safeParse({ ...valid, magnetId: '5x5' }).success).toBe(false);
+  });
+
+  it('opens a book saved before palettes, lettering, fit and series', () => {
+    const old = {
+      kind: 'book',
+      schemaVersion: 1,
+      columns: 1,
+      rows: 5,
+      heightUnits: 3,
+      magnetId: '6x3',
+    };
+    const saved = bookDescriptor.migrate(old, envelope);
+    expect(saved).toEqual({ ...DEFAULT_BOOK_STRUCTURE, ...old });
+    expect(bookSchema.parse(old)).toEqual(saved);
+  });
+
+  it('adds latch clearance to a pre-latch fit profile without resetting its tuning', () => {
+    const { latchClearanceMm: _omitted, ...oldFit } = DEFAULT_BOOK_STRUCTURE.fit;
+    const fit = { ...oldFit, pinBoreExtraMm: 0.25, lidClearanceMm: 0.6 };
+    const old = { ...bookDescriptor.defaults(), fit };
+    const saved = bookDescriptor.migrate(old, envelope);
+    expect(saved.fit).toEqual({
+      ...fit,
+      latchClearanceMm: DEFAULT_BOOK_STRUCTURE.fit.latchClearanceMm,
+    });
+    expect(bookSchema.parse(old)).toEqual(saved);
   });
 
   it('keeps the valid fields of a damaged record and clamps the rest', () => {

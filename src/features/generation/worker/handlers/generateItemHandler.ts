@@ -5,7 +5,7 @@
  * `EXPORT_ITEM` mirrors the baseplate export via `runExport`.
  */
 import type { GenerateItemMessage, ExportItemMessage } from '../../bridge/types';
-import { getItemGenerator } from '../items/generatorRegistry';
+import { loadItemGenerator } from '../items/generatorRegistry';
 import {
   runGeneration,
   runExport,
@@ -37,8 +37,11 @@ export async function handleGenerateItem(message: GenerateItemMessage): Promise<
   // strictly synchronous runGeneration pipeline starts. A pre-pass failure
   // must respond ERROR here: nothing downstream would, and the bridge would
   // hang until its generation timeout hard-resets the worker.
+  let generator: Awaited<ReturnType<typeof loadItemGenerator>>;
   try {
-    await getItemGenerator(item.structure.kind).prepare?.(item);
+    generator = await loadItemGenerator(item.structure.kind);
+    if (superseded()) return;
+    await generator.prepare?.(item);
   } catch (e) {
     if (superseded()) return;
     if (isBook) pendingBookRequest = undefined;
@@ -49,7 +52,7 @@ export async function handleGenerateItem(message: GenerateItemMessage): Promise<
   if (isBook) pendingBookRequest = undefined;
   runGeneration(
     (signal) =>
-      getItemGenerator(item.structure.kind).generate(
+      generator.generate(
         item,
         (stage, progress) => {
           if (getActiveRequestId() !== requestId) return;
@@ -72,14 +75,9 @@ export async function handleExportItem(message: ExportItemMessage): Promise<void
     async () => {
       // Same pre-pass as generation (fonts, decoded assets): an export can land
       // on a worker that never generated this item.
-      await getItemGenerator(item.structure.kind).prepare?.(item);
-      const result = await getItemGenerator(item.structure.kind).export(
-        item,
-        format,
-        tolerance,
-        angularTolerance,
-        bookBed
-      );
+      const generator = await loadItemGenerator(item.structure.kind);
+      await generator.prepare?.(item);
+      const result = await generator.export(item, format, tolerance, angularTolerance, bookBed);
       return { data: result.data, format, fileName: result.fileName };
     },
     'Item export failed',

@@ -60,7 +60,6 @@ export interface SavedDesign {
    * sets both, a branch sets only the first).
    */
   readonly variantOf?: DesignId;
-  /** A book acting as the shared design for its series. */
   readonly seriesName?: string;
   readonly shelfOrder?: number;
   /**
