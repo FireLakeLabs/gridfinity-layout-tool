@@ -59,7 +59,7 @@ export const BOOK_MAGNET_SIZES: readonly BookMagnetSize[] = [
 export const BOOK_MAGNET_POCKET_EXTRA_DEPTH_MM = 0.2;
 
 /** Added to the pin's diameter. The Book Fit Kit prints these side by side, loosest last. */
-export const BOOK_FIT_PIN_BORE_LADDER_MM: readonly number[] = [0.15, 0.25, 0.35, 0.45, 0.55];
+export const BOOK_FIT_PIN_BORE_LADDER_MM: readonly number[] = [0.05, 0.15, 0.25, 0.35, 0.45];
 /** Added to the magnet's diameter. */
 export const BOOK_FIT_MAGNET_BORE_LADDER_MM: readonly number[] = [-0.1, 0, 0.1, 0.2];
 
@@ -84,7 +84,7 @@ export interface BookFitProfile {
  */
 export const DEFAULT_BOOK_FIT_PROFILE: BookFitProfile = {
   knuckleGapMm: 0.2,
-  pinBoreExtraMm: 0.35,
+  pinBoreExtraMm: 0.15,
   magnetBoreExtraMm: 0.2,
   lidClearanceMm: 0.3,
   padGapMm: 0.5,
