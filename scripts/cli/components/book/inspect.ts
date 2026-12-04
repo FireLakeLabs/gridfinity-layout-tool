@@ -1,8 +1,17 @@
-import { BOOK_INLAY_MIN_CAP_HEIGHT_MM, BOOK_INLAY_MIN_LINE_MM } from '@/shared/constants/bookFit';
-import { BOOK_TEXT_ROLES } from '@/shared/types/book';
-import { BOOK_HINGE_PIN_DIAMETER_MM } from '@/shared/constants/bookFit';
-import { bookInlayFonts, planBookInlays } from '@/shared/utils/bookInlays';
-import type { BookInlayIssue, BookInlayMeasurement } from '@/shared/utils/bookInlays';
+import {
+  BOOK_BIN_MAGNET_ID,
+  BOOK_HINGE_PIN_DIAMETER_MM,
+  BOOK_INLAY_MIN_CAP_HEIGHT_MM,
+} from '@/shared/constants/bookFit';
+import { BOOK_TEXT_ROLES, bookSpineLabel } from '@/shared/types/book';
+import { bookMagnetSize } from '@/shared/utils/bookSettings';
+import {
+  bookInlayFonts,
+  bookTypeOptions,
+  placeBookArt,
+  planBookInlays,
+} from '@/shared/utils/bookInlays';
+import type { BookInlayIssue, BookInkRole } from '@/shared/utils/bookInlays';
 import { bookFirstLayer, bookToolChangeHeight } from '@/shared/utils/bookFirstLayer';
 import { planFilledBookPlates } from '@/shared/utils/bookBinPlates';
 import { bookPrintFootprints, resolveBookPlan } from '@/shared/utils/bookPlan';
@@ -11,6 +20,8 @@ import type { BookBedSize } from '@/shared/utils/bookPlates';
 import { GRIDFINITY_SPEC } from '@/shared/printSettings/gridfinityGeometry';
 import { bookDecorationIndex } from '@/shared/utils/bookBodies';
 import type { BookBodyRole } from '@/shared/types/book';
+import { planTypeBlock } from '@/shared/utils/typePlan';
+import { artBounds } from '@/shared/utils/bookArt';
 import type { ResolvedBookDesign } from './design';
 import type { CliIssue } from '../../core/result';
 
@@ -30,8 +41,7 @@ export async function inspectBook(book: ResolvedBookDesign, bed: BookBedSize) {
   const measurer = bookInlayFonts(structure).length
     ? await (await import('./kernel')).prepareBookKernel(structure)
     : null;
-  const measurements = new Map<string, BookInlayMeasurement>();
-  const { issues } = planBookInlays(plan, measurer, (role, value) => measurements.set(role, value));
+  const { issues } = planBookInlays(plan, measurer);
   const lettering = Object.entries(issues).flatMap(([role, issue]) => {
     if (!issue) return [];
     const index = bookDecorationIndex(role as BookBodyRole);
@@ -48,7 +58,51 @@ export async function inspectBook(book: ResolvedBookDesign, bed: BookBedSize) {
       : decoration?.kind === 'text'
         ? decoration
         : undefined;
-    const measured = measurements.get(role);
+    const measured = (() => {
+      if (issue !== 'fit') return undefined;
+      if (text && measurer) {
+        const field = role === 'spineText' ? { ...text, text: bookSpineLabel(structure) } : text;
+        const input = bookTypeOptions(
+          plan,
+          role as BookInkRole,
+          field,
+          decoration?.kind === 'text'
+            ? decoration
+            : textRole
+              ? structure.text[textRole].placement
+              : undefined,
+          measurer
+        );
+        if (typeof input === 'string') return undefined;
+        const { options } = input;
+        // Measure at the authored size without host clipping. The shared planner decides fit.
+        const type = planTypeBlock(
+          {
+            ...options,
+            host: { width: 1_000_000, depth: 1_000_000 },
+            allowWrap: false,
+          },
+          measurer
+        );
+        if (!type) return undefined;
+        return {
+          width: type.maxX - type.minX,
+          height: type.maxY - type.minY,
+          availableWidth: options.host.width,
+          availableHeight: options.host.depth,
+        };
+      }
+      if (!decoration || decoration.kind === 'text') return undefined;
+      const host = plan.jacket.faces[decoration.face];
+      const { regions } = placeBookArt(decoration, host);
+      const bounds = artBounds(regions.flatMap(({ outer }) => outer));
+      return {
+        width: bounds.xMax - bounds.xMin,
+        height: bounds.yMax - bounds.yMin,
+        availableWidth: host.width,
+        availableHeight: host.height,
+      };
+    })();
     const field = text
       ? issue === 'glyphs'
         ? 'text'
@@ -66,11 +120,9 @@ export async function inspectBook(book: ResolvedBookDesign, bed: BookBedSize) {
     if (issue === 'capHeight' && text) {
       message = `Cap height ${text.capHeightMm} mm is below the ${BOOK_INLAY_MIN_CAP_HEIGHT_MM} mm minimum by ${mm(BOOK_INLAY_MIN_CAP_HEIGHT_MM - text.capHeightMm)} mm.`;
     } else if (issue === 'fit' && measured) {
-      const x = measured.overflowX ?? Math.max(0, measured.width - measured.availableWidth);
-      const y = measured.overflowY ?? Math.max(0, measured.height - measured.availableHeight);
+      const x = Math.max(0, measured.width - measured.availableWidth);
+      const y = Math.max(0, measured.height - measured.availableHeight);
       message = `${text ? `At ${text.capHeightMm} mm cap height, the lettering` : 'The inlay'} measures ${mm(measured.width)}x${mm(measured.height)} mm in a ${mm(measured.availableWidth)}x${mm(measured.availableHeight)} mm print area. Overflow is ${mm(x)} mm across and ${mm(y)} mm along the face. ${x || y ? 'Shorten the text, reduce its size or move the inlay.' : 'Move it clear of the face keepouts.'}${text ? ` Keep cap height at least ${BOOK_INLAY_MIN_CAP_HEIGHT_MM} mm.` : ''}`;
-    } else if (typeof issue === 'object' && measured?.glyphWidth !== undefined && text) {
-      message = `Glyph "${issue.glyph}" is ${mm(measured.glyphWidth)} mm wide at ${text.capHeightMm} mm cap height. Increase the cap height or choose a font with strokes at least ${BOOK_INLAY_MIN_LINE_MM} mm wide.`;
     }
     return [{ path: `${book.path}/${section}/${field}`, code: issue, message }];
   });
@@ -120,13 +172,17 @@ export async function inspectBook(book: ResolvedBookDesign, bed: BookBedSize) {
       closure: { count: 2 * plan.magnets.centers.length, ...plan.magnets.size },
       pockets: {
         count: plan.binMagnets.centers.length,
-        diameterMm: plan.binMagnets.size.diameterMm,
-        heightMm: plan.binMagnets.size.heightMm,
+        ...bookMagnetSize(BOOK_BIN_MAGNET_ID),
         boreDiameterMm: plan.binMagnets.boreDiameterMm,
         pocketDepthMm: plan.binMagnets.pocketDepthMm,
       },
     },
-    printableFaces: plan.jacket.faces,
+    printableFaces: Object.fromEntries(
+      Object.entries(plan.jacket.faces).map(([face, { width, height, keepouts }]) => [
+        face,
+        { width, height, keepouts },
+      ])
+    ),
     letteringSlots: plan.textSlots,
     contents: {
       interiorHeightMm: plan.z.panelBottom - plan.z.pocketFloor,

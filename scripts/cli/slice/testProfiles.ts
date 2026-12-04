@@ -21,6 +21,8 @@ export async function writeTestProfiles(directory: string): Promise<void> {
       type: 'process',
       compatible_printers: [printer],
       layer_height: '0.2',
+      initial_layer_print_height: '0.25',
+      first_layer_height: '0.25',
       enable_support: '0',
     },
     'pla.json': {

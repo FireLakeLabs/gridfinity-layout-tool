@@ -62,23 +62,24 @@ export async function export3mf(
 }
 
 export async function exportSolid(
-  summary: Awaited<ReturnType<typeof inspectBook>>,
+  structure: ResolvedBookDesign['structure'],
   format: 'stl' | 'step',
   bed: BookBedSize
 ): Promise<{ files: PlateFile[]; cacheHit: null }> {
-  const { plan } = summary;
   const { prepareBookKernel } = await import('./kernel');
-  await prepareBookKernel(plan.structure);
-  const { exportFilledBook } =
-    await import('@/features/generation/worker/generators/book/bookFilledExport');
-  const { data } = await exportFilledBook(
-    plan,
+  await prepareBookKernel(structure);
+  const { exportBook } = await import('@/features/generation/worker/generators/book/bookGenerator');
+  const { data, fileName } = await exportBook(
+    structure,
     format,
     EXPORT_TOLERANCE,
     EXPORT_ANGULAR_TOLERANCE_RAD,
     bed
   );
-  const files = Object.entries(unzipSync(new Uint8Array(data))).map(([fileName, bytes]) => ({
+  const unpacked = fileName.endsWith('.zip')
+    ? unzipSync(new Uint8Array(data))
+    : { [fileName]: new Uint8Array(data) };
+  const files = Object.entries(unpacked).map(([fileName, bytes]) => ({
     fileName,
     data: bytes,
     triangleCount:

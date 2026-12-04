@@ -50,40 +50,59 @@ function onGrid(book: BookGrid, ...units: number[]): boolean {
   return units.every((value) => value === snapToGrid(value, book.halfPockets));
 }
 
-const GRID_FIELDS = ['x', 'y', 'width', 'depth'] as const;
+function positive(value: number): boolean {
+  return value > 0;
+}
 
-function placementIssue(book: BookGrid, bin: BookBin, layout: Layout) {
-  const field = GRID_FIELDS.find((field) => !onGrid(book, bin[field]));
-  if (field) return { field, reason: 'pitch' } as const;
-  if (bin.width <= 0) return { field: 'width', reason: 'positive' } as const;
-  if (bin.depth <= 0) return { field: 'depth', reason: 'positive' } as const;
-  if (bin.height < CONSTRAINTS.MIN_BIN_HEIGHT || bin.height > book.heightUnits) {
-    return { field: 'height', reason: 'height' } as const;
-  }
-  const placement = canPlaceBin(layoutBin(bin), LAYER, layout, binId(bin.id));
-  if (placement.valid) return undefined;
-  return {
-    field: placement.reason === 'exceeds_depth' || bin.y < 0 ? 'y' : 'x',
-    reason: placement.reason,
-    blockingId: placement.blockingInfo?.binId,
-  } as const;
+function validHeight(book: BookGrid, bin: BookBin): boolean {
+  return bin.height >= CONSTRAINTS.MIN_BIN_HEIGHT && bin.height <= book.heightUnits;
+}
+
+function checkPlacement(bin: BookBin, layout: Layout) {
+  return canPlaceBin(layoutBin(bin), LAYER, layout, binId(bin.id));
+}
+
+function fits(book: BookGrid, bin: BookBin, layout: Layout): boolean {
+  return (
+    onGrid(book, bin.x, bin.y, bin.width, bin.depth) &&
+    positive(bin.width) &&
+    positive(bin.depth) &&
+    validHeight(book, bin) &&
+    checkPlacement(bin, layout).valid
+  );
 }
 
 export function bookBinPlacementIssues(book: BookGrid) {
   const layout = pocketLayout(book);
-  return book.bins.flatMap((bin, index) => {
-    const issue = placementIssue(book, bin, layout);
-    return issue ? [{ index, bin, ...issue }] : [];
-  });
+  return book.bins
+    .map((bin, index) => {
+      const field = (['x', 'y', 'width', 'depth'] as const).find(
+        (field) => !onGrid(book, bin[field])
+      );
+      const entry = { index, bin };
+      if (field) return { ...entry, field, reason: 'pitch' } as const;
+      if (!positive(bin.width)) return { ...entry, field: 'width', reason: 'positive' } as const;
+      if (!positive(bin.depth)) return { ...entry, field: 'depth', reason: 'positive' } as const;
+      if (!validHeight(book, bin)) return { ...entry, field: 'height', reason: 'height' } as const;
+      const placement = checkPlacement(bin, layout);
+      if (placement.valid) return undefined;
+      return {
+        ...entry,
+        field: placement.reason === 'exceeds_depth' || bin.y < 0 ? 'y' : 'x',
+        reason: placement.reason,
+        blockingId: placement.blockingInfo?.binId,
+      } as const;
+    })
+    .filter((issue) => issue !== undefined);
 }
 
 export function canPlaceBookBin(book: BookGrid, bin: BookBin): boolean {
-  return !placementIssue(book, bin, pocketLayout(book));
+  return fits(book, bin, pocketLayout(book));
 }
 
 export function invalidBookBins(book: BookGrid): ReadonlySet<string> {
   const layout = pocketLayout(book);
-  return new Set(book.bins.filter((bin) => placementIssue(book, bin, layout)).map(({ id }) => id));
+  return new Set(book.bins.filter((bin) => !fits(book, bin, layout)).map(({ id }) => id));
 }
 
 export function firstBookBinFit(

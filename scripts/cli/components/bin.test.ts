@@ -1,6 +1,12 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { unzipSync } from 'fflate';
+import en from '@/i18n/locales/en';
+import { exportBin } from '@/features/generation/worker/generators/binGenerator';
+import { parseDesignJSON } from '@/features/bin-designer/utils/designJson';
+import { buildSinglePiece3MF } from '@/features/bin-designer/utils/binDownloadHelpers';
+import { currentThreeMFPrintSettings } from '@/features/bin-designer/utils/currentThreeMFPrintSettings';
 import { expect, it } from 'vitest';
 import { exportDesign } from '../commands/export';
 import { renderDesign } from '../commands/render';
@@ -30,7 +36,22 @@ it('dispatches a standalone bin through the app validator, generator and exporte
       const result = await exportDesign([path], { output, format });
       const file = result.bins[0].files[0];
       expect(file.path).toMatch(new RegExp(`\\.${format}$`));
-      expect((await readFile(file.path)).length).toBeGreaterThan(84);
+      const actual = await readFile(file.path);
+      expect(actual.length).toBeGreaterThan(84);
+      if (format === '3mf') {
+        const { design } = parseDesignJSON(await readFile(path, 'utf8'), (key) => en[key] ?? key);
+        if (!design) throw new Error('Invalid bin fixture');
+        const piece = await exportBin(design.params, 'stl');
+        const blob = buildSinglePiece3MF(
+          piece.data,
+          piece.faceGroups,
+          design.params,
+          design.name,
+          currentThreeMFPrintSettings(design.params),
+          true
+        );
+        expect(unzipSync(actual)).toEqual(unzipSync(new Uint8Array(await blob.arrayBuffer())));
+      }
     }
   } finally {
     await rm(output, { recursive: true, force: true });

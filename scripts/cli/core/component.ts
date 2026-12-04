@@ -25,6 +25,7 @@ export interface ComponentFile {
 
 export interface ComponentInspection {
   readonly facts: Readonly<Record<string, unknown>>;
+  readonly designIssues?: readonly CliIssue[];
   readonly bedIssue?: CliIssue;
   readonly meshIssues?: readonly CliIssue[];
   mesh(options: MeshCacheOptions & { draft?: boolean }): Promise<ComponentMesh>;
@@ -54,7 +55,8 @@ export interface ComponentType {
   readonly defaultPose: string;
   readonly defaultViews: readonly string[];
   readonly platePose?: string;
-  load(raw: unknown): ComponentDesign | Promise<ComponentDesign>;
+  readonly renderEdges?: boolean;
+  load(raw: unknown, diagnosticBed?: Bed): ComponentDesign | Promise<ComponentDesign>;
   describe(): Promise<unknown>;
 }
 

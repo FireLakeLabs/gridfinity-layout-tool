@@ -1,5 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { overhangExpansion } from '@/shared/utils/overhang';
+import { estimatePrint } from '@/features/bin-designer/utils/printEstimates';
+import { buildThreeMFPrintSettings } from '@/shared/generation/stlTo3mf';
+import { DEFAULT_PRINT_SETTINGS } from '@/shared/printSettings';
+import type { TFunction } from '@/i18n';
+import type { CliIssue } from '../core/result';
 import en from '@/i18n/locales/en';
 import type { BinParams } from '@/shared/types/bin';
 import { collectTextFontFamilies } from '@/shared/utils/textFonts';
@@ -30,6 +35,7 @@ export const bin: ComponentType = {
   poses: { bin: NAMED_VIEWS['three-quarter-front'] },
   defaultPose: 'bin',
   defaultViews: ['bin', 'top', 'bottom'],
+  renderEdges: true,
   async describe() {
     return {
       kind: 'bin',
@@ -39,20 +45,35 @@ export const bin: ComponentType = {
     };
   },
   async load(raw) {
-    const { parseDesignJSON } = await import('@/features/bin-designer/utils/designJson');
+    const { parseDesignJSON, validateImportedBinParams } =
+      await import('@/features/bin-designer/utils/designJson');
     const { binDesign } = createValidators();
-    if (!binDesign(raw)) {
-      throw new UserError(
-        (binDesign.errors ?? []).map((error) => ({
+    const schemaIssues: CliIssue[] = binDesign(raw)
+      ? []
+      : (binDesign.errors ?? []).map((error) => ({
           path: error.instancePath || '/',
           message: formatError(error),
-        }))
+        }));
+    const importerIssues: CliIssue[] = [];
+    const fields: Partial<Record<string, string>> = {
+      'binDesigner.designJson.error.compartmentsCellsLength': '/params/compartments/cells',
+    };
+    const translate: TFunction = (key, vars) => {
+      const message = (en[key] ?? key).replace(/\{(\w+)\}/g, (_, name: string) =>
+        String(vars?.[name] ?? '')
       );
+      const path = fields[key];
+      if (path || schemaIssues.length === 0)
+        importerIssues.push({ path: path ?? '/params', message });
+      return message;
+    };
+    if (schemaIssues.length) {
+      if (raw && typeof raw === 'object' && 'params' in raw)
+        validateImportedBinParams(raw.params, translate);
+      throw new UserError([...schemaIssues, ...importerIssues]);
     }
-    const { design, errors } = parseDesignJSON(JSON.stringify(raw), (key, vars) =>
-      (en[key] ?? key).replace(/\{(\w+)\}/g, (_, name: string) => String(vars?.[name] ?? ''))
-    );
-    if (!design) throw new UserError(errors.map((message) => ({ path: '/params', message })));
+    const { design } = parseDesignJSON(JSON.stringify(raw), translate);
+    if (!design) throw new UserError(importerIssues);
     const { name, params } = design;
     return {
       kind: 'bin',
@@ -103,7 +124,7 @@ export const bin: ComponentType = {
                         groups: [
                           {
                             name: 'Bin body',
-                            color: '#6c84a0',
+                            color: params.featureColors.body,
                             start: 0,
                             count: mesh.indices.length,
                           },
@@ -128,8 +149,11 @@ export const bin: ComponentType = {
                     exported.data,
                     exported.faceGroups,
                     params,
-                    'Gridfinity bin',
-                    {},
+                    name,
+                    buildThreeMFPrintSettings(
+                      DEFAULT_PRINT_SETTINGS,
+                      estimatePrint(params, DEFAULT_PRINT_SETTINGS)
+                    ),
                     true
                   );
                   data = new Uint8Array(await blob.arrayBuffer());

@@ -1,16 +1,6 @@
 import { execFile } from 'node:child_process';
 import { constants } from 'node:fs';
-import {
-  access,
-  copyFile,
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  rm,
-  stat,
-  writeFile,
-} from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -19,8 +9,15 @@ import type { GcodeFacts, SlicerReport } from './parse';
 
 export type { FilamentUsage } from './parse';
 
-import { APP_IDS, profileMismatches, resolveProfiles } from './profiles';
+import {
+  APP_IDS,
+  effectiveConfig,
+  PresetSelectionError,
+  profileMismatches,
+  resolveProfiles,
+} from './profiles';
 import type { Slicer, ResolvedProfiles } from './profiles';
+import { placementMismatches, readPlate } from './plate';
 import { pruneCache } from '../cacheRetention';
 export { listPrinters } from './profiles';
 export type { Slicer } from './profiles';
@@ -132,6 +129,8 @@ export async function sliceCheck(inputPath: string, options: SliceOptions): Prom
       filaments,
     });
   } catch (error) {
+    if (error instanceof PresetSelectionError)
+      return { ...failure(error.message), userInput: true, path: error.path };
     return {
       status: 'not-available',
       reason: 'profiles',
@@ -139,7 +138,25 @@ export async function sliceCheck(inputPath: string, options: SliceOptions): Prom
     };
   }
   const input = resolve(inputPath);
-  if (!(await readableFile(input))) return failure(`Cannot read input 3MF: ${input}`);
+  const userFailure = (message: string, path: string) => ({
+    ...failure(message),
+    userInput: true,
+    path,
+  });
+  if (!(await readableFile(input))) return userFailure(`Cannot read input 3MF: ${input}`, 'input');
+  const inputData = await readFile(input);
+  let plate;
+  try {
+    plate = readPlate(inputData);
+  } catch (error) {
+    return userFailure(error instanceof Error ? error.message : String(error), 'input');
+  }
+  const missing = plate.toolheads.filter((tool) => tool > resolved.profiles.length - 2);
+  if (missing.length)
+    return userFailure(
+      `Missing filament presets for toolheads ${missing.join(', ')}. Supply presets in toolhead order, including any unused slots before them.`,
+      '--filaments'
+    );
 
   const parent = resolve(
     options.outputDirectory ??
@@ -164,7 +181,7 @@ export async function sliceCheck(inputPath: string, options: SliceOptions): Prom
     const temp = join(directory, 'tmp');
     await mkdir(staged);
     await mkdir(temp);
-    await copyFile(input, join(staged, 'input.3mf'));
+    await writeFile(join(staged, 'input.3mf'), inputData);
     const profileArgs = resolved.profiles.map((_, index) => `inputs/profile-${index}.json`);
     for (const [index, profile] of resolved.profiles.entries()) {
       await writeFile(join(directory, profileArgs[index]), JSON.stringify(profile));
@@ -217,10 +234,17 @@ export async function sliceCheck(inputPath: string, options: SliceOptions): Prom
         const project = 'inputs/resolved.3mf';
         await launch([...configureArgs, '--export-3mf', project, 'inputs/input.3mf']);
         await rm(join(directory, 'result.json'), { force: true });
-        const result = await launch(['--uptodate', '--slice', '0', project]);
+        const result = await launch(['--uptodate', '--orient', '0', '--slice', '0', project]);
         diagnostics = result.stderr || result.stdout;
       } else {
-        const result = await launch([...configureArgs, '--slice', '0', 'inputs/input.3mf']);
+        const result = await launch([
+          ...configureArgs,
+          '--orient',
+          '0',
+          '--slice',
+          '1',
+          'inputs/input.3mf',
+        ]);
         diagnostics = result.stderr || result.stdout;
       }
     } catch (error) {
@@ -260,23 +284,69 @@ export async function sliceCheck(inputPath: string, options: SliceOptions): Prom
     }
 
     const gcodeFiles = (await readdir(directory)).filter((file) => file.endsWith('.gcode'));
-    if (gcodeFiles.length !== 1) {
-      return failure(
-        `Expected one sliced plate, found ${gcodeFiles.length}. Check one exported 3MF plate at a time.`,
-        report
-      );
+    if (gcodeFiles.length !== 1 || /^plate_(?!1\.)\d+\.gcode$/i.test(gcodeFiles[0])) {
+      return {
+        status: 'unreliable',
+        message: 'Could not verify the sliced plate.',
+        mismatches: [`Expected G-code for plate 1, found ${gcodeFiles.join(', ') || 'none'}`],
+      };
     }
     const gcodePath = join(directory, gcodeFiles[0]);
     const gcode = await readFile(gcodePath, 'utf8');
-    const mismatches = profileMismatches(gcode, resolved.profiles);
+    const mismatches = [
+      ...profileMismatches(gcode, resolved.profiles),
+      ...placementMismatches(gcode, plate),
+    ];
+    const facts = parseGcode(gcode);
+    const selected = new Set(
+      [...gcode.matchAll(/^T(\d+)\s*(?:;[^\r\n]*)?$/gm)].map(([, tool]) => Number(tool) + 1)
+    );
+    const used = facts.filament
+      .filter(({ grams, metres }) => (grams ?? 0) > 0 || (metres ?? 0) > 0)
+      .map(({ toolhead }) => toolhead);
+    const missingTools = plate.toolheads.filter(
+      (tool) =>
+        !used.includes(tool) || (!selected.has(tool) && !(tool === 1 && selected.size === 0))
+    );
+    const extraTools = used.filter((tool) => !plate.toolheads.includes(tool));
+    if (missingTools.length)
+      mismatches.push(`No verified extrusion on toolheads ${missingTools.join(', ')}`);
+    if (extraTools.length)
+      mismatches.push(`Unexpected extrusion on toolheads ${extraTools.join(', ')}`);
+    if (facts.toolChanges < plate.toolheads.length - 1)
+      mismatches.push(
+        `Only ${facts.toolChanges} tool changes for ${plate.toolheads.length} assigned toolheads`
+      );
+    const objects = new Set(
+      [...gcode.matchAll(/^; printing object (.+)$/gm)].map(([, name]) => name.trim())
+    );
+    if (objects.size && objects.size !== plate.objectCount)
+      mismatches.push(`Printed ${objects.size} objects, expected ${plate.objectCount}`);
+    if (report?.plateIds.length && (report.plateIds.length !== 1 || report.plateIds[0] !== 1))
+      mismatches.push(`Sliced plate IDs ${report.plateIds.join(', ')}, expected plate 1`);
+    if (
+      report?.warnings.some((warning) =>
+        /outside|dropped|moved|empty plate|excluded|skipped object/i.test(warning)
+      )
+    )
+      mismatches.push(...report.warnings);
+    if (plate.inlays) {
+      const fields = effectiveConfig(gcode);
+      const first = fields.get('initial_layer_print_height') ?? fields.get('first_layer_height');
+      if (Number(first) !== 0.25 || Number(fields.get('layer_height')) !== 0.2)
+        mismatches.push(
+          'Book box inlays require a 0.25 mm first layer and 0.2 mm subsequent layers'
+        );
+      const nozzles = fields.get('nozzle_diameter')?.split(',') ?? [];
+      if (plate.toolheads.some((tool) => Number(nozzles[tool - 1] ?? nozzles[0]) !== 0.4))
+        mismatches.push('Book box inlays require 0.4 mm nozzles');
+    }
     if (mismatches.length)
       return {
         status: 'unreliable',
-        message:
-          'The effective G-code configuration differs from the requested profiles. Check the selected presets or slice in the desktop app.',
+        message: 'The slice could not be verified against the plate and requested profiles.',
         mismatches,
       };
-    const facts = parseGcode(gcode);
     if (!facts.estimatedPrintSeconds || !facts.layerCount)
       return failure('G-code is missing a positive time estimate or layer count.', report);
     await rm(staged, { recursive: true, force: true });

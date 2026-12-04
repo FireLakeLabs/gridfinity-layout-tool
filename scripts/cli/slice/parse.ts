@@ -120,6 +120,7 @@ export function parseGcode(gcode: string): GcodeFacts {
 }
 
 export interface SlicerReport {
+  readonly plateIds: readonly number[];
   readonly returnCode: number;
   readonly message: string | null;
   readonly warnings: readonly string[];
@@ -148,6 +149,12 @@ export function parseSlicerReport(source: string): SlicerReport {
     for (const plate of data.sliced_plates) addWarning(record(plate).warning_message);
   }
   return {
+    plateIds: Array.isArray(data.sliced_plates)
+      ? data.sliced_plates.flatMap((plate: unknown) => {
+          const { id } = record(plate);
+          return typeof id === 'number' ? [id] : [];
+        })
+      : [],
     returnCode: data.return_code,
     message: typeof data.error_string === 'string' ? data.error_string.trim() || null : null,
     warnings: [...warnings],

@@ -83,7 +83,11 @@ export async function renderDesign([path]: readonly string[], options: CommandOp
       const path = join(dir, 'contact-sheet.png');
       await writeFile(
         path,
-        renderContactSheet(tiles, { ...size, columns: tiles.length === 4 ? 2 : undefined })
+        renderContactSheet(tiles, {
+          ...size,
+          edges: type.renderEdges,
+          columns: tiles.length === 4 ? 2 : undefined,
+        })
       );
       images.push({ path, views: tiles.map(({ metadata }) => metadata) });
     } else {
@@ -93,7 +97,9 @@ export async function renderDesign([path]: readonly string[], options: CommandOp
         const path = join(dir, `${metadata.view.replace(':', '--')}${suffix}.png`);
         await writeFile(
           path,
-          built.notice ? renderContactSheet([tile], size) : renderPng(mesh, { ...size, view })
+          built.notice
+            ? renderContactSheet([tile], size)
+            : renderPng(mesh, { ...size, view, edges: type.renderEdges })
         );
         images.push({ path, views: [metadata] });
       }

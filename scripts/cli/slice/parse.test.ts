@@ -78,6 +78,7 @@ describe('parseSlicerReport', () => {
       "warnings": ["Floating regions", {"message": "Check the overhangs"}]
     }`;
     expect(parseSlicerReport(excerpt)).toEqual({
+      plateIds: [1],
       returnCode: 0,
       message: 'Success.',
       warnings: ['Floating regions', 'Check the overhangs'],
@@ -87,7 +88,12 @@ describe('parseSlicerReport', () => {
   it('preserves the slicer diagnostic and rejects a sidecar without a status', () => {
     expect(
       parseSlicerReport('{"return_code": 13, "error_string": "Object outside the build area"}')
-    ).toEqual({ returnCode: 13, message: 'Object outside the build area', warnings: [] });
+    ).toEqual({
+      plateIds: [],
+      returnCode: 13,
+      message: 'Object outside the build area',
+      warnings: [],
+    });
     expect(() => parseSlicerReport('{}')).toThrow('return_code');
   });
 });

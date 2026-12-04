@@ -93,13 +93,26 @@ function flatten(
 }
 
 export async function listPrinters(slicer: Slicer) {
-  return (await catalog(slicer))
+  return printerNames(await catalog(slicer));
+}
+
+function printerNames(presets: readonly IndexedPreset[]) {
+  return presets
     .filter(
       ({ data }) =>
         data.type === 'machine' && data.instantiation === 'true' && typeof data.name === 'string'
     )
     .map(({ data, path }) => ({ name: String(data.name), path }))
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export class PresetSelectionError extends Error {
+  readonly path: string;
+
+  constructor(message: string, path: string) {
+    super(message);
+    this.path = path;
+  }
 }
 
 export interface ResolvedProfiles {
@@ -123,6 +136,12 @@ export async function resolveProfiles(
 ): Promise<ResolvedProfiles> {
   if (selection.printer) {
     const presets = await catalog(slicer);
+    const names = [...new Set(printerNames(presets).map(({ name }) => name))];
+    if (!names.includes(selection.printer))
+      throw new PresetSelectionError(
+        `Unknown printer "${selection.printer}". Available names: ${names.join(', ') || '(none installed)'}`,
+        '--printer'
+      );
     const printer = lookup(presets, selection.printer, 'machine');
     const machine = flatten(printer, presets);
     const vendor = dirname(dirname(printer.path));
@@ -140,10 +159,22 @@ export async function resolveProfiles(
         { length: Math.max(nozzles, defaults.length) },
         (_, i) => defaults[i] ?? defaults[0]
       );
+    function select(name: string, kind: 'process' | 'filament', explicit: boolean) {
+      try {
+        return lookup(presets, name, kind, join(vendor, kind));
+      } catch (error) {
+        if (explicit && error instanceof Error)
+          throw new PresetSelectionError(
+            error.message,
+            kind === 'process' ? '--process' : '--filaments'
+          );
+        throw error;
+      }
+    }
     const selected = [
       printer,
-      lookup(presets, processName, 'process', join(vendor, 'process')),
-      ...filamentNames.map((name) => lookup(presets, name, 'filament', join(vendor, 'filament'))),
+      select(processName, 'process', selection.process !== undefined),
+      ...filamentNames.map((name) => select(name, 'filament', selection.filaments !== undefined)),
     ];
     return {
       profiles: selected.map((preset) => flatten(preset, presets)),
@@ -170,20 +201,24 @@ export async function resolveProfiles(
   return { profiles: selected.map((preset) => flatten(preset, all)), sources: paths };
 }
 
-export function profileMismatches(
-  source: string,
-  [machine, process, ...filaments]: readonly Preset[]
-): string[] {
+export function effectiveConfig(source: string): ReadonlyMap<string, string> {
   const block =
     /(?:^|\r?\n); CONFIG_BLOCK_START\r?\n([\s\S]*)\r?\n; CONFIG_BLOCK_END(?:\r?\n|$)/.exec(
       source
     )?.[1];
-  const fields = new Map(
+  return new Map(
     (block ?? '').split(/\r?\n/).flatMap((line) => {
       const match = /^; (\w+) = (.*)$/.exec(line);
       return match ? [[match[1], match[2]]] : [];
     })
   );
+}
+
+export function profileMismatches(
+  source: string,
+  [machine, process, ...filaments]: readonly Preset[]
+): string[] {
+  const fields = effectiveConfig(source);
   const single = (key: string, value: unknown) =>
     [key, typeof value === 'string' ? value : ''] as const;
   const vector = (key: string, value: unknown, separator: string) =>

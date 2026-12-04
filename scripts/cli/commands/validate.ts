@@ -8,19 +8,22 @@ import { UserError, userError } from '../core/result';
 export async function validate([path]: readonly string[], options: CommandOptions) {
   const bed = parseBed(options.bed, DEFAULT_BED);
   if (options.mesh && options.draft) userError('Choose one mesh quality', '--draft');
-  const { design } = await loadComponent(path);
+  const { design } = await loadComponent(path, bed);
   const items = [];
   const errors = [];
   for (const part of design.parts) {
     const summary = await part.inspect(bed);
-    if (summary.bedIssue) errors.push(summary.bedIssue);
+    if (summary.designIssues?.length) errors.push(...summary.designIssues);
+    if (summary.bedIssue && !summary.designIssues?.length) errors.push(summary.bedIssue);
     let mesh;
     if (options.mesh || options.draft) {
-      const skipped = summary.bedIssue
-        ? 'bed fit'
-        : options.mesh && summary.meshIssues?.length
-          ? 'lettering'
-          : undefined;
+      const skipped = summary.designIssues?.length
+        ? 'design validation'
+        : summary.bedIssue
+          ? 'bed fit'
+          : options.mesh && summary.meshIssues?.length
+            ? 'lettering'
+            : undefined;
       if (skipped) {
         mesh = { skipped };
       } else {

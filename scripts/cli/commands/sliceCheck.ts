@@ -96,7 +96,13 @@ async function checkSlice([path]: readonly string[], options: CommandOptions) {
     if (result.userInput) userError(message, result.path ?? 'input');
     throw new Error(message);
   }
-  return { input, slicer, profileDirectory, available: result.status === 'success', ...result };
+  return {
+    input,
+    slicer,
+    ...(printer ? { printer } : { profileDirectory }),
+    available: result.status === 'success',
+    ...result,
+  };
 }
 
 export const command: Command = {

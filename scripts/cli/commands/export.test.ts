@@ -1,9 +1,13 @@
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { unzipSync } from 'fflate';
-import { generateBook } from '@/features/generation/worker/generators/book/bookGenerator';
+import {
+  exportBook,
+  generateBook,
+} from '@/features/generation/worker/generators/book/bookGenerator';
 import { serializeBookMesh } from '@/features/generation/worker/handlers/bookMeshExportHandler';
 import { BOOK_U1_BED } from '@/shared/utils/bookBinParams';
 import { listBookBodies } from '@/shared/utils/bookBodies';
@@ -106,19 +110,35 @@ it('reports invalid fields and a bed that cannot fit a piece as user errors', as
   });
 });
 
-it('writes plated STL and STEP for the minimal design', async () => {
-  for (const format of ['stl', 'step']) {
+it('matches app STL pieces and STEP geometry for an empty book', async () => {
+  const [{ structure }] = (await loadBookFile(minimal)).books;
+  await prepareBookKernel(structure);
+  for (const format of ['stl', 'step'] as const) {
     const result = await exportDesign([minimal], { format, output: join(temp, format) });
     const files = result.books[0].files;
-    expect(files).toHaveLength(1);
-    expect(files[0].path).toMatch(new RegExp(`\\.${format}$`));
-    const data = await readFile(files[0].path);
-    if (format === 'stl') {
-      expect(files[0].triangleCount).toBeGreaterThan(0);
-      expect(data.length).toBe(84 + data.readUInt32LE(80) * 50);
-    } else {
-      expect(files[0].triangleCount).toBeNull();
-      expect(data.toString('ascii', 0, 14)).toBe('ISO-10303-21;\n');
+    const app = await exportBook(structure, format);
+    const data = new Uint8Array(app.data);
+    const expected = format === 'stl' ? unzipSync(data) : { [app.fileName]: data };
+    expect(files).toHaveLength(Object.keys(expected).length);
+    for (const file of files) {
+      const name = file.path.split('/').at(-1) ?? '';
+      const actual = await readFile(file.path);
+      const reference = Buffer.from(expected[name]);
+      if (format === 'stl') expect(actual).toEqual(reference);
+      else {
+        // OCCT writes a timestamp and process-local counters on each STEP export.
+        const digest = (bytes: Buffer) =>
+          createHash('sha256')
+            .update(
+              bytes
+                .toString()
+                .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/, '<timestamp>')
+                .replace(/(Open CASCADE STEP translator \d+\.\d+ )\d+/g, '$1<session>')
+                .replace(/(NEXT_ASSEMBLY_USAGE_OCCURRENCE\(')\d+/g, '$1<occurrence>')
+            )
+            .digest('hex');
+        expect(digest(actual)).toBe(digest(reference));
+      }
     }
   }
 }, 120_000);
@@ -286,4 +306,33 @@ it('retains the dimensions on bed failure and rejects a file used as an output d
     output: { errors: [{ path: '--output' }] },
   });
   expect(await readFile(path, 'utf8')).toBe('preserve this');
+});
+
+it('reports independent schema, placement and lettering issues together', async () => {
+  const { full } = (await describeBook()).examples;
+  const path = join(temp, 'independent-errors.json');
+  await writeFile(
+    path,
+    JSON.stringify({
+      ...full,
+      structure: {
+        ...full.structure,
+        bins: [{ ...full.structure.bins[0], y: 3 }],
+        text: { ...full.structure.text, title: { ...full.structure.text.title, capHeightMm: 1 } },
+        jacket: {
+          ...full.structure.jacket,
+          decorations: [{ ...full.structure.jacket.decorations[0], turn: 180 }],
+        },
+      },
+    })
+  );
+  const result = await runCli(() => validate([path], { mesh: true }));
+  expect(result.output).toMatchObject({
+    ok: false,
+    errors: expect.arrayContaining([
+      expect.objectContaining({ path: '/structure/jacket/decorations/0/turn' }),
+      expect.objectContaining({ path: '/structure/bins/0/y' }),
+      expect.objectContaining({ path: '/structure/text/title/capHeightMm' }),
+    ]),
+  });
 });

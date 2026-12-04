@@ -21,6 +21,7 @@ import {
   BOOK_HINGE_AXIS_Z_MM,
   BOOK_HINGE_LEAF_EDGE_MM,
   BOOK_HINGE_PIN_DIAMETER_MM,
+  BOOK_BIN_MAGNET_ID,
   BOOK_MAGNET_POCKET_EXTRA_DEPTH_MM,
   bookInlayDepthMm,
 } from '@/shared/constants/bookFit';
@@ -82,7 +83,6 @@ export interface BookPlan {
   readonly step: number;
   readonly cells: readonly BookPoint[];
   readonly binMagnets: {
-    readonly size: BookMagnetSize;
     readonly centers: readonly BookPoint[];
     readonly boreDiameterMm: number;
     readonly pocketDepthMm: number;
@@ -231,7 +231,7 @@ export function resolveBookPlan(
   const coverLeafMm = coverRect.xMax - axisX;
   const spineSpanMm = frontAxisZ - backAxisZ;
   // A 2 mm magnet leaves solid plastic between the blind bore and back-cover inlays.
-  const binMagnet = bookMagnetSize('6x2');
+  const binMagnet = bookMagnetSize(BOOK_BIN_MAGNET_ID);
   const binBore = binMagnet.diameterMm + fit.magnetBoreExtraMm;
   const binMagnetCenters = structure.binMagnets
     ? cells.flatMap(({ x, y }) =>
@@ -271,7 +271,6 @@ export function resolveBookPlan(
     step,
     cells,
     binMagnets: {
-      size: binMagnet,
       centers: binMagnetCenters,
       boreDiameterMm: binBore,
       pocketDepthMm: binMagnet.heightMm + BOOK_MAGNET_POCKET_EXTRA_DEPTH_MM,

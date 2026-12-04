@@ -40,10 +40,11 @@ All commands accept `--help`. Use the paths in the JSON to locate output.
   Files declare their type. For a custom bin, start with the
   [bin design schema](../../docs/schemas/bin-design.md) and use result.bins.
   CLI bin outputs cover the main body. Use the app for companion solids,
-  split exports and feature-coloured previews.
+  split exports and per-feature colours. The CLI previews the body colour.
 - **validate** reports dimensions and warnings. For books, check
   printableFaces, letteringSlots, contents.clearanceAboveTallestBinMm and
-  plates. Bed errors include the dimensions under result. Placement offsets
+  plates. Printable faces report width, height and keepout rectangles in mm.
+  The origin is at the upper left of each face as seen from outside. Bed errors include the dimensions under result. Placement offsets
   are in mm relative to the bed centre. Use `--mesh` for exact geometry or
   `--draft` for a Book box proxy. Fix lettering issues before exact render
   or export. Fix a first-layer toolhead cycle by changing an ink or host tool.
@@ -57,7 +58,8 @@ All commands accept `--help`. Use the paths in the JSON to locate output.
   (default 270x270). Use 3MF for toolheads and plate positions. Open a Book
   box 3MF as a project, check the material slots, and confirm the first-layer
   order against firstLayer.order for that plate. STL and STEP carry no colour
-  or inlaid lettering. The CLI keeps Book box solids grouped per plate.
+  or inlaid lettering. Filled Book boxes follow the app’s plate grouping.
+  Empty books export one STL per piece or one STEP with the pieces side by side.
 - **slice-check** takes one 3MF. Choose `--slicer snapmaker|orca` (default
   snapmaker), then run `--list-printers` with the same slicer selection.
   `--printer NAME` uses the installed machine's defaults. Orca can use
@@ -69,7 +71,9 @@ All commands accept `--help`. Use the paths in the JSON to locate output.
   Set `--slicer-command` only to override the Flatpak with a native
   executable or JSON argument array. Trust estimates only for status success,
   which checks effective G-code printer, process, flavour, nozzle, bed and
-  toolhead profiles. Relay verifiedProfiles and warnings. For unreliable or
+  toolhead profiles. Supply a filament preset for each assigned toolhead.
+  Assigned tools must extrude in the G-code. Book inlays require a 0.4 mm
+  nozzle, a 0.25 mm first layer and 0.2 mm later layers. Relay verifiedProfiles and warnings. For unreliable or
   unavailable results, use the desktop slicer and omit estimates.
 
 Validate, render and export accept `--cache-dir DIR` or `--no-cache`.

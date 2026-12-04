@@ -3,6 +3,7 @@ import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
+import { zipSync, strToU8 } from 'fflate';
 import { sliceCheck } from './index';
 import { writeTestProfiles } from './testProfiles';
 
@@ -48,7 +49,12 @@ it('reports a missing configured executable as unavailable', async () => {
 
 it('returns the slicer diagnostic and cleans up its failed run', async () => {
   await writeTestProfiles(directory);
-  await writeFile(join(directory, 'book.3mf'), '');
+  await writeFile(
+    join(directory, 'book.3mf'),
+    zipSync({
+      '3D/3dmodel.model': strToU8('<model><build><item objectid="1"/></build></model>'),
+    })
+  );
   const fakeSlicer = join(directory, 'slicer.cjs');
   await writeFile(
     fakeSlicer,
@@ -114,6 +120,19 @@ it.skipIf(installed.length === 0)(
     await writeTestProfiles(directory);
 
     for (const { slicer, profiles } of installed) {
+      const input = join(directory, 'book_box_1x1_4u.3mf');
+      const short = await sliceCheck(input, {
+        slicer,
+        profileDirectory: profiles ?? directory,
+        filamentProfiles: ['pla.json'],
+        command: [process.execPath],
+      });
+      expect(short).toMatchObject({
+        status: 'error',
+        userInput: true,
+        path: '--filaments',
+        message: expect.stringContaining('Missing filament presets for toolheads'),
+      });
       const result = await sliceCheck(join(directory, 'book_box_1x1_4u.3mf'), {
         slicer,
         profileDirectory: profiles ?? directory,
@@ -152,3 +171,58 @@ it.skipIf(installed.length === 0)(
   },
   200_000
 );
+
+it('withholds estimates when the slicer drops a toolhead or uses the wrong plate', async () => {
+  await writeTestProfiles(directory);
+  const input = join(directory, 'two-tools.3mf');
+  await writeFile(
+    input,
+    zipSync({
+      '3D/3dmodel.model': strToU8('<model><build><item objectid="1"/></build></model>'),
+      'Metadata/model_settings.config': strToU8(`<config><object id="1">
+      <part id="2"><metadata key="extruder" value="1"/></part>
+      <part id="3"><metadata key="extruder" value="3"/></part>
+      </object></config>`),
+    })
+  );
+  const slicer = join(directory, 'slicer.cjs');
+  const gcode = `T0
+; estimated printing time (normal mode) = 2m
+; total layer number = 4
+; total filament change = 0
+; filament used [g] = 4.0
+; CONFIG_BLOCK_START
+; printer_model = Gridfinity CLI test printer
+; printer_settings_id = Gridfinity CLI test printer
+; print_settings_id = Gridfinity CLI test process
+; layer_height = 0.2
+; gcode_flavor = marlin2
+; nozzle_diameter = 0.4
+; printable_area = 0x0,270x0,270x270,0x270
+; printable_height = 270
+; filament_type = PLA;PLA;PLA;PLA
+; filament_settings_id = Gridfinity CLI test PLA;Gridfinity CLI test PLA;Gridfinity CLI test PLA;Gridfinity CLI test PLA
+; CONFIG_BLOCK_END
+`;
+  await writeFile(
+    slicer,
+    `const fs = require('node:fs');
+    fs.writeFileSync('plate_1.gcode', ${JSON.stringify(gcode)});
+    fs.writeFileSync('result.json', '{"return_code":0,"sliced_plates":[{"id":2}]}');`
+  );
+  const result = await sliceCheck(input, {
+    slicer: 'orca',
+    command: [process.execPath, slicer],
+    profileDirectory: directory,
+    outputDirectory: directory,
+  });
+  expect(result).toEqual({
+    status: 'unreliable',
+    message: expect.any(String),
+    mismatches: [
+      'No verified extrusion on toolheads 3',
+      'Only 0 tool changes for 2 assigned toolheads',
+      'Sliced plate IDs 2, expected plate 1',
+    ],
+  });
+});
