@@ -242,19 +242,19 @@
       "properties": {
         "1": {
           "type": "string",
-          "pattern": "^#[0-9a-f]{6}$"
+          "pattern": "^#[0-9a-fA-F]{6}$"
         },
         "2": {
           "type": "string",
-          "pattern": "^#[0-9a-f]{6}$"
+          "pattern": "^#[0-9a-fA-F]{6}$"
         },
         "3": {
           "type": "string",
-          "pattern": "^#[0-9a-f]{6}$"
+          "pattern": "^#[0-9a-fA-F]{6}$"
         },
         "4": {
           "type": "string",
-          "pattern": "^#[0-9a-f]{6}$"
+          "pattern": "^#[0-9a-fA-F]{6}$"
         }
       },
       "required": ["1", "2", "3", "4"],

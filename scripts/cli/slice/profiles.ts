@@ -1,0 +1,216 @@
+import { execFile } from 'node:child_process';
+import { readdir, readFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+
+export const APP_IDS = {
+  snapmaker: 'io.github.Snapmaker.Snapmaker_Orca',
+  orca: 'com.orcaslicer.OrcaSlicer',
+} as const;
+export type Slicer = keyof typeof APP_IDS;
+
+type Preset = Record<string, unknown>;
+type IndexedPreset = { readonly path: string; readonly data: Preset };
+const share = { snapmaker: 'Snapmaker_Orca', orca: 'OrcaSlicer' };
+
+async function installedRoot(slicer: Slicer): Promise<string | undefined> {
+  try {
+    const run = promisify(execFile);
+    const { stdout } = await run('flatpak', ['info', '--show-location', APP_IDS[slicer]], {
+      timeout: 5000,
+    });
+    return join(stdout.trim(), 'files', 'share', share[slicer], 'profiles');
+  } catch {
+    return undefined;
+  }
+}
+
+async function readPreset(path: string): Promise<IndexedPreset> {
+  const data: unknown = JSON.parse((await readFile(path, 'utf8')).replace(/^\uFEFF/, ''));
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    throw new Error(`Expected a profile JSON object in ${path}`);
+  }
+  return { path, data: data as Preset };
+}
+
+async function catalog(slicer: Slicer): Promise<IndexedPreset[]> {
+  const roots = await Promise.all([
+    installedRoot(slicer),
+    ...(slicer === 'orca' ? [installedRoot('snapmaker')] : []),
+  ]);
+  const presets: IndexedPreset[] = [];
+  for (const root of roots) {
+    if (!root) continue;
+    for (const vendor of await readdir(root, { withFileTypes: true })) {
+      if (!vendor.isDirectory()) continue;
+      for (const kind of ['machine', 'process', 'filament']) {
+        const directory = join(root, vendor.name, kind);
+        const entries = await readdir(directory).catch(() => []);
+        const loaded = await Promise.all(
+          entries
+            .filter((file) => file.endsWith('.json'))
+            .map(async (file) => {
+              try {
+                return await readPreset(join(directory, file));
+              } catch {
+                return undefined;
+              }
+            })
+        );
+        for (const entry of loaded) if (entry?.data.type === kind) presets.push(entry);
+      }
+    }
+  }
+  return presets;
+}
+
+function lookup(presets: readonly IndexedPreset[], name: string, type: unknown, near?: string) {
+  const matches = presets.filter((entry) => entry.data.name === name && entry.data.type === type);
+  const nearby = matches.find((entry) => dirname(entry.path) === near);
+  if (nearby) return nearby;
+  if (matches.length === 1) return matches[0];
+  if (matches.length > 1)
+    throw new Error(
+      `Ambiguous ${String(type)} preset "${name}": ${matches.map(({ path }) => path).join(', ')}`
+    );
+  throw new Error(
+    `Missing ${String(type)} preset "${name}". Install a slicer with the matching JSON presets or supply a resolved profile.`
+  );
+}
+
+function flatten(
+  preset: IndexedPreset,
+  presets: readonly IndexedPreset[],
+  active = new Set<string>()
+): Preset {
+  if (active.has(preset.path)) throw new Error(`Profile inheritance cycle at ${preset.path}`);
+  active.add(preset.path);
+  const { inherits, ...own } = preset.data;
+  if (inherits === undefined || inherits === '') return own;
+  if (typeof inherits !== 'string') throw new Error(`Invalid inherits in ${preset.path}`);
+  const parent = lookup(presets, inherits, own.type, dirname(preset.path));
+  return { ...flatten(parent, presets, active), ...own };
+}
+
+export async function listPrinters(slicer: Slicer) {
+  return (await catalog(slicer))
+    .filter(
+      ({ data }) =>
+        data.type === 'machine' && data.instantiation === 'true' && typeof data.name === 'string'
+    )
+    .map(({ data, path }) => ({ name: String(data.name), path }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export interface ResolvedProfiles {
+  readonly profiles: readonly Preset[];
+  readonly sources: readonly string[];
+  readonly refreshNativePresets?: boolean;
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.map(String) : [];
+}
+
+export async function resolveProfiles(
+  slicer: Slicer,
+  directory: string,
+  selection: {
+    readonly printer?: string;
+    readonly process?: string;
+    readonly filaments?: readonly string[];
+  }
+): Promise<ResolvedProfiles> {
+  if (selection.printer) {
+    const presets = await catalog(slicer);
+    const printer = lookup(presets, selection.printer, 'machine');
+    const machine = flatten(printer, presets);
+    const vendor = dirname(dirname(printer.path));
+    const processName = selection.process ?? machine.default_print_profile;
+    const defaults = strings(machine.default_filament_profile);
+    if (typeof processName !== 'string' || (!defaults.length && !selection.filaments)) {
+      throw new Error(
+        `Preset "${selection.printer}" needs an explicit --process and/or --filaments selection`
+      );
+    }
+    const nozzles = strings(machine.nozzle_diameter).length;
+    const filamentNames =
+      selection.filaments ??
+      Array.from(
+        { length: Math.max(nozzles, defaults.length) },
+        (_, i) => defaults[i] ?? defaults[0]
+      );
+    const selected = [
+      printer,
+      lookup(presets, processName, 'process', join(vendor, 'process')),
+      ...filamentNames.map((name) => lookup(presets, name, 'filament', join(vendor, 'filament'))),
+    ];
+    return {
+      profiles: selected.map((preset) => flatten(preset, presets)),
+      sources: selected.map(({ path }) => path),
+      refreshNativePresets: slicer === 'orca' && printer.path.includes('/Snapmaker_Orca/profiles/'),
+    };
+  }
+
+  const names = [
+    'machine.json',
+    'process.json',
+    ...(selection.filaments ?? Array<string>(4).fill('pla.json')),
+  ];
+  const paths = names.map((name) => resolve(directory, name));
+  const selected = await Promise.all(paths.map(readPreset));
+  const all = [...selected];
+  if (selected.some(({ data }) => data.inherits)) {
+    for (const entry of await readdir(directory)) {
+      const path = join(directory, entry);
+      if (entry.endsWith('.json') && !paths.includes(path)) all.push(await readPreset(path));
+    }
+    all.push(...(await catalog(slicer)));
+  }
+  return { profiles: selected.map((preset) => flatten(preset, all)), sources: paths };
+}
+
+export function profileMismatches(
+  source: string,
+  [machine, process, ...filaments]: readonly Preset[]
+): string[] {
+  const block =
+    /(?:^|\r?\n); CONFIG_BLOCK_START\r?\n([\s\S]*)\r?\n; CONFIG_BLOCK_END(?:\r?\n|$)/.exec(
+      source
+    )?.[1];
+  const fields = new Map(
+    (block ?? '').split(/\r?\n/).flatMap((line) => {
+      const match = /^; (\w+) = (.*)$/.exec(line);
+      return match ? [[match[1], match[2]]] : [];
+    })
+  );
+  const single = (key: string, value: unknown) =>
+    [key, typeof value === 'string' ? value : ''] as const;
+  const vector = (key: string, value: unknown, separator: string) =>
+    [key, strings(value).join(separator)] as const;
+  const expected = [
+    single('printer_model', machine.printer_model),
+    single('printer_settings_id', machine.name),
+    single('print_settings_id', process.name),
+    single('layer_height', process.layer_height),
+    single('gcode_flavor', machine.gcode_flavor),
+    vector('nozzle_diameter', machine.nozzle_diameter, ','),
+    vector('printable_area', machine.printable_area, ','),
+    single('printable_height', machine.printable_height),
+    ['filament_type', filaments.map((preset) => strings(preset.filament_type)[0] ?? '').join(';')],
+    [
+      'filament_settings_id',
+      filaments.map((preset) => (typeof preset.name === 'string' ? preset.name : '')).join(';'),
+    ],
+  ];
+  return expected.flatMap(([key, value]) => {
+    const actual = fields.get(key);
+    const normalize = (input: string) =>
+      key === 'filament_settings_id' ? input.replaceAll('"', '') : input;
+    return value && actual && normalize(actual) === value
+      ? []
+      : [
+          `${key}: expected ${JSON.stringify(value) || '(empty)'}, got ${actual === undefined ? '(missing)' : JSON.stringify(actual)}`,
+        ];
+  });
+}

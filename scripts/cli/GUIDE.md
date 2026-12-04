@@ -1,26 +1,17 @@
-# Book box CLI guide
+# Gridfinity CLI guide
 
-Ask what needs to fit, which printer and filaments are available, and how the
-case should look and stay shut. A Book box holds standard Gridfinity bins. Start
-with 2 columns × 3 rows × 4U if the user has no target. Standard pockets are
-42 mm, half pockets are 21 mm, and a height unit is 7 mm. Use the resolved
-dimensions and check clearance above the tallest bin's lip. Matching bins
-print on separate plates grouped by toolhead. The three shell pieces print
-outer face down and assemble with two pins made from 1.75 mm filament.
-
-Use a short title and contrasting ink. Keep capitals at least 6 mm tall and
-art lines and gaps at least 0.6 mm. Keep art 4 mm from the edges and respect
-hinge, magnet and band clearance. The printable area reads from the outside.
-Save the design as versioned JSON using the [Book design schema](../../docs/schemas/book-design.md).
-Use the worked designs below as starting points.
+Ask what must fit, which printer and filaments the user has, and how the
+Book box should look and stay shut. Start at 2 × 3 × 4U if there is no target.
+Pockets are 42 mm, half pockets 21 mm, and height units 7 mm. Keep lettering
+cap height at least 6 mm and art lines and gaps at least 0.6 mm.
 
 ## Design loop
 
-Run from the checkout root with dependencies installed. Save one worked
-design as design.json, or set DESIGN to its path. Set PROFILES if you have
-local slicer presets. From another directory, run Node with the absolute path
-to the checkout's scripts/cli/gridfinity.mjs launcher. The loop checks the first exported plate. Repeat the
-last command on each plate for a complete slice check.
+Run from the checkout root with dependencies installed and Node 26 active.
+From another directory, call Node with the absolute path to the launcher.
+Save one example below as design.json. Set PRINTER to the exact name in
+`gridfinity slice-check --list-printers`. Set PROFILES to use separate local
+presets instead. The loop checks the first plate. Repeat with each export path.
 
 ```sh
 set -e
@@ -33,55 +24,58 @@ gridfinity validate "$DESIGN" > "$OUT/validate.json"
 gridfinity render "$DESIGN" -o "$OUT" > "$OUT/render.json"
 gridfinity export "$DESIGN" -o "$OUT" --format 3mf --bed 270x270 > "$OUT/export.json"
 plate=$(node -p 'require(process.argv[1]).result.books[0].files[0].path' "$(realpath "$OUT/export.json")")
-gridfinity slice-check "$plate" --profiles "${PROFILES:-profiles}" > "$OUT/slice.json"
+if [ -n "${PROFILES:-}" ]; then
+  if [ -n "${SLICER_COMMAND:-}" ]; then set -- --slicer-command "$SLICER_COMMAND"; else set --; fi
+  gridfinity slice-check "$plate" --profiles "$PROFILES" "$@" > "$OUT/slice.json"
+else
+  gridfinity slice-check "$plate" --printer "${PRINTER:-Snapmaker U1 (0.4 nozzle)}" > "$OUT/slice.json"
+fi
 ```
 
-Each command writes one JSON object to stdout. Success is `{ ok: true, result }`
-(exit 0). Failure is `{ ok: false, errors }` (1 for user input, 2 for internal
-failure). Follow each error's path. Every command supports `--help` or `-h`.
-Plan on about 1.5 seconds for validation, 6–19 seconds for the first exact
-build, and 2–3 seconds with the mesh cached, plus any time spent slicing.
+Each command returns one JSON object. Success is exit 0 with `ok: true`.
+Exit 1 identifies user errors by field path and exit 2 means internal failure.
+All commands accept `--help`. Use the paths in the JSON to locate output.
 
-- **describe book** returns the schema, fields, presets, and example designs.
-- **validate** reports dimensions, hardware, contents, plates and warnings
-  under result.books. Use `--bed WxD` in millimetres (default 270x270).
-  `--mesh` builds the exact mesh and `--draft` builds the shell proxy. Choose
-  one or omit both for plan-only validation. Fix lettering warnings before
-  exact rendering or export. Resolve a first-layer toolhead cycle by changing
-  an ink or host assignment.
-- **render** requires `-o` or `--output`. The default `--contact-sheet` writes
-  one captioned PNG. `--no-contact-sheet` writes individual PNGs. Set
-  `--views` to a comma-separated list of closed, open, plate (the print
-  layout), three-quarter-front, three-quarter-back, top, bottom or front. Named
-  cameras default to the closed pose. Use pose:camera to combine them, such
-  as open:top. By default it shows closed, open at 110°, and print layout.
-  `--size WxH` sets the tile size in pixels (default 520x390, 1–1600 per
-  axis). Sheets add caption and gutter space. `--bed WxD` controls plate
-  layout. `--draft` displays a **draft without decoration or bins**
-  in both the image and JSON. Show the exact PNG before approval. Each
-  result.books entry reports quality, cacheHit, dimensions, warnings and
-  images, with each image's path and view/pose list.
-- **export** requires `-o` or `--output`. Set `--format` to 3mf (default),
-  stl or step, and `--bed WxD` to the printer's usable dimensions. Use
-  result.books[].files for paths, sizes and triangle counts. 3MF retains
-  toolhead assignments and positions. Open it to apply first-layer order.
-  For a series, render and export write one numbered directory per volume.
-- **slice-check** accepts one 3MF plate. `--slicer snapmaker|orca` defaults
-  to Snapmaker Orca. `--profiles DIR` defaults to ./profiles and expects
-  machine.json, process.json, and pla.json. PLA is repeated on four toolheads.
-  Presets should be fully resolved. `--slicer-command` accepts an executable
-  or a quoted JSON string array with leading arguments for a local install.
-  Without an override it uses the selected Flatpak. A missing slicer or
-  profile returns available: false with reason and message. Successful
-  slices return available: true, gcodePath, elapsedMs, estimatedPrintSeconds,
-  per-toolhead filament, layerCount, toolChanges, lastToolChangeHeightMm,
-  supportsGenerated, primeTowerUsed and warnings. Report the profiles used.
-  If unavailable, give the user the exported plates for their own slicer.
+- **describe** accepts book or bin and returns the schema and examples.
+  Files declare their type. For a custom bin, start with the
+  [bin design schema](../../docs/schemas/bin-design.md) and use result.bins.
+  CLI bin outputs cover the main body. Use the app for companion solids,
+  split exports and feature-coloured previews.
+- **validate** reports dimensions and warnings. For books, check
+  printableFaces, letteringSlots, contents.clearanceAboveTallestBinMm and
+  plates. Bed errors include the dimensions under result. Placement offsets
+  are in mm relative to the bed centre. Use `--mesh` for exact geometry or
+  `--draft` for a Book box proxy. Fix lettering issues before exact render
+  or export. Fix a first-layer toolhead cycle by changing an ink or host tool.
+- **render** defaults to a contact sheet with front, back, open and one
+  picture per print plate for a Book box. Use `--no-contact-sheet` for
+  separate PNGs and `--views` for a comma-separated pose or camera list
+  such as closed, open:top, plate, or three-quarter-back. `--size WxH`
+  defaults to 520x390 per tile. The draft omits decoration and contents.
+  Show the exact PNG before approval.
+- **export** writes to a fresh subdirectory. Use `--bed WxD` in mm
+  (default 270x270). Use 3MF for toolheads and plate positions. Open a Book
+  box 3MF as a project, check the material slots, and confirm the first-layer
+  order against firstLayer.order for that plate. STL and STEP carry no colour
+  or inlaid lettering. The CLI keeps Book box solids grouped per plate.
+- **slice-check** takes one 3MF. Choose `--slicer snapmaker|orca` (default
+  snapmaker), then run `--list-printers` with the same slicer selection.
+  `--printer NAME` uses the installed machine's defaults. Orca can use
+  Snapmaker's installed JSON library when Orca ships binary presets.
+  Override process and materials with `--process NAME` and
+  `--filaments 'NAME;NAME;…'` in toolhead order. With `--profiles DIR`, use
+  machine.json, process.json and pla.json, or give filenames with
+  `--filaments`. Parents resolve from local or installed JSON presets.
+  Set `--slicer-command` only to override the Flatpak with a native
+  executable or JSON argument array. Trust estimates only for status success,
+  which checks effective G-code printer, process, flavour, nozzle, bed and
+  toolhead profiles. Relay verifiedProfiles and warnings. For unreliable or
+  unavailable results, use the desktop slicer and omit estimates.
 
 Validate, render and export accept `--cache-dir DIR` or `--no-cache`.
-Draft meshes bypass the cache. STL and STEP are built afresh. Slice-check
-accepts `--cache-dir DIR` for its run artifacts. GRIDFINITY_CACHE_DIR overrides
-the platform cache default for all four commands.
+Drafts and solid exports build afresh. Slice-check writes its G-code in the
+cache. GRIDFINITY_CACHE_DIR sets the default. Cache entries are eligible for
+cleanup after 30 days. Copy G-code you want to retain.
 
 ## Worked designs
 

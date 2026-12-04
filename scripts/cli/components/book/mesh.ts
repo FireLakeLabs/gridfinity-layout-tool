@@ -5,8 +5,8 @@ import { BOOK_FACE_TAG_BASE } from '@/shared/utils/bookMesh';
 import type { BookJoinedMesh, BookPartMesh } from '@/shared/utils/bookMesh';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
 import { buildBookProxyMesh } from '@/shared/utils/bookProxy';
-import { cachedMesh } from './cache';
-import type { MeshCacheOptions } from './cache';
+import { cachedMesh } from '../../core/cache';
+import type { MeshCacheOptions } from '../../core/cache';
 
 export interface BookMeshOptions extends MeshCacheOptions {
   readonly draft?: boolean;

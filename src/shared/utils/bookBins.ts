@@ -50,24 +50,40 @@ function onGrid(book: BookGrid, ...units: number[]): boolean {
   return units.every((value) => value === snapToGrid(value, book.halfPockets));
 }
 
-function fits(book: BookGrid, bin: BookBin, layout: Layout): boolean {
-  return (
-    onGrid(book, bin.x, bin.y, bin.width, bin.depth) &&
-    bin.width > 0 &&
-    bin.depth > 0 &&
-    bin.height >= CONSTRAINTS.MIN_BIN_HEIGHT &&
-    bin.height <= book.heightUnits &&
-    canPlaceBin(layoutBin(bin), LAYER, layout, binId(bin.id)).valid
-  );
+const GRID_FIELDS = ['x', 'y', 'width', 'depth'] as const;
+
+function placementIssue(book: BookGrid, bin: BookBin, layout: Layout) {
+  const field = GRID_FIELDS.find((field) => !onGrid(book, bin[field]));
+  if (field) return { field, reason: 'pitch' } as const;
+  if (bin.width <= 0) return { field: 'width', reason: 'positive' } as const;
+  if (bin.depth <= 0) return { field: 'depth', reason: 'positive' } as const;
+  if (bin.height < CONSTRAINTS.MIN_BIN_HEIGHT || bin.height > book.heightUnits) {
+    return { field: 'height', reason: 'height' } as const;
+  }
+  const placement = canPlaceBin(layoutBin(bin), LAYER, layout, binId(bin.id));
+  if (placement.valid) return undefined;
+  return {
+    field: placement.reason === 'exceeds_depth' || bin.y < 0 ? 'y' : 'x',
+    reason: placement.reason,
+    blockingId: placement.blockingInfo?.binId,
+  } as const;
+}
+
+export function bookBinPlacementIssues(book: BookGrid) {
+  const layout = pocketLayout(book);
+  return book.bins.flatMap((bin, index) => {
+    const issue = placementIssue(book, bin, layout);
+    return issue ? [{ index, bin, ...issue }] : [];
+  });
 }
 
 export function canPlaceBookBin(book: BookGrid, bin: BookBin): boolean {
-  return fits(book, bin, pocketLayout(book));
+  return !placementIssue(book, bin, pocketLayout(book));
 }
 
 export function invalidBookBins(book: BookGrid): ReadonlySet<string> {
   const layout = pocketLayout(book);
-  return new Set(book.bins.filter((bin) => !fits(book, bin, layout)).map(({ id }) => id));
+  return new Set(book.bins.filter((bin) => placementIssue(book, bin, layout)).map(({ id }) => id));
 }
 
 export function firstBookBinFit(

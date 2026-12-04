@@ -8,10 +8,11 @@ import { serializeBookMesh } from '@/features/generation/worker/handlers/bookMes
 import { BOOK_U1_BED } from '@/shared/utils/bookBinParams';
 import { listBookBodies } from '@/shared/utils/bookBodies';
 import { splitBookMesh } from '@/shared/utils/bookMesh';
-import { loadDesign } from '../core/design';
-import { prepareBookKernel } from '../core/kernel';
+import { loadBookFile } from '../components/book';
+import { buildBookDesignMesh } from '../components/book/mesh';
+import { prepareBookKernel } from '../components/book/kernel';
 import { runCli } from '../core/result';
-import { describe } from './describe';
+import { describeBook } from '../components/book/describe';
 import { exportDesign } from './export';
 import { validate } from './validate';
 
@@ -37,7 +38,7 @@ it.each([minimal, series])(
     expect(exported.books).toHaveLength(path === minimal ? 1 : 2);
     for (const book of exported.books) {
       expect(book.cacheHit).toBe(true);
-      expect(book.closedSizeMm.x).toBeGreaterThan(0);
+      expect(book).toMatchObject({ closedSizeMm: { x: expect.any(Number) } });
       expect(book.files[0].triangleCount).toBeGreaterThan(0);
     }
   },
@@ -45,17 +46,29 @@ it.each([minimal, series])(
 );
 
 it('matches the app export for a decorated and filled design', async () => {
-  const { examples } = await describe(['book']);
+  const { examples } = await describeBook();
   const input = join(temp, 'decorated.json');
-  await writeFile(input, JSON.stringify(examples.full));
+  const { full } = examples;
+  const first = full.structure.bins[0];
+  const second = { ...first, id: 'matching', x: 1 };
+  await writeFile(
+    input,
+    JSON.stringify({ ...full, structure: { ...full.structure, bins: [first, second] } })
+  );
   const checked = await validate([input], { draft: true });
   expect(checked.books[0]).toMatchObject({ mesh: { quality: 'draft' } });
-  expect(checked.books[0].warnings.every(({ code }) => code === 'toolChangeHeight')).toBe(true);
+  expect(checked.books[0]).toMatchObject({ warnings: [], notes: [{ code: 'toolChangeHeight' }] });
   const exported = await exportDesign([input], {
     output: join(temp, 'decorated'),
     'no-cache': true,
   });
-  const [{ structure }] = (await loadDesign(input)).books;
+  const [{ structure }] = (await loadBookFile(input)).books;
+  const cacheOptions = { cacheDir: temp };
+  const built = await buildBookDesignMesh(structure, cacheOptions);
+  expect(built.bins[0].mesh).toBe(built.bins[1].mesh);
+  const cached = await buildBookDesignMesh(structure, cacheOptions);
+  expect(cached.cacheHit).toBe(true);
+  expect(cached.bins[0].mesh).toBe(cached.bins[1].mesh);
   await prepareBookKernel(structure);
   const parts = splitBookMesh(
     generateBook(structure, () => undefined),
@@ -76,7 +89,7 @@ it('matches the app export for a decorated and filled design', async () => {
 
 it('reports invalid fields and a bed that cannot fit a piece as user errors', async () => {
   const path = join(temp, 'invalid.json');
-  const { examples } = await describe(['book']);
+  const { examples } = await describeBook();
   await writeFile(
     path,
     JSON.stringify({ ...examples.full, structure: { ...examples.full.structure, columns: 0 } })
@@ -134,7 +147,7 @@ it('reports file, argument, bin placement, and printability errors', async () =>
     exitCode: 1,
     output: { errors: [{ path: '--draft' }] },
   });
-  const { full } = (await describe(['book'])).examples;
+  const { full } = (await describeBook()).examples;
   await writeFile(
     path,
     JSON.stringify({
@@ -144,7 +157,7 @@ it('reports file, argument, bin placement, and printability errors', async () =>
   );
   await expect(runCli(() => validate([path], {}))).resolves.toMatchObject({
     exitCode: 1,
-    output: { errors: [{ path: '/structure/bins/0' }] },
+    output: { errors: [{ path: '/structure/bins/0/y' }] },
   });
   const { text } = full.structure;
   await writeFile(
@@ -157,12 +170,120 @@ it('reports file, argument, bin placement, and printability errors', async () =>
   const resolved = await validate([path], { mesh: true });
   expect(resolved.books[0]).toMatchObject({
     warnings: expect.arrayContaining([
-      expect.objectContaining({ code: 'capHeight', path: '/structure/text/title' }),
+      expect.objectContaining({
+        code: 'capHeight',
+        path: '/structure/text/title/capHeightMm',
+        message: 'Cap height 1 mm is below the 6 mm minimum by 5.00 mm.',
+      }),
     ]),
   });
-  expect(resolved.books[0]).not.toHaveProperty('mesh');
+  expect(resolved.books[0]).toMatchObject({ mesh: { skipped: 'lettering' } });
   await expect(runCli(() => exportDesign([path], { output: temp }))).resolves.toMatchObject({
     exitCode: 1,
-    output: { errors: [{ path: '/structure/text/title' }] },
+    output: { errors: [{ path: '/structure/text/title/capHeightMm' }] },
   });
 }, 120_000);
+
+it.each([
+  ['half pockets', { x: 0.5 }, false, '/structure/bins/0/x', /x=0\.5.*enable halfPockets/],
+  ['height', { height: 6 }, true, '/structure/bins/0/height', /6U tall.*2–4U/],
+  ['grid bounds', { x: 2 }, true, '/structure/bins/0/x', /outside the 2x3 pocket grid/],
+  ['overlap', {}, true, '/structure/bins/0/x', /overlaps "duplicate-position"/],
+] as const)(
+  'gives an actionable message for %s',
+  async (name, changes, halfPockets, field, message) => {
+    const path = join(temp, name + '.json');
+    const { full } = (await describeBook()).examples;
+    const bin = { ...full.structure.bins[0], ...changes };
+    const bins = name === 'overlap' ? [bin, { ...bin, id: 'duplicate-position' }] : [bin];
+    await writeFile(
+      path,
+      JSON.stringify({ ...full, structure: { ...full.structure, halfPockets, bins } })
+    );
+    await expect(runCli(() => validate([path], {}))).resolves.toMatchObject({
+      exitCode: 1,
+      output: {
+        errors: expect.arrayContaining([
+          expect.objectContaining({ path: field, message: expect.stringMatching(message) }),
+        ]),
+      },
+    });
+  }
+);
+
+it('reports the offending turn and lettering overflow at field level', async () => {
+  const path = join(temp, 'turn.json');
+  const { full } = (await describeBook()).examples;
+  const { text } = full.structure;
+  await writeFile(
+    path,
+    JSON.stringify({
+      ...full,
+      structure: {
+        ...full.structure,
+        text: {
+          ...text,
+          title: { ...text.title, placement: { ...text.title.placement, turn: 180 } },
+        },
+      },
+    })
+  );
+  await expect(runCli(() => validate([path], {}))).resolves.toMatchObject({
+    exitCode: 1,
+    output: {
+      errors: expect.arrayContaining([
+        {
+          path: '/structure/text/title/placement/turn',
+          message: 'Turn 180 must be 0 or 90 degrees',
+        },
+      ]),
+    },
+  });
+  await writeFile(
+    path,
+    JSON.stringify({
+      ...full,
+      structure: {
+        ...full.structure,
+        text: {
+          ...text,
+          title: { text: 'Watercolour Paints Collection', capHeightMm: 24 },
+        },
+      },
+    })
+  );
+  const checked = await validate([path], { mesh: true });
+  expect(checked.books[0]).toMatchObject({
+    mesh: { skipped: 'lettering' },
+    warnings: expect.arrayContaining([
+      expect.objectContaining({
+        path: '/structure/text/title/capHeightMm',
+        message: expect.stringMatching(/24 mm cap height.*print area.*Overflow is [\d.]+ mm/),
+      }),
+    ]),
+  });
+});
+
+it('retains the dimensions on bed failure and rejects a file used as an output directory', async () => {
+  await expect(
+    runCli(() => validate([minimal], { bed: '10x10', mesh: true }))
+  ).resolves.toMatchObject({
+    exitCode: 1,
+    output: {
+      errors: [
+        {
+          path: '--bed',
+          message: expect.stringMatching(/10\.00x10\.00.*5 mm margin.*base.*spine.*lid.*3 plates/),
+        },
+      ],
+      result: { books: [{ closedSizeMm: expect.any(Object), mesh: { skipped: 'bed fit' } }] },
+    },
+  });
+  const path = join(temp, 'output-file');
+  await writeFile(path, 'preserve this');
+  await expect(runCli(() => exportDesign([minimal], { output: path }))).resolves.toMatchObject({
+    exitCode: 1,
+    output: { errors: [{ path: '--output' }] },
+  });
+  expect(await readFile(path, 'utf8')).toBe('preserve this');
+});

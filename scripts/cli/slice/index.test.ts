@@ -30,9 +30,8 @@ it('reports missing profiles without running the slicer', async () => {
 });
 
 it('reports a missing configured executable as unavailable', async () => {
-  for (const name of ['machine.json', 'process.json', 'pla.json', 'book.3mf']) {
-    await writeFile(join(directory, name), '');
-  }
+  await writeTestProfiles(directory);
+  await writeFile(join(directory, 'book.3mf'), '');
   expect(
     await sliceCheck(join(directory, 'book.3mf'), {
       slicer: 'snapmaker',
@@ -48,9 +47,8 @@ it('reports a missing configured executable as unavailable', async () => {
 });
 
 it('returns the slicer diagnostic and cleans up its failed run', async () => {
-  for (const name of ['machine.json', 'process.json', 'pla.json', 'book.3mf']) {
-    await writeFile(join(directory, name), '');
-  }
+  await writeTestProfiles(directory);
+  await writeFile(join(directory, 'book.3mf'), '');
   const fakeSlicer = join(directory, 'slicer.cjs');
   await writeFile(
     fakeSlicer,
@@ -72,6 +70,7 @@ it('returns the slicer diagnostic and cleans up its failed run', async () => {
     status: 'error',
     message: 'Object outside the build area',
     exitCode: 13,
+    userInput: true,
     warnings: ['Check placement'],
   });
   expect((await readdir(directory)).filter((entry) => entry.startsWith('slice-'))).toEqual([]);
@@ -134,6 +133,21 @@ it.skipIf(installed.length === 0)(
       if (process.env.GRIDFINITY_TEST_SLICE_TIMINGS) {
         process.stdout.write(`${slicer} ${JSON.stringify(result)}\n`);
       }
+      const vendor = await sliceCheck(join(directory, 'book_box_1x1_4u.3mf'), {
+        slicer,
+        profileDirectory: directory,
+        printer: 'Snapmaker U1 (0.4 nozzle)',
+        outputDirectory: join(directory, 'c$(touch PWN2);dir'),
+        timeoutMs: 60_000,
+      });
+      if (vendor.status === 'not-available' && !process.env.GRIDFINITY_TEST_REQUIRE_U1) continue;
+      expect(vendor.status, JSON.stringify(vendor)).toBe('success');
+      const colonPath = await sliceCheck(join(directory, 'book_box_1x1_4u.3mf'), {
+        slicer,
+        profileDirectory: directory,
+        outputDirectory: join(directory, 'cache:ro'),
+      });
+      expect(colonPath).toMatchObject({ status: 'error', userInput: true, path: '--cache-dir' });
     }
   },
   200_000

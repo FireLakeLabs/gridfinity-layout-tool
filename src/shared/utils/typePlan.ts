@@ -175,6 +175,12 @@ export interface TypePlanOptions {
    * cascade: a member that cannot hold the shared size gets its own.
    */
   readonly sharedSizeMm?: number;
+  readonly onFitFailure?: (fit: {
+    width: number;
+    height: number;
+    availableWidth: number;
+    availableHeight: number;
+  }) => void;
   /**
    * Allow breaking a single authored line to fit. Off for hosts whose caption
    * is a fixed-format field (a plate caption beside an icon) where a second
@@ -442,6 +448,16 @@ export function planTypeBlock(
         fontSize = wanted;
       } else {
         const target = wrappedCandidate ?? plain;
+        if (options.onFitFailure) {
+          const measured = measureBlock(target, wanted, style, measurer, family);
+          if (measured)
+            options.onFitFailure({
+              width: measured.width,
+              height: measured.height,
+              availableWidth: availW,
+              availableHeight: availD,
+            });
+        }
         const found = searchSize(
           target,
           style,

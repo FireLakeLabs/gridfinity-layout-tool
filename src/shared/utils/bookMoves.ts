@@ -121,11 +121,12 @@ export function lidInBookMove(plan: BookPlan, openDeg = 0): BookMove {
 
 /** A piece from its printed frame to its place on a plate. */
 export function bookPlacementMove(
-  placement: Pick<BookPlacement, 'quarterTurns' | 'x' | 'y'>
+  placement: Pick<BookPlacement, 'quarterTurns' | 'x' | 'y'>,
+  offsetX = 0
 ): BookMove {
   return {
     r: placement.quarterTurns === 0 ? BOOK_IDENTITY_MOVE.r : [0, -1, 0, 1, 0, 0, 0, 0, 1],
-    t: [placement.x, placement.y, 0],
+    t: [offsetX + placement.x, placement.y, 0],
   };
 }
 
@@ -145,7 +146,7 @@ function plateMove(
   for (const [index, plate] of layout.plates.entries()) {
     const placement = plate.placements.find((p) => p.piece === group);
     if (placement) {
-      return composeBookMoves(bookPlacementMove(placement), shift([centres[index], 0, 0]));
+      return bookPlacementMove(placement, centres[index]);
     }
   }
   return undefined;

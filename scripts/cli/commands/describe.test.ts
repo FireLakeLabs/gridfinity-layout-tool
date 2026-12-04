@@ -1,10 +1,11 @@
 import { expect, it } from 'vitest';
 import { validateBookFile } from '@/shared/items/book/designFile';
 import { generateBookSchema } from '../../schema/bookSchema';
-import { describe } from './describe';
+import { describeBook } from '../components/book/describe';
+import { command } from './describe';
 
 it('describes every live schema field without changing its constraints or defaults', async () => {
-  const { schema, examples } = await describe(['book']);
+  const { schema, examples } = await describeBook();
   const source = generateBookSchema();
   expect(Object.keys(schema.$defs ?? {})).toEqual(Object.keys(source.$defs ?? {}));
   for (const [name, shape] of Object.entries(source.$defs ?? {})) {
@@ -22,6 +23,6 @@ it('describes every live schema field without changing its constraints or defaul
   }
 });
 
-it('rejects unsupported design kinds', async () => {
-  await expect(describe(['bin'])).rejects.toThrow('Unknown design kind');
+it('rejects unsupported design kinds', () => {
+  expect(() => command.run(['unsupported'], {})).toThrow('Unknown design kind');
 });

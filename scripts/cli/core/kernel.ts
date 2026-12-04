@@ -1,9 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { copyOnMove } from '@/features/generation/worker/copyOnMove';
 import { getTypeMeasurer } from '@/features/generation/worker/generators/textBuilder';
-import { loadTestFonts } from '@/test/loadTestFonts';
-import { bookInlayFonts } from '@/shared/utils/bookInlays';
-import type { BookStructure } from '@/shared/types/book';
+import { loadNodeFonts } from '@/shared/fonts/loadNodeFonts';
 
 let kernel: Promise<void> | undefined;
 let fonts = Promise.resolve();
@@ -17,13 +15,13 @@ async function initOcctWasmKernel() {
   registerKernel('occt-wasm', copyOnMove(OcctWasmAdapter.fromKernel(occt)));
 }
 
-export async function prepareBookKernel(structure: BookStructure) {
+export async function prepareKernel(families: readonly string[]) {
   await (kernel ??= initOcctWasmKernel());
   fonts = fonts
     .catch(() => undefined)
     .then(async () => {
-      const needed = bookInlayFonts(structure).filter((font) => !loadedFonts.has(font));
-      await loadTestFonts(needed);
+      const needed = families.filter((font) => !loadedFonts.has(font));
+      await loadNodeFonts(needed);
       for (const font of needed) loadedFonts.add(font);
     });
   await fonts;

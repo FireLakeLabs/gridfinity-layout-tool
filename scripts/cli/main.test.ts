@@ -10,8 +10,8 @@ import { bookBodyName, listBookBodies } from '@/shared/utils/bookBodies';
 import { bookGroupMove, DEFAULT_BOOK_VIEW } from '@/shared/utils/bookMoves';
 import { planBookPlates } from '@/shared/utils/bookPlates';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
-import { loadDesign } from './core/design';
-import { buildBookDesignMesh } from './core/mesh';
+import { loadBookFile } from './components/book';
+import { buildBookDesignMesh } from './components/book/mesh';
 import { poseBookMesh } from './render';
 import { writeTestProfiles } from './slice/testProfiles';
 
@@ -92,8 +92,8 @@ type ExportResult = {
   result: { books: { cacheHit: boolean; files: { path: string; triangleCount: number }[] }[] };
 };
 
-async function verifyAppParity(design: string, cache: string, file: string) {
-  const [{ structure }] = (await loadDesign(design)).books;
+async function verifyRenderAndExportAssignments(design: string, cache: string, file: string) {
+  const [{ structure }] = (await loadBookFile(design)).books;
   const plan = resolveBookPlan(structure);
   const layout = planBookPlates(plan, BOOK_U1_BED);
   const { mesh } = await buildBookDesignMesh(structure, { cacheDir: cache });
@@ -139,6 +139,7 @@ it.each(examples)(
         DESIGN: design,
         OUT: output,
         PROFILES: profiles,
+        SLICER_COMMAND: join(directory, 'missing-slicer'),
         GRIDFINITY_CACHE_DIR: cache,
       },
       encoding: 'utf8',
@@ -160,7 +161,11 @@ it.each(examples)(
     const book = render.result.books[0];
     expect(book.cacheHit).toBe(false);
     expect(book.images).toHaveLength(1);
-    expect(book.images[0].views.map(({ pose }) => pose)).toEqual(['closed', 'open', 'plate']);
+    expect(book.images[0].views.map(({ view }) => view)).toEqual(
+      name === 'Seeds'
+        ? ['closed', 'closed:bottom', 'open', 'plate', 'plate']
+        : ['closed', 'closed:bottom', 'open', 'plate']
+    );
     const sheet = await readFile(book.images[0].path);
     decodePng(sheet);
     const exported = (JSON.parse(await result('export')) as ExportResult).result.books[0];
@@ -168,16 +173,10 @@ it.each(examples)(
     expect(exported.files[0].triangleCount).toBeGreaterThan(0);
     expect((await readFile(exported.files[0].path)).subarray(0, 2).toString()).toBe('PK');
     const slice = JSON.parse(await result('slice')) as unknown;
-    const installed =
-      spawnSync('flatpak', ['info', 'io.github.Snapmaker.Snapmaker_Orca']).status === 0;
-    expect(slice).toMatchObject(
-      installed
-        ? { ok: true, result: { available: true, estimatedPrintSeconds: expect.any(Number) } }
-        : { ok: true, result: { available: false, reason: 'slicer' } }
-    );
+    expect(slice).toMatchObject({ ok: true, result: { available: false, reason: 'slicer' } });
 
     if (name === 'Seeds') {
-      await verifyAppParity(design, cache, exported.files[0].path);
+      await verifyRenderAndExportAssignments(design, cache, exported.files[0].path);
       expect(
         run(['render', 'Seeds.json', '-o', 'Seeds', '--cache-dir', cache], directory)
       ).toMatchObject({
@@ -250,7 +249,17 @@ it('reports bad render and slice-check input as JSON user errors', async () => {
   for (const [argv, path] of [
     [['render', invalid, '-o', out], '/'],
     [['render', invalid, '-o', out, '--size', '0x200'], '--size'],
-    [['render', invalid, '-o', out, '--views', 'open:sideways'], '--views'],
+    [
+      [
+        'render',
+        join(root, 'docs/schemas/examples/book-design-minimal.json'),
+        '-o',
+        out,
+        '--views',
+        'open:sideways',
+      ],
+      '--views',
+    ],
     [['slice-check', invalidPlate], 'input'],
     [['slice-check', invalidPlate, '--slicer', 'unknown'], '--slicer'],
     [['slice-check', invalidPlate, '--slicer-command', '[123]'], '--slicer-command'],

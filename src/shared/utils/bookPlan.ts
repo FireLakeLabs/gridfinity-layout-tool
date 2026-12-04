@@ -82,6 +82,7 @@ export interface BookPlan {
   readonly step: number;
   readonly cells: readonly BookPoint[];
   readonly binMagnets: {
+    readonly size: BookMagnetSize;
     readonly centers: readonly BookPoint[];
     readonly boreDiameterMm: number;
     readonly pocketDepthMm: number;
@@ -270,6 +271,7 @@ export function resolveBookPlan(
     step,
     cells,
     binMagnets: {
+      size: binMagnet,
       centers: binMagnetCenters,
       boreDiameterMm: binBore,
       pocketDepthMm: binMagnet.heightMm + BOOK_MAGNET_POCKET_EXTRA_DEPTH_MM,

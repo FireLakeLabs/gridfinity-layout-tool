@@ -94,12 +94,23 @@ function typeBounds(type: TypeBlockPlan) {
   return { width: type.maxX - type.minX, height: type.maxY - type.minY };
 }
 
+export interface BookInlayMeasurement {
+  readonly width: number;
+  readonly height: number;
+  readonly availableWidth: number;
+  readonly availableHeight: number;
+  readonly overflowX?: number;
+  readonly overflowY?: number;
+  readonly glyphWidth?: number;
+}
+
 function planText(
   plan: BookPlan,
   role: BookInkRole,
   field: BookLettering,
   placement: BookPlacement | undefined,
-  measurer: TypeMeasurer
+  measurer: TypeMeasurer,
+  measure?: (value: BookInlayMeasurement) => void
 ): BookTypeInlay | BookInlayIssue {
   const text = field.text.trim();
   if (field.capHeightMm < BOOK_INLAY_MIN_CAP_HEIGHT_MM) return 'capHeight';
@@ -131,6 +142,7 @@ function planText(
         depth: legacy?.heightMm ?? (turn ? host.width : host.height),
       },
       allowWrap: !turn,
+      onFitFailure: measure,
     },
     measurer
   );
@@ -147,7 +159,15 @@ function planText(
         ink.inkMaxY - ink.inkMinY,
         char === '·' ? Infinity : (measurer.stem(char, type.font) ?? Infinity)
       );
-      if (width * line.fontSize < BOOK_INLAY_MIN_LINE_MM) return { glyph: char };
+      if (width * line.fontSize < BOOK_INLAY_MIN_LINE_MM) {
+        measure?.({
+          ...typeBounds(type),
+          availableWidth: legacy?.widthMm ?? (turn ? host.height : host.width),
+          availableHeight: legacy?.heightMm ?? (turn ? host.width : host.height),
+          glyphWidth: width * line.fontSize,
+        });
+        return { glyph: char };
+      }
     }
   }
   const { width, height } = typeBounds(type);
@@ -259,26 +279,47 @@ function insideFace(inlay: BookInlay, host: JacketFacePlan): boolean {
   );
 }
 
-export function planBookInlays(plan: BookPlan, measurer: TypeMeasurer | null) {
+export function planBookInlays(
+  plan: BookPlan,
+  measurer: TypeMeasurer | null,
+  onMeasure?: (role: BookInkRole, value: BookInlayMeasurement) => void
+) {
+  const measure = (role: BookInkRole) =>
+    onMeasure && ((value: BookInlayMeasurement) => onMeasure(role, value));
   const inlays: BookInlay[] = [];
   const issues: Partial<Record<BookInkRole, BookInlayIssue>> = {};
   const offer = (role: BookInkRole, candidate: BookInlay | BookInlayIssue) => {
     if (typeof candidate === 'string' || 'glyph' in candidate) issues[role] = candidate;
-    else if (!insideFace(candidate, plan.jacket.faces[candidate.face])) issues[role] = 'fit';
-    else inlays.push(candidate);
+    else if (!insideFace(candidate, plan.jacket.faces[candidate.face])) {
+      issues[role] = 'fit';
+      if (onMeasure) {
+        const host = plan.jacket.faces[candidate.face];
+        const bounds = artBounds(planningRegions(candidate).flatMap(({ outer }) => outer));
+        onMeasure(role, {
+          width: bounds.xMax - bounds.xMin,
+          height: bounds.yMax - bounds.yMin,
+          availableWidth: host.width,
+          availableHeight: host.height,
+          overflowX: Math.max(0, -bounds.xMin, bounds.xMax - host.width),
+          overflowY: Math.max(0, -bounds.yMin, bounds.yMax - host.height),
+        });
+      }
+    } else inlays.push(candidate);
   };
   if (measurer) {
     for (const role of BOOK_TEXT_ROLES) {
       const setting = plan.structure.text[role];
       const field =
         role === 'spineText' ? { ...setting, text: bookSpineLabel(plan.structure) } : setting;
-      if (field.text.trim()) offer(role, planText(plan, role, field, field.placement, measurer));
+      if (field.text.trim())
+        offer(role, planText(plan, role, field, field.placement, measurer, measure(role)));
     }
   }
   plan.structure.jacket.decorations.forEach((item, index) => {
     const role = bookDecorationRole(index);
     if (item.kind === 'text') {
-      if (item.text.trim() && measurer) offer(role, planText(plan, role, item, item, measurer));
+      if (item.text.trim() && measurer)
+        offer(role, planText(plan, role, item, item, measurer, measure(role)));
       return;
     }
     const { center, regions } = placeBookArt(item, plan.jacket.faces[item.face]);
