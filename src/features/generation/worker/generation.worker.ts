@@ -37,7 +37,11 @@ import {
   handleGenerateBaseplateMargin,
 } from './handlers/generateHandler';
 import { handleExportBookFitKit } from './handlers/bookFitKitHandler';
-import { handleGenerateItem, handleExportItem } from './handlers/generateItemHandler';
+import {
+  cancelPendingBookGeneration,
+  handleGenerateItem,
+  handleExportItem,
+} from './handlers/generateItemHandler';
 import './items/registerGenerators';
 import {
   handleExport,
@@ -219,6 +223,7 @@ self.addEventListener('message', (event: MessageEvent<WorkerMessage>) => {
         break;
 
       case 'CANCEL':
+        cancelPendingBookGeneration(message.requestId);
         cancelRequest(message.requestId);
         break;
 

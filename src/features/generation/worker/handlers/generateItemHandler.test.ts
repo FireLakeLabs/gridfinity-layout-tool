@@ -27,7 +27,11 @@ vi.mock('../items/generatorRegistry', () => ({
   getItemGenerator: (...args: unknown[]) => getItemGenerator(...args),
 }));
 
-import { handleGenerateItem, handleExportItem } from './generateItemHandler';
+import {
+  cancelPendingBookGeneration,
+  handleGenerateItem,
+  handleExportItem,
+} from './generateItemHandler';
 
 function message(): GenerateItemMessage {
   return {
@@ -59,6 +63,21 @@ describe('handleGenerateItem', () => {
 
     expect(order).toEqual(['prepare', 'generate']);
     expect(respond).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'ERROR' }));
+  });
+
+  it('does not build cancelled book requests waiting behind a running boolean', async () => {
+    getItemGenerator.mockReturnValue({ generate: vi.fn() });
+    const old = message();
+    const item = { structure: { kind: 'book' } } as GridfinityItem;
+    const first = handleGenerateItem({ ...old, payload: { item, requestId: 'old' } });
+    const second = handleGenerateItem({ ...old, payload: { item, requestId: 'second' } });
+    cancelPendingBookGeneration('second');
+
+    await Promise.all([first, second]);
+    expect(runGeneration).not.toHaveBeenCalled();
+
+    await handleGenerateItem({ ...old, payload: { item, requestId: 'latest' } });
+    expect(runGeneration.mock.calls.map((call) => call[1])).toEqual(['latest']);
   });
 
   it('works for modules without a prepare hook', async () => {

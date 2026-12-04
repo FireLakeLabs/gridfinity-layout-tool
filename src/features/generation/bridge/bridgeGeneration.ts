@@ -198,7 +198,9 @@ function computeItemTimeoutMs(item: GridfinityItem): number {
           0
         )
       : 0;
-  return Math.min(120_000, 20_000 + (cells + glyphCount) * 1500);
+  const base = 20_000 + cells * 1500;
+  const lettering = glyphCount ? Math.max(60_000, glyphCount * 1500) : 0;
+  return Math.min(120_000, base + lettering);
 }
 
 /**

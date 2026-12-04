@@ -16,8 +16,23 @@ import {
   respond,
 } from './workerContext';
 
+let pendingBookRequest: string | undefined;
+
+export function cancelPendingBookGeneration(requestId: string): void {
+  if (pendingBookRequest === requestId) pendingBookRequest = undefined;
+}
+
 export async function handleGenerateItem(message: GenerateItemMessage): Promise<void> {
   const { item, requestId } = message.payload;
+  const isBook = item.structure.kind === 'book';
+  pendingBookRequest = isBook ? requestId : undefined;
+  const superseded = (): boolean => isBook && pendingBookRequest !== requestId;
+  if (isBook) {
+    // Synchronous booleans can leave several edits queued. Yield to the
+    // message queue before starting another book so its CANCEL can land.
+    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    if (superseded()) return;
+  }
   // Async pre-pass (asset decode, module load) — must complete before the
   // strictly synchronous runGeneration pipeline starts. A pre-pass failure
   // must respond ERROR here: nothing downstream would, and the bridge would
@@ -25,9 +40,13 @@ export async function handleGenerateItem(message: GenerateItemMessage): Promise<
   try {
     await getItemGenerator(item.structure.kind).prepare?.(item);
   } catch (e) {
+    if (superseded()) return;
+    if (isBook) pendingBookRequest = undefined;
     respond({ type: 'ERROR', requestId, error: formatError(e) });
     return;
   }
+  if (superseded()) return;
+  if (isBook) pendingBookRequest = undefined;
   runGeneration(
     (signal) =>
       getItemGenerator(item.structure.kind).generate(
