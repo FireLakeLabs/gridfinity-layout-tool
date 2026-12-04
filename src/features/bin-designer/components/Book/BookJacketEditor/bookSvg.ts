@@ -11,14 +11,14 @@ import {
 } from '@/shared/utils/bookArt';
 import { outlinesTouch } from '@/shared/utils/outlineSegments';
 import { flattenPath } from '@/shared/utils/pathGeometryBezier';
-import { IDENTITY, multiplyMatrices, parseTransformAttr } from '@/shared/utils/svg';
+import { IDENTITY, multiplyMatrices, svgTransformMatrix } from '@/shared/utils/svg';
 import type { Matrix } from '@/shared/utils/svg';
 import { convertContour, splitContours } from '../../panel/CutoutsSection/svgImport/svgConvertPath';
 
 export const BOOK_SVG_MAX_BYTES = 128 * 1024;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const NUMBER = /^[+-]?(?:\d*\.\d+|\d+\.?)(?:e[+-]?\d+)?$/i;
-const TRANSFORM = /([a-zA-Z]+)\(([^()]*)\)/g;
+const TRANSFORM = /([a-zA-Z]{1,9})\(([^()]*)\)/g;
 const ARITY: Readonly<Record<string, readonly number[]>> = {
   matrix: [6],
   translate: [1, 2],
@@ -76,28 +76,39 @@ function numbers(value: string, error: BookSvgError = 'unsupported'): number[] {
 
 function readTransform(value: string): Matrix {
   const parts = [...value.matchAll(TRANSFORM)];
-  if (!parts.length || value.replace(TRANSFORM, '').replace(/[\s,]/g, '')) reject('transform');
-  for (const [, name, args] of parts) {
-    if (!Object.hasOwn(ARITY, name) || !ARITY[name].includes(numbers(args, 'transform').length))
-      reject('transform');
+  if (!parts.length || /[^\s,]/.test(value.replace(TRANSFORM, ''))) reject('transform');
+  let matrix = IDENTITY;
+  for (const [, name, raw] of parts) {
+    const args = numbers(raw, 'transform');
+    if (!Object.hasOwn(ARITY, name) || !ARITY[name].includes(args.length)) reject('transform');
+    matrix = multiplyMatrices(matrix, svgTransformMatrix(name, args));
   }
-  return parseTransformAttr(value);
+  return matrix;
 }
 
-type ReadAttribute = (name: string) => string | undefined;
+type Attributes = Readonly<Partial<Record<string, string>>>;
 
-function shapePath(tag: string, attribute: ReadAttribute): string {
+function roundedBoxPath(x: number, y: number, w: number, h: number, rx: number, ry: number) {
+  if (w <= 0 || h <= 0 || rx < 0 || ry < 0) return reject('topology');
+  if (rx === 0 || ry === 0) return `M${x} ${y}h${w}v${h}h${-w}Z`;
+  const arc = (dx: number, dy: number) => `a${rx} ${ry} 0 0 1 ${dx} ${dy}`;
+  const horizontal = w - 2 * rx;
+  const vertical = h - 2 * ry;
+  return `M${x + rx} ${y}h${horizontal}${arc(rx, ry)}v${vertical}${arc(-rx, ry)}h${-horizontal}${arc(-rx, -ry)}v${-vertical}${arc(rx, -ry)}Z`;
+}
+
+function shapePath(tag: string, attributes: Attributes): string {
   const n = (attr: string, fallback = 0) => {
-    const raw = attribute(attr);
+    const raw = attributes[attr];
     if (raw === undefined) return fallback;
     const parsed = numbers(raw.replace(/px$/, ''));
     return parsed.length === 1 ? parsed[0] : reject('unsupported');
   };
   switch (tag) {
     case 'path':
-      return attribute('d') ?? '';
+      return attributes.d ?? '';
     case 'polygon': {
-      const coordinates = numbers(attribute('points') ?? '');
+      const coordinates = numbers(attributes.points ?? '');
       if (coordinates.length < 6 || coordinates.length % 2) return reject('topology');
       return `M${coordinates.join(' ')}Z`;
     }
@@ -108,31 +119,25 @@ function shapePath(tag: string, attribute: ReadAttribute): string {
         h = n('height');
       const rx = Math.min(w / 2, n('rx', n('ry')));
       const ry = Math.min(h / 2, n('ry', n('rx')));
-      if (w <= 0 || h <= 0 || rx < 0 || ry < 0) return reject('topology');
-      if (rx === 0 || ry === 0) return `M${x} ${y}h${w}v${h}h${-w}Z`;
-      const arc = (dx: number, dy: number) => `a${rx} ${ry} 0 0 1 ${dx} ${dy}`;
-      const horizontal = w - 2 * rx;
-      const vertical = h - 2 * ry;
-      return `M${x + rx} ${y}h${horizontal}${arc(rx, ry)}v${vertical}${arc(-rx, ry)}h${-horizontal}${arc(-rx, -ry)}v${-vertical}${arc(rx, -ry)}Z`;
+      return roundedBoxPath(x, y, w, h, rx, ry);
     }
     default: {
       const x = n('cx'),
         y = n('cy'),
         rx = n('rx', n('r')),
         ry = n('ry', n('r'));
-      if (rx <= 0 || ry <= 0) return reject('topology');
-      return `M${x + rx} ${y}A${rx} ${ry} 0 1 1 ${x - rx} ${y}A${rx} ${ry} 0 1 1 ${x + rx} ${y}Z`;
+      return roundedBoxPath(x - rx, y - ry, rx * 2, ry * 2, rx, ry);
     }
   }
 }
 
-function readPaint(attribute: ReadAttribute, paint: ReadonlyMap<string, string> | undefined) {
+function readPaint(attributes: Attributes, paint: ReadonlyMap<string, string> | undefined) {
   const result = new Map(paint);
   for (const property of PAINT) {
-    const value = attribute(property);
+    const value = attributes[property];
     if (value !== undefined) result.set(property, value.trim().toLowerCase());
   }
-  for (const entry of (attribute('style') ?? '').split(';')) {
+  for (const entry of (attributes.style ?? '').split(';')) {
     if (!entry.trim()) continue;
     const parts = entry.split(':').map((part) => part.trim().toLowerCase());
     const [key, value] = parts;
@@ -156,15 +161,16 @@ function nest(rings: BookArtPoint[][], evenOdd: boolean): BookArtRegion[] {
   const regions: BookArtRegion[] = [];
   const filled = (winding: number) => (evenOdd ? winding % 2 !== 0 : winding !== 0);
   for (const ring of sorted) {
-    const ancestors = boundaries.filter((parent) => insideArtRing(ring[0], parent.ring));
-    const parent = ancestors.at(-1);
+    const parent = boundaries.findLast((candidate) => insideArtRing(ring[0], candidate.ring));
     const before = parent?.winding ?? 0;
     const winding = before + Math.sign(artArea(ring));
-    const region = filled(winding) && !filled(before) ? { outer: ring, holes: [] } : undefined;
-    if (region) regions.push(region);
-    if (!filled(winding) && filled(before)) {
-      const host = ancestors.findLast((ancestor) => ancestor.region);
-      host?.region?.holes.push(ring);
+    let region = parent?.region;
+    if (!filled(before) && filled(winding)) {
+      region = { outer: ring, holes: [] };
+      regions.push(region);
+    } else if (filled(before) && !filled(winding)) {
+      region?.holes.push(ring);
+      region = undefined;
     }
     boundaries.push({ ring, winding, region });
   }
@@ -214,19 +220,17 @@ function parse(source: string): BookArtRegion[] {
     ];
     if (Object.keys(attributes).some((name) => !allowed.includes(name)))
       return reject('unsupported');
-    const attribute: ReadAttribute = (name) => attributes[name];
-    const viewBox = attribute('viewBox');
-    if (viewBox !== undefined) {
-      viewport = numbers(viewBox);
+    if (Object.hasOwn(attributes, 'viewBox')) {
+      viewport = numbers(attributes.viewBox);
       if (viewport.length !== 4 || viewport[2] <= 0 || viewport[3] <= 0)
         return reject('unsupported');
     }
 
-    const transform = attribute('transform');
     const inherited = parent?.matrix ?? IDENTITY;
-    const matrix =
-      transform === undefined ? inherited : multiplyMatrices(inherited, readTransform(transform));
-    const paint = readPaint(attribute, parent?.paint);
+    const matrix = Object.hasOwn(attributes, 'transform')
+      ? multiplyMatrices(inherited, readTransform(attributes.transform))
+      : inherited;
+    const paint = readPaint(attributes, parent?.paint);
     stack.push({ group, paint, matrix });
     if (group || metadata) return;
 
@@ -248,7 +252,7 @@ function parse(source: string): BookArtRegion[] {
       Math.abs(matrix[0] * matrix[3] - matrix[1] * matrix[2]) < 1e-15
     )
       return reject('transform');
-    const data = new SVGPathData(shapePath(tag, attribute));
+    const data = new SVGPathData(shapePath(tag, attributes));
     if (
       data.commands.some((command) =>
         Object.values(command).some(

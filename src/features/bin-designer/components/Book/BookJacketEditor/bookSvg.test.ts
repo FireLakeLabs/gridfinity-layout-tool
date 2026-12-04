@@ -50,6 +50,21 @@ describe('book SVG import', () => {
     expect(result.regions.every(({ outer }) => outer.length > 16)).toBe(true);
   });
 
+  it('assigns a hole through an intermediate filled contour under the nonzero rule', () => {
+    const result = parseBookSvg(
+      svg('<path d="M0 0H80V80H0Z M10 10H70V70H10Z M20 20V60H60V20Z M30 30V50H50V30Z"/>')
+    );
+    if ('error' in result) throw new Error(result.error);
+    expect(result.regions).toHaveLength(1);
+    expect(result.regions[0].holes).toHaveLength(1);
+    expect(artBounds(result.regions[0].holes[0])).toEqual({
+      xMin: 0.375,
+      xMax: 0.625,
+      yMin: 0.375,
+      yMax: 0.625,
+    });
+  });
+
   it.each([
     ['<path d="M0 0L20 0L20 20"/>', 'open'],
     ['<path d="M0 0L20 0L20 20Z M30 30L40 40"/>', 'open'],
