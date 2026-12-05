@@ -3,6 +3,8 @@ import { BOOK_TEXT_CAP_RANGE, bookSpineLabel } from '@/shared/types/book';
 import type { BookStructure, BookToolhead } from '@/shared/types/book';
 import type { BookArtRegion, BookDecoration, BookPanelDecoration } from '@/shared/types/bookJacket';
 import { artBounds } from './bookArt';
+import { bookTypeOptions } from './bookInlays';
+import { planTypeBlock } from './typePlan';
 import type { BookPlan } from './bookPlan';
 import type { TypeMeasurer } from './typePlan';
 
@@ -19,6 +21,7 @@ export function illustratedBookCover(
     readonly subtitle: string;
     readonly regions: BookArtRegion[];
     readonly darkTitle?: boolean;
+    readonly artScale?: number;
   }
 ): Pick<BookStructure, 'colors' | 'toolheads' | 'text' | 'jacket'> {
   const { frontCover, spine } = plan.jacket.faces;
@@ -46,7 +49,28 @@ export function illustratedBookCover(
   });
   const letter = (text: string, capHeightMm: number) => ({ text, capHeightMm, font }) as const;
   const onCover = (y: number) => ({ face: 'frontCover', x: 50, y, turn: 0 }) as const;
-  const onSpine = (x: number) => ({ face: 'spine', x, y: 50, turn: 90 }) as const;
+  const onSpine = (start: number, length: number) =>
+    ({
+      face: 'spine',
+      x: 50,
+      y: Math.min(100, (100 * start) / Math.max(1, spine.height - length)),
+      turn: 90,
+    }) as const;
+  const spineType = (text: string, cap: number, width: number) => {
+    const input = bookTypeOptions(plan, 'spineText', letter(text, cap), onSpine(0, 0), measurer);
+    if (typeof input === 'string') return null;
+    return planTypeBlock({ ...input.options, host: { width, depth: spine.width - 1 } }, measurer);
+  };
+  const inkLength = (type: ReturnType<typeof spineType>) => (type ? type.maxX - type.minX : 0);
+  const headerLength = inkLength(spineType(label, 6, spine.height));
+  const titleStart = 3 + headerLength + 4;
+  const spineSpace = spine.height - titleStart - 3;
+  let spineCap = capFor(spineTitle, spineSpace, spine.width - 1, 27);
+  let spineRun = spineType(spineTitle, spineCap, spineSpace);
+  while (spineTitle && (!spineRun || spineRun.shrunk) && spineCap > BOOK_INLAY_MIN_CAP_HEIGHT_MM) {
+    spineCap = Math.max(BOOK_INLAY_MIN_CAP_HEIGHT_MM, Math.floor((spineCap - 0.5) * 10) / 10);
+    spineRun = spineType(spineTitle, spineCap, spineSpace);
+  }
   const textToolhead: BookToolhead = options.darkTitle ? 3 : 2;
   const panel: BookPanelDecoration = {
     ...onCover(96),
@@ -62,7 +86,7 @@ export function illustratedBookCover(
   const artWidth = xMax - xMin;
   const artHeight = yMax - yMin;
   const artSize =
-    0.87 *
+    (options.artScale ?? 0.87) *
     Math.min(
       (panel.widthMm - 2 * panel.outlineMm) / artWidth,
       (panel.heightMm - 2 * panel.outlineMm) / artHeight
@@ -85,7 +109,7 @@ export function illustratedBookCover(
       kind: 'text',
       toolhead: 3,
     },
-    { ...onSpine(100), y: 13, ...letter(label, 6), kind: 'text', toolhead: 3 },
+    { ...onSpine(3, headerLength), ...letter(label, 6), kind: 'text', toolhead: 3 },
   ];
   return {
     colors: { ...structure.colors, 1: options.coverColor, 2: '#fffdf5', 3: '#161616' },
@@ -113,8 +137,8 @@ export function illustratedBookCover(
         placement: onCover(38),
       },
       spineText: {
-        ...letter(title, capFor(spineTitle, spine.height * 0.94, spine.width - 9, 27)),
-        placement: onSpine(0),
+        ...letter(title, spineCap),
+        placement: onSpine(titleStart, inkLength(spineRun)),
       },
     },
     jacket: { bands: null, pageTexture: false, decorations },

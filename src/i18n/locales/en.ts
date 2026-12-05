@@ -3207,9 +3207,18 @@ const en: Record<string, string> = {
   'bookBox.jacket.presetSize': 'Illustrated cover needs at least 2 columns and 3 rows.',
   'bookBox.jacket.confirmPreset':
     'Replace this jacket, its lettering, colors and toolhead assignments?',
-  'bookBox.jacket.repairChanged': 'Print cleanup changed {percent}% of the silhouette.',
+  'bookBox.jacket.repairDetails':
+    'Widened {gaps} gap areas, thickened {lines} line areas, removed {removed} small details. Try a larger panel to retain more detail.',
+  'bookBox.jacket.processingArt': 'Preparing artwork…',
+  'bookBox.jacket.removedShape': 'Shape {shape} near ({x}, {y}) mm',
+  'bookBox.jacket.removedHole': 'Hole {hole} in shape {shape} near ({x}, {y}) mm',
+  'bookBox.jacket.reviewRepair': 'Review artwork repair',
+  'bookBox.jacket.artBefore': 'Before',
+  'bookBox.jacket.artAfter': 'After',
+  'bookBox.jacket.disableRepair': 'Turn off repair',
+  'bookBox.jacket.largerArt': 'Try a larger size',
   'bookBox.jacket.repairFidelity':
-    'Cleanup could not retain 85% silhouette agreement at this size. Enlarge the artwork or simplify the source SVG.',
+    'The artwork could not be repaired at this size without damaging its outlines or narrow details. Try a larger size.',
   'bookBox.color.orderRepair':
     'Reassign a listed toolhead or print the conflicting pieces on separate plates.',
   'binDesigner.type.font.lilita-one': 'Lilita One',

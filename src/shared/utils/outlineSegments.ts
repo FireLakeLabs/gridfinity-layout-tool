@@ -427,6 +427,10 @@ function edgesWithin(a: readonly Pt[], b: readonly Pt[], gap: number, minCell: n
   return false;
 }
 
+export function outlinesWithinGap(a: readonly Pt[], b: readonly Pt[], gap: number): boolean {
+  return edgesWithin(a, b, gap, gap);
+}
+
 /** Whether two closed outlines cross or touch each other. */
 export function outlinesTouch(a: readonly Pt[], b: readonly Pt[]): boolean {
   return edgesWithin(a, b, CONTACT, 0);

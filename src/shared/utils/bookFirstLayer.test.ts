@@ -66,8 +66,13 @@ describe('book tool-change height', () => {
 
 describe('panel first-layer adjacency', () => {
   beforeAll(() => loadTestFonts(['atkinson']));
-  const position = { face: 'frontCover', x: 50, y: 50, turn: 0 } as const;
-  function panelCase(art: 1 | 3, spine: 1 | 2 | 3, spineText: 1 | 2) {
+  function panelCase(
+    art: 1 | 3,
+    spine: 1 | 2 | 3,
+    spineText: 1 | 2,
+    face: 'frontCover' | 'backCover' = 'frontCover'
+  ) {
+    const position = { face, x: 50, y: 50, turn: 0 } as const;
     const plan = resolveBookPlan({
       ...lettered,
       columns: 3,
@@ -109,7 +114,11 @@ describe('panel first-layer adjacency', () => {
     });
     const { inlays, issues } = planBookInlays(plan, getTypeMeasurer());
     expect(issues).toEqual({});
-    return bookFirstLayer(plan.structure, ['lid', 'spine'], inlays);
+    return bookFirstLayer(
+      plan.structure,
+      [face === 'frontCover' ? 'lid' : 'base', 'spine'],
+      inlays
+    );
   }
 
   it('orders cover-colored artwork only against its fill', () => {
@@ -118,6 +127,11 @@ describe('panel first-layer adjacency', () => {
 
   it('does not make an enclosed fill precede cover material', () => {
     expect(panelCase(3, 2, 1)).toEqual({ order: [3, 1, 2], conflict: false });
+  });
+
+  it('orders back-cover ink against its fill and detects a cross-piece cycle', () => {
+    expect(panelCase(1, 2, 1, 'backCover')).toEqual({ order: [3, 1, 2], conflict: false });
+    expect(panelCase(3, 3, 2, 'backCover').conflict).toBe(true);
   });
 
   it('names the actual interfaces when shared inks create a cycle', () => {

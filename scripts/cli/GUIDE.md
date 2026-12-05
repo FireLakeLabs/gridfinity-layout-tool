@@ -108,7 +108,7 @@ pnpm gridfinity render atlas.json -o out --views closed:top,closed:left,plate
 pnpm gridfinity export atlas.json -o out --format 3mf
 ```
 
-Use columns × rows × height units, at least 2×3. Repair requires 85% silhouette agreement at print size. Use `--no-repair` to keep the imported outlines. `--dark-title` uses black lettering.
+Use columns × rows × height units, at least 2×3. Repair widens gaps and thickens lines. It requires 85% filled overlap, 80% narrow-detail retention per colour, and intact rims. JSON reports changed areas, removed details with locations, and outline counts. Use `--no-repair` to check the original. `--dark-title` uses black lettering.
 
 ## Worked designs
 

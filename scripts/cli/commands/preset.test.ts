@@ -25,6 +25,13 @@ it('checks the target size, repairs the SVG, and writes a valid design once', as
     expect(await command.run(args, options)).toMatchObject({
       file: output,
       changedPercent: expect.any(Number),
+      repair: {
+        widenedGaps: expect.any(Number),
+        thickenedLines: expect.any(Number),
+        removed: [],
+        outlinesBefore: 2,
+        outlinesAfter: 2,
+      },
     });
     expect(validateBookFile(JSON.parse(await readFile(output, 'utf8')))).toHaveProperty('file');
     await expect(command.run(args, options)).rejects.toThrow(/destination/);

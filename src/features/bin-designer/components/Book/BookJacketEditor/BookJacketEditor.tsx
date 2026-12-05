@@ -21,8 +21,8 @@ import {
   bookDecorationRole,
   BOOK_INLAY_HOSTS,
 } from '@/shared/utils/bookBodies';
-import { artBounds, bookArtIssue } from '@/shared/utils/bookArt';
-import { BOOK_INLAY_FONT, placeBookArt } from '@/shared/utils/bookInlays';
+import { artBounds } from '@/shared/utils/bookArt';
+import { BOOK_INLAY_FONT } from '@/shared/utils/bookInlays';
 import type { BookInkRole, planBookInlays } from '@/shared/utils/bookInlays';
 import { BOOK_FONTS } from '@/shared/types/bookJacket';
 import type { BookPlan } from '@/shared/utils/bookPlan';
@@ -36,7 +36,12 @@ import { useTypeMeasurer } from '@/shared/hooks/useTypeMeasurer';
 import { moveBookPanel } from '@/shared/utils/bookPanelChildren';
 import type { TypeMeasurer } from '@/shared/utils/typePlan';
 import { StepperField } from '../../panel/shared';
+import { BOOK_SVG_MAX_BYTES, decodeBookSvg, parseBookSvgVector } from './bookSvg';
 import type { BookSvgError } from './bookSvg';
+import { runBookArtwork } from './runBookArtwork';
+import type { BookArtRepairReport } from '@/shared/utils/bookArtRepair';
+import { BookArtworkRepairDialog } from './BookArtworkRepairDialog';
+import type { RepairPreview } from './BookArtworkRepairDialog';
 import { JacketBoard } from './JacketBoard';
 import {
   bookIssueMessage,
@@ -84,8 +89,10 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
   const [svgError, setSvgError] = useState<string | null>(null);
   const [repairArt, setRepairArt] = useState(true);
   const [confirmPreset, setConfirmPreset] = useState(false);
-  const [artChange, setArtChange] = useState(0);
+  const [artChange, setArtChange] = useState<BookArtRepairReport | null>(null);
+  const [reviewRepair, setReviewRepair] = useState<RepairPreview | null>(null);
   const [processingArt, setProcessingArt] = useState(false);
+  const [retryLarger, setRetryLarger] = useState<(() => void) | null>(null);
   const presetFits = illustratedBookFitsSize(book);
   const [pendingArt, setPendingArt] = useState<BookArtRegion[] | null>(null);
   const displayMeasurer = useTypeMeasurer(pendingArt ? [BOOK_DISPLAY_FONT] : []);
@@ -154,53 +161,54 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
   const readSvg = async (file: File) => {
     const request = ++fileRequest.current;
     setPendingArt(null);
-    setArtChange(0);
+    setArtChange(null);
     setSvgError(null);
+    setProcessingArt(true);
+    setRetryLarger(null);
     try {
-      const { BOOK_SVG_MAX_BYTES, decodeBookSvg, parseBookSvg } = await import('./bookSvg');
-      if (request !== fileRequest.current) return;
       const parsed =
         file.size > BOOK_SVG_MAX_BYTES
           ? { error: 'size' as const }
-          : parseBookSvg(decodeBookSvg(new Uint8Array(await file.arrayBuffer())), true);
+          : parseBookSvgVector(decodeBookSvg(new Uint8Array(await file.arrayBuffer())), true);
       if (request !== fileRequest.current) return;
-      if ('error' in parsed) setSvgError(SVG_ERRORS[parsed.error]);
-      else setPendingArt(parsed.regions);
+      const reply =
+        'raster' in parsed
+          ? await runBookArtwork({ kind: 'svg', raster: parsed.raster })
+          : { kind: 'svg', parsed };
+      if (request !== fileRequest.current || reply.kind !== 'svg') return;
+      if ('error' in reply.parsed) setSvgError(SVG_ERRORS[reply.parsed.error]);
+      else setPendingArt(reply.parsed.regions);
     } catch {
       if (request === fileRequest.current) setSvgError(SVG_ERRORS.xml);
+    } finally {
+      if (request === fileRequest.current) setProcessingArt(false);
     }
   };
 
-  const importArt = async () => {
-    if (!pendingArt || !canAdd) return;
-    const host = plan.jacket.faces[activeFace];
-    const { xMax, yMax } = artBounds(pendingArt.flatMap(({ outer }) => outer));
-    const sizeMm =
-      Math.floor(10 * Math.min(BOOK_ART_MAX_MM, host.width / xMax, host.height / yMax)) / 10;
-    const art = {
-      ...defaultPosition(activeFace),
-      kind: 'art',
-      toolhead: 3,
-      sizeMm,
-      regions: pendingArt,
-    } as const;
-    const smaller = { ...art, sizeMm: Math.min(sizeMm, 30) };
-    const target = bookArtIssue(placeBookArt(smaller, host).regions) ? art : smaller;
-    const printable = await prepareArtwork(target.regions, target.sizeMm);
-    if (!printable) return;
-    add({ ...target, regions: printable });
-    setPendingArt(null);
-  };
-
-  const prepareArtwork = async (regions: BookArtRegion[], sizeMm: number) => {
+  const prepareArtwork = async (
+    regions: BookArtRegion[],
+    size: number,
+    apply: (art: BookArtRegion[], actualSize: number) => void,
+    fallbackSize?: number,
+    larger?: () => void
+  ) => {
     const request = ++fileRequest.current;
     setProcessingArt(true);
-    setArtChange(0);
+    setRetryLarger(null);
+    setArtChange(null);
+    setSvgError(null);
     try {
-      const { printableBookArt } = await import('@/shared/utils/bookArtRepair');
-      if (request !== fileRequest.current) return;
-      const result = printableBookArt(regions, sizeMm, repairArt);
+      const reply = await runBookArtwork({
+        kind: 'repair',
+        regions,
+        size,
+        enabled: repairArt,
+        fallbackSize,
+      });
+      if (request !== fileRequest.current || reply.kind !== 'repair') return;
+      const { result } = reply;
       if (result.issue) {
+        if (larger) setRetryLarger(() => larger);
         setSvgError(
           result.issue === 'fidelity'
             ? 'bookBox.jacket.repairFidelity'
@@ -210,15 +218,51 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
         );
         return;
       }
-      setSvgError(null);
-      setArtChange(result.changedPercent);
-      return result.regions;
+      const { repairReport, regions: printable } = result;
+      const accept = () => {
+        apply(printable, reply.size);
+        setArtChange(result.changedPercent > 0 ? repairReport : null);
+        setPendingArt(null);
+        setReviewRepair(null);
+      };
+      if (repairReport.removed.length)
+        setReviewRepair({
+          before: regions,
+          after: printable,
+          report: repairReport,
+          accept,
+          larger,
+        });
+      else accept();
+    } catch {
+      if (request === fileRequest.current) setSvgError(SVG_ERRORS.xml);
     } finally {
-      setProcessingArt(false);
+      if (request === fileRequest.current) setProcessingArt(false);
     }
   };
 
-  const applyIllustratedCover = async () => {
+  const importArt = async () => {
+    if (!pendingArt || !canAdd) return;
+    const host = plan.jacket.faces[activeFace];
+    const { xMax, yMax } = artBounds(pendingArt.flatMap(({ outer }) => outer));
+    const sizeMm =
+      Math.floor(10 * Math.min(BOOK_ART_MAX_MM, host.width / xMax, host.height / yMax)) / 10;
+    await prepareArtwork(
+      pendingArt,
+      Math.min(sizeMm, 30),
+      (regions, actualSize) =>
+        add({
+          ...defaultPosition(activeFace),
+          kind: 'art',
+          toolhead: 3,
+          sizeMm: actualSize,
+          regions,
+        }),
+      sizeMm
+    );
+  };
+
+  const applyIllustratedCover = async (larger = false) => {
     setConfirmPreset(false);
     if (!pendingArt || !displayMeasurer || !presetFits) return;
     const style = illustratedBookCover(plan, displayMeasurer, {
@@ -226,24 +270,42 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
       title: book.text.title.text,
       subtitle: book.text.author.text,
       regions: pendingArt,
+      artScale: larger ? 0.95 : undefined,
     });
-    const icon = style.jacket.decorations.find((decoration) => decoration.kind === 'art');
+    const icon = style.jacket.decorations.find((item) => item.kind === 'art');
     if (!icon) return;
-    const printable = await prepareArtwork(icon.regions, icon.sizeMm);
-    if (!printable) return;
-    updateBook({
-      ...style,
-      jacket: {
-        ...style.jacket,
-        decorations: style.jacket.decorations.map((item) =>
-          item === icon ? { ...icon, regions: printable } : item
-        ),
+    await prepareArtwork(
+      icon.regions,
+      icon.sizeMm,
+      (regions) => {
+        updateBook({
+          ...style,
+          jacket: {
+            ...style.jacket,
+            decorations: style.jacket.decorations.map((item) =>
+              item === icon ? { ...icon, regions } : item
+            ),
+          },
+        });
+        setSelected(null);
+        setActiveFace('frontCover');
       },
-    });
-    setPendingArt(null);
-    setSelected(null);
-    setActiveFace('frontCover');
+      undefined,
+      larger
+        ? undefined
+        : () => {
+            setReviewRepair(null);
+            void applyIllustratedCover(true);
+          }
+    );
   };
+
+  const describeRepair = ({ widenedGaps, thickenedLines, removed }: BookArtRepairReport) =>
+    t('bookBox.jacket.repairDetails', {
+      gaps: widenedGaps,
+      lines: thickenedLines,
+      removed: removed.length,
+    });
 
   const move = (role: BookInkRole, face: BookFace, x: number, y: number) => {
     const at = bookDecorationIndex(role);
@@ -366,7 +428,7 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
                 <Button
                   size="sm"
                   variant="secondary"
-                  disabled={!canAdd}
+                  disabled={!canAdd || processingArt}
                   onClick={() => svgInput.current?.click()}
                 >
                   {t('bookBox.jacket.chooseSvg')}
@@ -415,9 +477,15 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
                   {t('bookBox.jacket.presetSize')}
                 </p>
               )}
-              {artChange > 0 && (
+              {processingArt && <p role="status">{t('bookBox.jacket.processingArt')}</p>}
+              {retryLarger && (
+                <Button variant="secondary" onClick={retryLarger}>
+                  {t('bookBox.jacket.largerArt')}
+                </Button>
+              )}
+              {artChange && (
                 <p role="status" className="text-label text-content-secondary">
-                  {t('bookBox.jacket.repairChanged', { percent: artChange })}
+                  {describeRepair(artChange)}
                 </p>
               )}
               {svgError && (
@@ -680,6 +748,17 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
           </Button>
         </Dialog.Footer>
       </Dialog.Root>
+      {reviewRepair && (
+        <BookArtworkRepairDialog
+          reviewRepair={reviewRepair}
+          summary={describeRepair(reviewRepair.report)}
+          onClose={() => setReviewRepair(null)}
+          onDisable={() => {
+            setRepairArt(false);
+            setReviewRepair(null);
+          }}
+        />
+      )}
       <ConfirmDialog
         isOpen={confirmPreset}
         title={t('bookBox.jacket.illustrated')}

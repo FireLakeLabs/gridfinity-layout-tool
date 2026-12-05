@@ -86,7 +86,7 @@ export const command: Command = {
     if (printable.issue) {
       userError(
         printable.issue === 'fidelity'
-          ? 'The SVG could not be made printable at this size while retaining at least 85% silhouette agreement. Enlarge the panel or simplify the source SVG.'
+          ? 'The SVG could not be made printable at this size without losing important outlines or narrow details. Enlarge the panel or simplify the source SVG.'
           : 'SVG outlines or gaps cannot print at this size. Enlarge the panel, simplify the SVG or enable repair.',
         file
       );
@@ -116,6 +116,7 @@ export const command: Command = {
       ),
       importedVertices: parsed.vertices,
       changedPercent: printable.changedPercent,
+      repair: printable.repairReport,
       sourceVertices: parsed.sourceVertices,
       report,
     };

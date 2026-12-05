@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BOOK_STRUCTURE } from '@/shared/types/book';
+import { bookFirstLayerEdges } from './bookFirstLayer';
 import type { BookPanelDecoration } from '@/shared/types/bookJacket';
 import {
   bookBodyName,
@@ -82,5 +83,14 @@ it.each([1, 2, 3] as const)(
     expect(listBookBodies(book).some(({ role }) => role === 'outline:0')).toBe(
       outlineToolhead === 3
     );
+    const edges = bookFirstLayerEdges(book, ['lid']);
+    if (outlineToolhead === 3) {
+      expect(edges.map(({ ink, host }) => [ink, host])).toEqual([
+        [3, 2],
+        [3, 1],
+      ]);
+    } else {
+      expect(edges.map(({ ink, host }) => [ink, host])).toEqual([[2, 1]]);
+    }
   }
 );

@@ -11,7 +11,14 @@ import type {
   BookPanelDecoration,
   BookPlacement,
 } from '@/shared/types/bookJacket';
-import { artBounds, artRegionsConflict, bookArtIssue, insideArtRing, rectRing } from './bookArt';
+import {
+  artBounds,
+  artRegionsConflict,
+  bookArtIssue,
+  placedBookArtworkIssue,
+  insideArtRing,
+  rectRing,
+} from './bookArt';
 import {
   BOOK_INLAY_HOSTS,
   bookDecorationRole,
@@ -386,7 +393,11 @@ export function planBookInlays(plan: BookPlan, measurer: TypeMeasurer | null) {
       return;
     }
     const { center, regions } = placeBookArt(item, plan.jacket.faces[item.face]);
-    offer(role, bookArtIssue(regions) ?? { role, face: item.face, kind: 'shape', regions, center });
+    const issue =
+      item.kind === 'art'
+        ? placedBookArtworkIssue(item.regions, item.sizeMm)
+        : bookArtIssue(regions);
+    offer(role, issue ?? { role, face: item.face, kind: 'shape', regions, center });
   });
   if (plan.jacket.bands.length) {
     inlays.push({

@@ -1,18 +1,13 @@
 import polygonClipping from 'polygon-clipping';
 import type { MultiPolygon, Polygon } from 'polygon-clipping';
-import { paintPolygon } from '@/shared/scanTrace/colorSegment';
-import { findToolBlobs } from '@/shared/scanTrace/toolBlobs';
 import { SaxesParser } from 'saxes';
 import { SVGPathData, SVGPathDataTransformer } from 'svg-pathdata';
+import { finishBookSvg } from './bookSvgOutlines';
+import type { BookSvgError, BookSvgRasterJob, SvgResult } from './bookSvgOutlines';
+import { rasterBookSvg } from './bookSvgRaster';
+export type { BookSvgError } from './bookSvgOutlines';
 import type { BookArtPoint, BookArtRegion } from '@/shared/types/bookJacket';
-import { BOOK_ART_REGION_LIMIT, BOOK_ART_VERTEX_LIMIT } from '@/shared/types/bookJacket';
-import {
-  artArea,
-  artBounds,
-  insideArtRing,
-  validArtRing,
-  validBookArtTopology,
-} from '@/shared/utils/bookArt';
+import { artArea, artBounds, insideArtRing, validArtRing } from '@/shared/utils/bookArt';
 import { outlinesTouch, proxyIndices } from '@/shared/utils/outlineSegments';
 import { flattenPath } from '@/shared/utils/pathGeometryBezier';
 import { IDENTITY, multiplyMatrices, svgTransformMatrix } from '@/shared/utils/svg';
@@ -56,24 +51,6 @@ const ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   ellipse: ['cx', 'cy', 'rx', 'ry'],
 };
 const PAINT = ['fill', 'fill-rule', 'stroke', 'stroke-width', 'stroke-linecap'] as const;
-
-export type BookSvgError =
-  | 'size'
-  | 'xml'
-  | 'text'
-  | 'open'
-  | 'unsupported'
-  | 'transform'
-  | 'topology'
-  | 'colors'
-  | 'empty';
-type SvgResult =
-  | {
-      readonly regions: BookArtRegion[];
-      readonly sourceVertices: number;
-      readonly vertices: number;
-    }
-  | { readonly error: BookSvgError };
 
 class SvgProblem extends Error {
   readonly reason: BookSvgError;
@@ -222,39 +199,9 @@ function isDark(fill: string): boolean | undefined {
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue < 128;
 }
 
-function rasterComposite(shapes: readonly { regions: BookArtRegion[]; fill: string }[]) {
-  const pitch = 1100;
-  const side = pitch + 16;
-  const ink = new Uint8Array(side * side);
-  const toPixels = (ring: BookArtPoint[]) =>
-    ring.map(({ x, y }) => ({ x: x * pitch + 8, y: y * pitch + 8 }));
-  for (const { regions, fill } of shapes) {
-    const dark = isDark(fill);
-    if (dark === undefined) return reject('colors');
-    const layer = new Uint8Array(ink.length);
-    for (const { outer, holes } of regions) {
-      paintPolygon(layer, toPixels(outer), side, side, 1);
-      for (const hole of holes) paintPolygon(layer, toPixels(hole), side, side, 0);
-    }
-    for (let i = 0; i < ink.length; i++) {
-      if (layer[i]) ink[i] = dark ? 1 : 0;
-    }
-  }
-  const toPoints = (ring: readonly BookArtPoint[]) =>
-    ring.map(({ x, y }) => ({ x: (x - 8) / pitch, y: (y - 8) / pitch }));
-  return findToolBlobs({ width: side, height: side, data: ink }, 4, 0.00008).map(
-    ({ contour, holes }) => ({
-      outer: toPoints(contour),
-      holes: holes.map(toPoints),
-    })
-  );
-}
-
-function composite(shapes: readonly { regions: BookArtRegion[]; fill: string }[]): BookArtRegion[] {
+function composite(shapes: BookSvgRasterJob['layers']): BookArtRegion[] | null {
   let ink: MultiPolygon = [];
-  for (const { regions, fill } of shapes) {
-    const dark = isDark(fill);
-    if (dark === undefined) return reject('colors');
+  for (const { regions, dark } of shapes) {
     const polygons: Polygon[] = regions.map(({ outer, holes }) =>
       [outer, ...holes].map((ring) =>
         [...ring, ring[0]].map(({ x, y }) => [Math.round(x * 1e6), Math.round(y * 1e6)])
@@ -264,7 +211,7 @@ function composite(shapes: readonly { regions: BookArtRegion[]; fill: string }[]
       if (dark) ink = polygonClipping.union(ink, ...polygons);
       else if (ink.length) ink = polygonClipping.difference(ink, ...polygons);
     } catch {
-      return rasterComposite(shapes);
+      return null;
     }
   }
   return ink.map((polygon) => {
@@ -494,45 +441,34 @@ function parse(source: string, monochrome: boolean) {
       ),
     };
   });
-  const artwork = monochrome ? composite(layers) : layers.flatMap(({ regions }) => regions);
-  if (!artwork.length) return reject('empty');
-  if (artwork.length > BOOK_ART_REGION_LIMIT) return reject('size');
-
-  for (const error of [0, 0.0002, 0.00035, 0.0006, 0.0009, 0.0013, 0.0018, 0.0024, 0.003]) {
-    let vertices = 0;
-    const simplify = (ring: BookArtPoint[]) => {
-      const indices = error > 0 && ring.length > 3 ? proxyIndices(ring, error, Infinity) : [];
-      const result = indices.length >= 3 ? indices.map((index) => ring[index]) : ring;
-      vertices += result.length;
-      return result;
-    };
-    const regions = artwork.map(({ outer, holes }) => ({
-      outer: simplify(outer),
-      holes: holes.map(simplify),
-    }));
-    if (vertices <= BOOK_ART_VERTEX_LIMIT && validBookArtTopology(regions)) {
-      const bounds = artBounds(regions.flatMap(({ outer }) => outer));
-      const scale = Math.max(bounds.xMax - bounds.xMin, bounds.yMax - bounds.yMin);
-      const normalize = (ring: BookArtPoint[]) =>
-        ring.map(({ x, y }) => ({ x: (x - bounds.xMin) / scale, y: (y - bounds.yMin) / scale }));
-      return {
-        regions: regions.map(({ outer, holes }) => ({
-          outer: normalize(outer),
-          holes: holes.map(normalize),
-        })),
-        sourceVertices,
-        vertices,
-      };
-    }
-    if (!monochrome && vertices <= BOOK_ART_VERTEX_LIMIT && error === 0) return reject('topology');
-  }
-  return reject('size');
+  if (!monochrome)
+    return finishBookSvg(
+      layers.flatMap(({ regions }) => regions),
+      sourceVertices
+    );
+  const paint = layers.map(({ regions, fill }) => {
+    const dark = isDark(fill);
+    if (dark === undefined) return reject('colors');
+    return { regions, dark };
+  });
+  const artwork = composite(paint);
+  return artwork
+    ? finishBookSvg(artwork, sourceVertices)
+    : { raster: { layers: paint, sourceVertices } };
 }
 
-export function parseBookSvg(source: string, monochrome = false): SvgResult {
+export function parseBookSvgVector(
+  source: string,
+  monochrome = false
+): SvgResult | { raster: BookSvgRasterJob } {
   try {
     return parse(source, monochrome);
   } catch (error) {
     return { error: error instanceof SvgProblem ? error.reason : 'xml' };
   }
+}
+
+export function parseBookSvg(source: string, monochrome = false): SvgResult {
+  const result = parseBookSvgVector(source, monochrome);
+  return 'raster' in result ? rasterBookSvg(result.raster) : result;
 }
