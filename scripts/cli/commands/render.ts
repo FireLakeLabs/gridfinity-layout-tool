@@ -6,7 +6,7 @@ import { cacheOptionsFromArgs } from '../core/cache';
 import { DEFAULT_BED, designResult } from '../core/component';
 import type { ComponentType } from '../core/component';
 import { outputDirectory } from '../core/output';
-import { loadComponent } from '../core/registry';
+import { componentTypes, loadComponent } from '../core/registry';
 import { UserError, userError } from '../core/result';
 import { NAMED_VIEWS, renderContactSheet, renderPng } from '../render';
 import type { NamedView } from '../render';
@@ -120,6 +120,18 @@ export const command: Command = {
     'gridfinity render <design.json> -o <dir> [--views LIST] [--size WxH] [--contact-sheet | --no-contact-sheet] [--bed WxD] [--draft] [--cache-dir DIR | --no-cache]',
   summary:
     'Write a contact sheet by default, or individual PNGs with --no-contact-sheet. Each tile defaults to 520x390 pixels. Views accept a component pose, a named camera or pose:camera.',
+  help: {
+    views: Object.fromEntries(
+      componentTypes.map((type) => [
+        type.name,
+        {
+          poses: Object.keys(type.poses),
+          cameras: Object.keys(NAMED_VIEWS),
+          defaults: type.defaultViews,
+        },
+      ])
+    ),
+  },
   positionals: 1,
   options: {
     output: { type: 'string', short: 'o' },

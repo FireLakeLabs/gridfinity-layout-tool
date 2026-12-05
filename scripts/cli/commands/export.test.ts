@@ -60,7 +60,15 @@ it('matches the app export for a decorated and filled design', async () => {
     JSON.stringify({ ...full, structure: { ...full.structure, bins: [first, second] } })
   );
   const checked = await validate([input], { draft: true });
-  expect(checked.books[0]).toMatchObject({ mesh: { quality: 'draft' } });
+  expect(checked.books[0]).toMatchObject({
+    mesh: { quality: 'draft' },
+    contents: {
+      bins: [
+        { id: first.id, insideMm: { width: 39.1, depth: 60.1, height: 20.3 } },
+        { id: second.id, insideMm: { width: 39.1, depth: 60.1, height: 20.3 } },
+      ],
+    },
+  });
   expect(checked.books[0]).toMatchObject({ warnings: [], notes: [{ code: 'toolChangeHeight' }] });
   const exported = await exportDesign([input], {
     output: join(temp, 'decorated'),
@@ -187,7 +195,12 @@ it('reports file, argument, bin placement, and printability errors', async () =>
       structure: { ...full.structure, text: { ...text, title: { ...text.title, capHeightMm: 1 } } },
     })
   );
-  const resolved = await validate([path], { mesh: true });
+  const { output } = await runCli(() => validate([path], { mesh: true }));
+  expect(output).toMatchObject({
+    ok: false,
+    errors: [{ path: '/structure/text/title/capHeightMm' }],
+  });
+  const resolved = await validate([path], {});
   expect(resolved.books[0]).toMatchObject({
     warnings: expect.arrayContaining([
       expect.objectContaining({
@@ -197,7 +210,7 @@ it('reports file, argument, bin placement, and printability errors', async () =>
       }),
     ]),
   });
-  expect(resolved.books[0]).toMatchObject({ mesh: { skipped: 'lettering' } });
+
   await expect(runCli(() => exportDesign([path], { output: temp }))).resolves.toMatchObject({
     exitCode: 1,
     output: { errors: [{ path: '/structure/text/title/capHeightMm' }] },
@@ -272,15 +285,24 @@ it('reports the offending turn and lettering overflow at field level', async () 
       },
     })
   );
-  const checked = await validate([path], { mesh: true });
-  expect(checked.books[0]).toMatchObject({
-    mesh: { skipped: 'lettering' },
-    warnings: expect.arrayContaining([
-      expect.objectContaining({
-        path: '/structure/text/title/capHeightMm',
-        message: expect.stringMatching(/24 mm cap height.*print area.*Overflow is [\d.]+ mm/),
-      }),
-    ]),
+  const checked = await runCli(() => validate([path], { mesh: true }));
+  expect(checked).toMatchObject({
+    exitCode: 1,
+    output: {
+      result: {
+        books: [
+          {
+            mesh: { skipped: 'lettering' },
+            warnings: expect.arrayContaining([
+              expect.objectContaining({
+                path: '/structure/text/title/capHeightMm',
+                message: expect.stringMatching(/24 mm cap height.*print area by [\d.]+ mm/),
+              }),
+            ]),
+          },
+        ],
+      },
+    },
   });
 });
 
@@ -326,13 +348,80 @@ it('reports independent schema, placement and lettering issues together', async 
       },
     })
   );
-  const result = await runCli(() => validate([path], { mesh: true }));
+  const result = await runCli(() => validate([path], { mesh: true, bed: '10x10' }));
   expect(result.output).toMatchObject({
     ok: false,
     errors: expect.arrayContaining([
       expect.objectContaining({ path: '/structure/jacket/decorations/0/turn' }),
+      expect.objectContaining({ path: '--bed' }),
       expect.objectContaining({ path: '/structure/bins/0/y' }),
       expect.objectContaining({ path: '/structure/text/title/capHeightMm' }),
     ]),
+  });
+});
+
+it('describes font layout overflow on a spine with no keepouts', async () => {
+  const path = join(temp, 'spine.json');
+  const { full } = (await describeBook()).examples;
+  await writeFile(
+    path,
+    JSON.stringify({
+      ...full,
+      structure: {
+        ...full.structure,
+        heightUnits: 3,
+        rows: 4,
+        bins: [],
+        jacket: undefined,
+        text: {
+          title: { text: '', capHeightMm: 6 },
+          author: { text: '', capHeightMm: 6 },
+          spineText: { text: 'R.M.', capHeightMm: 10.5, font: 'source-serif' },
+        },
+      },
+    })
+  );
+  const checked = await runCli(() => validate([path], { mesh: true }));
+  expect(checked).toMatchObject({
+    exitCode: 1,
+    output: {
+      errors: [
+        {
+          path: '/structure/text/spineText/capHeightMm',
+          message: expect.stringContaining('layout spacing'),
+        },
+      ],
+      result: { books: [{ printableFaces: { spine: { keepouts: [] } } }] },
+    },
+  });
+});
+it('fails exact validation when a requested glyph is omitted', async () => {
+  const path = join(temp, 'missing-glyph.json');
+  const { full } = (await describeBook()).examples;
+  await writeFile(
+    path,
+    JSON.stringify({
+      ...full,
+      structure: {
+        ...full.structure,
+        bins: [],
+        jacket: undefined,
+        text: {
+          title: { text: 'Watercolours', capHeightMm: 7, font: 'source-serif-italic' },
+          author: { text: '', capHeightMm: 6 },
+          spineText: { text: '', capHeightMm: 6 },
+        },
+      },
+    })
+  );
+  const checked = await runCli(() => validate([path], { mesh: true }));
+  expect(checked).toMatchObject({
+    exitCode: 1,
+    output: {
+      errors: [
+        { path: '/structure/text/title/text', message: expect.stringContaining('Glyph "W"') },
+      ],
+      result: { books: [{ mesh: { skipped: 'lettering' } }] },
+    },
   });
 });

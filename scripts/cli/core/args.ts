@@ -10,6 +10,7 @@ export interface CommandOptions {
 export interface Command {
   readonly usage: string;
   readonly summary: string;
+  readonly help?: Readonly<Record<string, unknown>>;
   readonly positionals: number | readonly number[];
   readonly options?: ParseArgsConfig['options'];
   readonly run: (args: readonly string[], options: CommandOptions) => Promise<unknown>;
@@ -35,6 +36,7 @@ export function parseBed(value: CommandOptions[string], fallback: Bed): Bed {
 
 const optionDescriptions: Readonly<Record<string, string>> = {
   help: 'Show command help.',
+  schema: 'Include the full bin JSON schema.',
   output: 'Directory for generated files.',
   bed: 'Usable printer bed in millimetres. Default 270x270.',
   format: 'Print file format. Default 3mf. STL and STEP do not carry colour.',
@@ -74,6 +76,7 @@ export async function dispatch(argv: readonly string[], registry: CommandRegistr
     return {
       usage: command.usage,
       summary: command.summary,
+      ...command.help,
       options: Object.fromEntries(
         Object.entries(options).map(([key, option]) => [
           key,

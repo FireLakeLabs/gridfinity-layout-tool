@@ -1,3 +1,5 @@
+import { binInterior } from './binInterior';
+import { binLabelWarnings } from './binLabels';
 import { readFile } from 'node:fs/promises';
 import { overhangExpansion } from '@/shared/utils/overhang';
 import { estimatePrint } from '@/features/bin-designer/utils/printEstimates';
@@ -36,10 +38,20 @@ export const bin: ComponentType = {
   defaultPose: 'bin',
   defaultViews: ['bin', 'top', 'bottom'],
   renderEdges: true,
-  async describe() {
+  async describe(fullSchema) {
     return {
       kind: 'bin',
-      schema: readSchema(BIN_DESIGN_SCHEMA_FILE),
+      ...(fullSchema ? { schema: readSchema(BIN_DESIGN_SCHEMA_FILE) } : {}),
+      schemaCommand: 'gridfinity describe bin --schema',
+      format: { type: marker, version: '1.0', params: 'Bin parameters' },
+      parameters: {
+        shape: 'width and depth in grid units, height in height units, wallThickness in mm',
+        compartments:
+          'cols, rows, thickness in mm, and cells in front-to-back row order. Repeat an ID to merge adjacent cells into a rectangle.',
+        labels:
+          'Enable label, then set compartments.compartmentTexts indexed by cell ID. Use label.textStyle for engraving and sizing.',
+      },
+      fit: 'validate reports insideMm for the cavity and compartments[].insideMm for each divider bay.',
       examples: { minimal: JSON.parse(await readFile(example, 'utf8')) as unknown },
       scope: 'Renders and exports the bin body. Companion parts require the web app.',
     };
@@ -91,11 +103,13 @@ export const bin: ComponentType = {
             return {
               facts: {
                 name,
+                ...binInterior(params, dim),
                 sizeMm: { ...sizeMm, z: dim.lipTopZ },
                 bedMm: bed,
                 fits,
                 warnings: [
                   'Outputs cover the bin body only. Use the app for companion parts or split exports.',
+                  ...(await binLabelWarnings(params, dim)),
                 ],
               },
               bedIssue: fits

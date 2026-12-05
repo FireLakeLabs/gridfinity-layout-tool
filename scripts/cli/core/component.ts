@@ -57,7 +57,7 @@ export interface ComponentType {
   readonly platePose?: string;
   readonly renderEdges?: boolean;
   load(raw: unknown, diagnosticBed?: Bed): ComponentDesign | Promise<ComponentDesign>;
-  describe(): Promise<unknown>;
+  describe(fullSchema?: boolean): Promise<unknown>;
 }
 
 export const DEFAULT_BED: Bed = { x: 270, y: 270 };

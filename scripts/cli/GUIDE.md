@@ -7,8 +7,10 @@ cap height at least 6 mm and art lines and gaps at least 0.6 mm.
 
 ## Design loop
 
-Run from the checkout root with dependencies installed and Node 26 active.
-From another directory, call Node with the absolute path to the launcher.
+Run from the checkout root with dependencies installed. The mise command
+below selects both Node 26.14.0 and pnpm 11.28.8. Selecting Node alone can
+leave the wrong pnpm active or leave pnpm unavailable. From another directory,
+call Node 26 with the absolute path to the launcher.
 Save one example below as design.json. Set PRINTER to the exact name in
 `gridfinity slice-check --list-printers`. Set PROFILES to use separate local
 presets instead. The loop checks the first plate. Repeat with each export path.
@@ -18,12 +20,12 @@ set -e
 DESIGN=${DESIGN:-design.json}
 OUT=${OUT:-out}
 mkdir -p "$OUT"
-gridfinity() { pnpm run --silent gridfinity -- "$@"; }
-gridfinity describe book > "$OUT/describe.json"
+gridfinity() { mise exec node@26.14.0 pnpm@11.28.8 -- pnpm run --silent gridfinity -- "$@"; }
+gridfinity describe "${KIND:-book}" > "$OUT/describe.json"
 gridfinity validate "$DESIGN" > "$OUT/validate.json"
 gridfinity render "$DESIGN" -o "$OUT" > "$OUT/render.json"
 gridfinity export "$DESIGN" -o "$OUT" --format 3mf --bed 270x270 > "$OUT/export.json"
-plate=$(node -p 'require(process.argv[1]).result.books[0].files[0].path' "$(realpath "$OUT/export.json")")
+plate=$(node -p 'const { result } = require(process.argv[1]); (result.books ?? result.bins)[0].files[0].path' "$(realpath "$OUT/export.json")")
 if [ -n "${PROFILES:-}" ]; then
   if [ -n "${SLICER_COMMAND:-}" ]; then set -- --slicer-command "$SLICER_COMMAND"; else set --; fi
   gridfinity slice-check "$plate" --profiles "$PROFILES" "$@" > "$OUT/slice.json"
@@ -37,13 +39,14 @@ Exit 1 identifies user errors by field path and exit 2 means internal failure.
 All commands accept `--help`. Use the paths in the JSON to locate output.
 
 - **describe** accepts book or bin and returns the schema and examples.
+  Use `describe bin --schema` for every bin field, default and constraint.
   Files declare their type. For a custom bin, start with the
   [bin design schema](../../docs/schemas/bin-design.md) and use result.bins.
   CLI bin outputs cover the main body. Use the app for companion solids,
   split exports and per-feature colours. The CLI previews the body colour.
 - **validate** reports dimensions and warnings. For books, check
   printableFaces, letteringSlots, contents.clearanceAboveTallestBinMm and
-  plates. Printable faces report width, height and keepout rectangles in mm.
+  contents.bins[].insideMm and plates. Printable faces report width, height and keepout rectangles in mm.
   The origin is at the upper left of each face as seen from outside. Bed errors include the dimensions under result. Placement offsets
   are in mm relative to the bed centre. Use `--mesh` for exact geometry or
   `--draft` for a Book box proxy. Fix lettering issues before exact render
@@ -75,6 +78,11 @@ All commands accept `--help`. Use the paths in the JSON to locate output.
   Assigned tools must extrude in the G-code. Book inlays require a 0.4 mm
   nozzle, a 0.25 mm first layer and 0.2 mm later layers. Relay verifiedProfiles and warnings. For unreliable or
   unavailable results, use the desktop slicer and omit estimates.
+  A multi-colour plate may need room for a purge tower. Slice-check keeps the
+  plate positions and uses the selected process's tower placement. If the
+  slicer reports a conflict, move the tower clear of the parts in the desktop
+  slicer or supply a local process preset with revised tower coordinates
+  such as wipe_tower_x and wipe_tower_y in Snapmaker Orca. Recheck every plate.
 
 Validate, render and export accept `--cache-dir DIR` or `--no-cache`.
 Drafts and solid exports build afresh. Slice-check writes its G-code in the
@@ -159,6 +167,66 @@ matching bin. The remaining pockets can take existing bins later.
   }
 }
 ```
+
+**Fastener sorter** uses two rectangular compartments with engraved back
+shelves. Run the same design loop with KIND=bin.
+
+```json
+{
+  "type": "gridfinity-bin-design",
+  "version": "1.0",
+  "name": "Fastener sorter",
+  "params": {
+    "width": 2,
+    "depth": 2,
+    "height": 5,
+    "gridUnitMm": 42,
+    "heightUnitMm": 7,
+    "wallThickness": 1.2,
+    "style": "standard",
+    "base": { "style": "standard", "stackingLip": true },
+    "compartments": {
+      "cols": 2,
+      "rows": 1,
+      "thickness": 1.6,
+      "cells": [0, 1],
+      "compartmentTexts": ["M3", "M4"]
+    },
+    "label": {
+      "enabled": true,
+      "support": "solid",
+      "depth": 14,
+      "width": 86,
+      "alignment": "center",
+      "edges": "back",
+      "textStyle": {
+        "font": "atkinson-bold",
+        "mode": "engrave",
+        "depth": 0.6,
+        "margin": 1,
+        "minFontSize": 8,
+        "maxFontSize": 10
+      }
+    }
+  }
+}
+```
+
+Each cell ID indexes its caption. Adjacent cells with the same ID form one
+compartment. Label depth sets the physical shelf depth, while text style depth
+sets how far the letters cut into the shelf. The lip or divider and the text
+margin take up some of the shelf. If a caption cannot fit at the allowed text
+size, validation names it. Increase shelf depth, use a narrower font, shorten
+the caption, or allow a smaller text size. Confirm legibility in an exact render.
+
+Read insideMm for the main cavity and compartments[].insideMm for each bay
+by cell ID. Width and depth reflect the inner walls and divider layout.
+Height measures from the floor to the nominal usable opening and includes
+floor raises in individual bays. For Book boxes, contents.bins[].insideMm
+reports the same dimensions for each matching bin. Check local obstructions
+such as shelves, scoops, rounded corners, tilted dividers and lids in the
+render before promising a tight fit. Null dimensions indicate that a single
+span or floor height cannot describe the shape.
 
 ## Fit Kit and assembly
 

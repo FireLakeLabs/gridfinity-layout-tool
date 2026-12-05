@@ -26,3 +26,14 @@ it('describes every live schema field without changing its constraints or defaul
 it('rejects unsupported design kinds', () => {
   expect(() => command.run(['unsupported'], {})).toThrow('Unknown design kind');
 });
+
+it('keeps bin discovery compact and exposes the full schema with a flag', async () => {
+  const summary = await command.run(['bin'], {});
+  expect(summary).toMatchObject({
+    kind: 'bin',
+    schemaCommand: 'gridfinity describe bin --schema',
+    examples: { minimal: expect.any(Object) },
+  });
+  expect(summary).not.toHaveProperty('schema');
+  expect(await command.run(['bin'], { schema: true })).toHaveProperty('schema.properties.params');
+});

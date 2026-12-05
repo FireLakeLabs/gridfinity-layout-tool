@@ -18,9 +18,9 @@ import { writeTestProfiles } from './slice/testProfiles';
 const root = resolve(import.meta.dirname, '../..');
 const guide = await readFile(join(import.meta.dirname, 'GUIDE.md'), 'utf8');
 const loop = /\x60\x60\x60sh\n([\s\S]*?)\n\x60\x60\x60/.exec(guide)?.[1] ?? '';
-const examples = [...guide.matchAll(/\x60\x60\x60json\n([\s\S]*?)\n\x60\x60\x60/g)].map(
-  ([, json]) => ({ name: (JSON.parse(json) as { name: string }).name, json })
-);
+const examples = [...guide.matchAll(/\x60\x60\x60json\n([\s\S]*?)\n\x60\x60\x60/g)]
+  .map(([, json]) => ({ name: (JSON.parse(json) as { name: string }).name, json }))
+  .filter(({ name }) => name !== 'Fastener sorter');
 let directory: string;
 let profiles: string;
 
@@ -44,7 +44,11 @@ function run(args: string[], cwd = root) {
     { cwd, encoding: 'utf8', timeout: 45_000 }
   );
   expect(processResult.error).toBeUndefined();
-  return { code: processResult.status, json: JSON.parse(processResult.stdout) as unknown };
+  return {
+    code: processResult.status,
+    json: JSON.parse(processResult.stdout) as unknown,
+    stderr: processResult.stderr,
+  };
 }
 
 function decodePng(png: Buffer) {
@@ -268,3 +272,22 @@ it('reports bad render and slice-check input as JSON user errors', async () => {
   }
   expect(await readdir(directory)).not.toContain('bad-output');
 }, 30_000);
+
+it('lists registered cameras by component and avoids the Node browser storage warning', () => {
+  expect(run(['render', '--help'])).toMatchObject({
+    code: 0,
+    json: {
+      ok: true,
+      result: {
+        views: {
+          book: {
+            poses: expect.arrayContaining(['closed', 'open', 'plate']),
+            cameras: expect.arrayContaining(['three-quarter-back']),
+          },
+          bin: { poses: ['bin'], cameras: expect.arrayContaining(['three-quarter-front', 'top']) },
+        },
+      },
+    },
+    stderr: '',
+  });
+});

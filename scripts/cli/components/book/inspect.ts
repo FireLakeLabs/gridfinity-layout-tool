@@ -21,6 +21,8 @@ import { GRIDFINITY_SPEC } from '@/shared/printSettings/gridfinityGeometry';
 import { bookDecorationIndex } from '@/shared/utils/bookBodies';
 import type { BookBodyRole } from '@/shared/types/book';
 import { planTypeBlock } from '@/shared/utils/typePlan';
+import { binCavityMm } from '../binInterior';
+import { matchingBookBin } from '@/shared/utils/bookBinParams';
 import { artBounds } from '@/shared/utils/bookArt';
 import type { ResolvedBookDesign } from './design';
 import type { CliIssue } from '../../core/result';
@@ -75,6 +77,7 @@ export async function inspectBook(book: ResolvedBookDesign, bed: BookBedSize) {
         );
         if (typeof input === 'string') return undefined;
         const { options } = input;
+        const constrained = planTypeBlock(options, measurer);
         // Measure at the authored size without host clipping. The shared planner decides fit.
         const type = planTypeBlock(
           {
@@ -90,6 +93,8 @@ export async function inspectBook(book: ResolvedBookDesign, bed: BookBedSize) {
           height: type.maxY - type.minY,
           availableWidth: options.host.width,
           availableHeight: options.host.depth,
+          layoutFits: constrained !== null && !constrained.shrunk,
+          hasKeepouts: input.host.keepouts.length > 0,
         };
       }
       if (!decoration || decoration.kind === 'text') return undefined;
@@ -101,10 +106,12 @@ export async function inspectBook(book: ResolvedBookDesign, bed: BookBedSize) {
         height: bounds.yMax - bounds.yMin,
         availableWidth: host.width,
         availableHeight: host.height,
+        layoutFits: true,
+        hasKeepouts: host.keepouts.length > 0,
       };
     })();
     const field = text
-      ? issue === 'glyphs'
+      ? issue === 'glyphs' || typeof issue === 'object'
         ? 'text'
         : 'capHeightMm'
       : decoration?.kind === 'art'
@@ -122,7 +129,15 @@ export async function inspectBook(book: ResolvedBookDesign, bed: BookBedSize) {
     } else if (issue === 'fit' && measured) {
       const x = Math.max(0, measured.width - measured.availableWidth);
       const y = Math.max(0, measured.height - measured.availableHeight);
-      message = `${text ? `At ${text.capHeightMm} mm cap height, the lettering` : 'The inlay'} measures ${mm(measured.width)}x${mm(measured.height)} mm in a ${mm(measured.availableWidth)}x${mm(measured.availableHeight)} mm print area. Overflow is ${mm(x)} mm across and ${mm(y)} mm along the face. ${x || y ? 'Shorten the text, reduce its size or move the inlay.' : 'Move it clear of the face keepouts.'}${text ? ` Keep cap height at least ${BOOK_INLAY_MIN_CAP_HEIGHT_MM} mm.` : ''}`;
+      const area = `${mm(measured.availableWidth)}x${mm(measured.availableHeight)} mm`;
+      const subject = text ? `The lettering at ${text.capHeightMm} mm cap height` : 'The inlay';
+      if (x || y) {
+        message = `${subject} exceeds the ${area} print area by ${mm(x)} mm across and ${mm(y)} mm along the face. Reduce its size or shorten the text.`;
+      } else if (!measured.layoutFits) {
+        message = `${subject} cannot fit the ${area} lettering slot once the font's layout spacing is included. Reduce its cap height or choose a font with smaller spacing.`;
+      } else {
+        message = `${subject} extends outside the printable placement${measured.hasKeepouts ? ' or crosses a face keepout' : ''}. Move it inward or reduce its size.`;
+      }
     }
     return [{ path: `${book.path}/${section}/${field}`, code: issue, message }];
   });
@@ -198,7 +213,10 @@ export async function inspectBook(book: ResolvedBookDesign, bed: BookBedSize) {
       pocketPitchMm: plan.cellMm,
       pocketColumns: structure.columns / plan.step,
       pocketRows: structure.rows / plan.step,
-      bins: structure.bins,
+      bins: structure.bins.map((bin) => ({
+        ...bin,
+        insideMm: binCavityMm(matchingBookBin(plan, bin)),
+      })),
     },
     warnings: [
       ...lettering,

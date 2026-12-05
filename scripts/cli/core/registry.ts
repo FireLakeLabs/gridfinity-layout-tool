@@ -4,13 +4,13 @@ import type { Bed, ComponentType } from './component';
 import { readDesign } from './design';
 import { userError } from './result';
 
-const types: readonly ComponentType[] = [book, bin];
+export const componentTypes: readonly ComponentType[] = [book, bin];
 
 export function componentNamed(name: string): ComponentType {
   return (
-    types.find((type) => type.name === name) ??
+    componentTypes.find((type) => type.name === name) ??
     userError(
-      `Unknown design kind "${name}". Choose ${types.map((type) => type.name).join(', ')}.`,
+      `Unknown design kind "${name}". Choose ${componentTypes.map((type) => type.name).join(', ')}.`,
       'kind'
     )
   );
@@ -19,10 +19,12 @@ export function componentNamed(name: string): ComponentType {
 export async function loadComponent(path: string, diagnosticBed?: Bed) {
   const raw = await readDesign(path);
   const marker = raw && typeof raw === 'object' && 'type' in raw ? raw.type : undefined;
-  const type = types.find((entry) => typeof marker === 'string' && entry.markers.includes(marker));
+  const type = componentTypes.find(
+    (entry) => typeof marker === 'string' && entry.markers.includes(marker)
+  );
   if (!type)
     userError(
-      `Unsupported design type ${marker === undefined ? '(missing)' : JSON.stringify(marker)}. Use ${types.flatMap((entry) => entry.markers).join(', ')}.`,
+      `Unsupported design type ${marker === undefined ? '(missing)' : JSON.stringify(marker)}. Use ${componentTypes.flatMap((entry) => entry.markers).join(', ')}.`,
       '/type'
     );
   return { type, design: await type.load(raw, diagnosticBed) };

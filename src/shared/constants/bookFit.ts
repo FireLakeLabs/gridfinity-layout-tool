@@ -55,8 +55,8 @@ export const BOOK_MAGNET_SIZES: readonly BookMagnetSize[] = [
   { id: '6x3', diameterMm: 6, heightMm: 3 },
 ];
 
-/** A magnet pocket is this much deeper than its magnet, so the magnet sits just under the face. */
 export const BOOK_BIN_MAGNET_ID = '6x2';
+/** A magnet pocket is this much deeper than its magnet, so the magnet sits just under the face. */
 export const BOOK_MAGNET_POCKET_EXTRA_DEPTH_MM = 0.2;
 
 /** Added to the pin's diameter. The Book Fit Kit prints these side by side, loosest last. */

@@ -38,7 +38,8 @@ export const book: ComponentType = {
         ...issue,
         path: originalPath(issue.path),
       }));
-      throw new UserError([...error.issues, ...additional]);
+      const bed = bedIssue(inspected);
+      throw new UserError([...error.issues, ...additional, ...(bed ? [bed] : [])]);
     }
     return {
       kind: design.kind,

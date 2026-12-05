@@ -14,7 +14,9 @@ export async function validate([path]: readonly string[], options: CommandOption
   for (const part of design.parts) {
     const summary = await part.inspect(bed);
     if (summary.designIssues?.length) errors.push(...summary.designIssues);
-    if (summary.bedIssue && !summary.designIssues?.length) errors.push(summary.bedIssue);
+    if (summary.bedIssue) errors.push(summary.bedIssue);
+    if (options.mesh && !summary.designIssues?.length && summary.meshIssues)
+      errors.push(...summary.meshIssues);
     let mesh;
     if (options.mesh || options.draft) {
       const skipped = summary.designIssues?.length
