@@ -177,6 +177,15 @@ const addedLayer = {
   scale: 50,
 } as const satisfies BookDecoration;
 
+async function startPreset() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Illustrated cover' }));
+  fireEvent.click(
+    within(screen.getByRole('dialog', { name: 'Illustrated cover' })).getByRole('button', {
+      name: 'Apply',
+    })
+  );
+}
+
 async function stageArtwork(initial: BookStructure, preset: boolean) {
   const run = artworkWorker.runBookArtwork;
   let continueRepair!: () => void;
@@ -201,17 +210,12 @@ async function stageArtwork(initial: BookStructure, preset: boolean) {
   );
   const { rerender } = render(editor());
   function replace(changes: Partial<BookStructure>) {
-    current = { ...current, ...changes };
+    current = resolveBookPlan({ ...current, ...changes }).structure;
     rerender(editor());
   }
   chooseSvg(svg(rectangle));
   if (preset) {
-    fireEvent.click(await screen.findByRole('button', { name: 'Illustrated cover' }));
-    fireEvent.click(
-      within(screen.getByRole('dialog', { name: 'Illustrated cover' })).getByRole('button', {
-        name: 'Apply',
-      })
-    );
+    await startPreset();
   } else {
     fireEvent.click(await screen.findByRole('button', { name: 'Place SVG on Front cover' }));
   }
@@ -260,7 +264,10 @@ it.each(['text', 'layout'] as const)(
         await staged.complete();
         expect(staged.book().jacket.decorations).toEqual([addedLayer]);
         expect(screen.getByRole('alert')).toHaveTextContent('Apply the illustrated cover again');
-        expect(screen.getByRole('button', { name: 'Illustrated cover' })).toBeEnabled();
+        await startPreset();
+        await waitFor(() =>
+          expect(staged.book().jacket.decorations.some(({ kind }) => kind === 'art')).toBe(true)
+        );
       }
     } finally {
       font.mockRestore();
@@ -280,5 +287,6 @@ it('keeps the picture pending when another edit fills the jacket during repair',
     `The jacket holds up to ${BOOK_DECORATION_LIMIT} added layers.`
   );
   staged.replace({ jacket: { ...initial.jacket, decorations: decorations.slice(1) } });
-  expect(screen.getByRole('button', { name: 'Place SVG on Front cover' })).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: 'Place SVG on Front cover' }));
+  await waitFor(() => expect(staged.book().jacket.decorations.at(-1)?.kind).toBe('art'));
 });
