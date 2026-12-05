@@ -73,6 +73,8 @@ interface EditorProps {
   readonly onClose: () => void;
 }
 
+type ArtworkApplyError = 'bookBox.jacket.limit' | 'bookBox.jacket.presetChanged';
+
 const PANEL_FIELDS = [
   ['widthMm', 'bookBox.jacket.panelWidth', 2],
   ['heightMm', 'bookBox.jacket.panelHeight', 2],
@@ -179,15 +181,16 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
     setActiveFace(entry.face);
   };
 
-  const appendArtwork = (entry: BookDecoration) => {
-    updateBook((current) =>
-      current.jacket.decorations.length < BOOK_DECORATION_LIMIT
-        ? { jacket: { ...current.jacket, decorations: [...current.jacket.decorations, entry] } }
-        : {}
-    );
+  const appendArtwork = (entry: BookDecoration): ArtworkApplyError | undefined => {
+    const outcome = { added: false };
+    updateBook((current) => {
+      if (current.jacket.decorations.length >= BOOK_DECORATION_LIMIT) return {};
+      outcome.added = true;
+      return { jacket: { ...current.jacket, decorations: [...current.jacket.decorations, entry] } };
+    });
+    if (!outcome.added) return 'bookBox.jacket.limit';
     setSelected(null);
     setActiveFace(entry.face);
-    return true;
   };
 
   const choose = (role: BookInkRole, face: BookFace) => {
@@ -229,7 +232,11 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
   const prepareArtwork = async (
     regions: BookArtRegion[],
     size: number,
-    apply: (art: BookArtRegion[], actualSize: number, acceptedDetailLoss: boolean) => boolean,
+    apply: (
+      art: BookArtRegion[],
+      actualSize: number,
+      acceptedDetailLoss: boolean
+    ) => ArtworkApplyError | undefined,
     fallbackSize?: number,
     larger?: () => void
   ) => {
@@ -269,9 +276,10 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
       const acceptedDetailLoss = Boolean(result.issue || repairReport.removed.length);
       const accept = () => {
         if (request !== fileRequest.current) return;
-        if (!apply(printable, reply.size, acceptedDetailLoss)) {
+        const error = apply(printable, reply.size, acceptedDetailLoss);
+        if (error) {
           setReviewRepair(null);
-          setSvgError('bookBox.jacket.presetChanged');
+          setSvgError(error);
           return;
         }
         setArtChange(picture.changedPercent > 0 ? repairReport : null);
@@ -360,14 +368,20 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
             },
             colors: keepBookPresetEdits(book.colors, current.colors, style.colors),
             toolheads: keepBookPresetEdits(book.toolheads, current.toolheads, style.toolheads),
-            text: keepBookPresetEdits(book.text, current.text, style.text),
+            text: {
+              title: keepBookPresetEdits(book.text.title, current.text.title, style.text.title),
+              author: keepBookPresetEdits(book.text.author, current.text.author, style.text.author),
+              spineText: keepBookPresetEdits(
+                book.text.spineText,
+                current.text.spineText,
+                style.text.spineText
+              ),
+            },
           };
         });
-        if (outcome.applied) {
-          setSelected(null);
-          setActiveFace('frontCover');
-        }
-        return outcome.applied;
+        if (!outcome.applied) return 'bookBox.jacket.presetChanged';
+        setSelected(null);
+        setActiveFace('frontCover');
       },
       undefined,
       larger
@@ -569,10 +583,12 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
               )}
               {svgError && (
                 <p role="alert" className="text-label text-warning">
-                  {t(svgError)}
+                  {svgError === 'bookBox.jacket.limit'
+                    ? t('bookBox.jacket.limit', { count: BOOK_DECORATION_LIMIT })
+                    : t(svgError)}
                 </p>
               )}
-              {!canAdd && (
+              {!canAdd && svgError !== 'bookBox.jacket.limit' && (
                 <p className="text-label text-content-secondary">
                   {t('bookBox.jacket.limit', { count: BOOK_DECORATION_LIMIT })}
                 </p>

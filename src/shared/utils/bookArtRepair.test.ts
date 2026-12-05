@@ -45,3 +45,16 @@ it('widens a thin slot without closing it and allows the original to be checked'
     )
   ).toBeUndefined();
 });
+
+it('reports changes to both colours in a printable candidate that needs acceptance', () => {
+  const holes = Array.from({ length: 12 }, (_, i) =>
+    rectRing({ xMin: 0.3 + i * 0.031, xMax: 0.314 + i * 0.031, yMin: 0.35, yMax: 0.65 })
+  );
+  const art = [{ outer: rectRing({ xMin: 0, xMax: 1, yMin: 0, yMax: 1 }), holes }];
+  const result = printableBookArt(art, 12);
+  expect(result.issue).toBe('fidelity');
+  const report = 'candidate' in result ? result.candidate?.repairReport : undefined;
+  expect(report?.widenedGaps).toBeGreaterThan(0);
+  expect(report?.thickenedLines).toBeGreaterThan(0);
+  expect(report?.outlinesAfter).toBeLessThan(13);
+});

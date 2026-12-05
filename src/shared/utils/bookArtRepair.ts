@@ -138,6 +138,31 @@ export function printableBookArt(
       }
     | undefined;
   let fallbackWithLoss: PrintableBookArtwork | undefined;
+  const summarizeRepair = (
+    candidate: BookArtRegion[],
+    raster: Uint8Array,
+    retained: number,
+    removed: readonly BookArtFeature[]
+  ): PrintableBookArtwork => {
+    const changes = [new Uint8Array(raster.length), new Uint8Array(raster.length)];
+    for (let i = 0; i < raster.length; i++) {
+      if (raster[i] !== original[i]) changes[raster[i]][i] = 1;
+    }
+    const zones = changes.map(
+      (data) => findToolBlobs({ width, height, data }, Math.ceil(0.025 / step ** 2), 0).length
+    );
+    return {
+      regions: candidate,
+      changedPercent: Math.round((1 - retained) * 1000) / 10,
+      repairReport: {
+        widenedGaps: zones[0],
+        thickenedLines: zones[1],
+        removed,
+        outlinesBefore,
+        outlinesAfter: candidate.reduce((count, { holes }) => count + 1 + holes.length, 0),
+      } satisfies BookArtRepairReport,
+    };
+  };
   const checkCandidate = (candidate: BookArtRegion[]) => {
     if (bookArtIssue(scaled(candidate))) return undefined;
     const raster = rasterize(candidate);
@@ -164,24 +189,7 @@ export function printableBookArt(
       }
       return undefined;
     }
-    const changes = [new Uint8Array(raster.length), new Uint8Array(raster.length)];
-    for (let i = 0; i < raster.length; i++) {
-      if (raster[i] !== original[i]) changes[raster[i]][i] = 1;
-    }
-    const zones = changes.map(
-      (data) => findToolBlobs({ width, height, data }, Math.ceil(0.025 / step ** 2), 0).length
-    );
-    const result: PrintableBookArtwork = {
-      regions: candidate,
-      changedPercent: Math.round((1 - retained) * 1000) / 10,
-      repairReport: {
-        widenedGaps: zones[0],
-        thickenedLines: zones[1],
-        removed,
-        outlinesBefore,
-        outlinesAfter: candidate.reduce((count, { holes }) => count + 1 + holes.length, 0),
-      } satisfies BookArtRepairReport,
-    };
+    const result = summarizeRepair(candidate, raster, retained, removed);
     if (!removed.length) return result;
     // A candidate that drops details is a fallback. Try every remaining
     // repair before offering it and prefer the fewest losses.
@@ -305,17 +313,7 @@ export function printableBookArt(
     const removed = compareBookArtStructure(originalStructure, after, step, true) ?? [];
     return {
       issue: 'fidelity',
-      candidate: {
-        regions: outlines,
-        changedPercent: Math.round((1 - scores.area) * 1000) / 10,
-        repairReport: {
-          widenedGaps: 0,
-          thickenedLines: 0,
-          removed,
-          outlinesBefore,
-          outlinesAfter: after.features.length,
-        },
-      },
+      candidate: summarizeRepair(outlines, rasterize(outlines), scores.area, removed),
     };
   }
   return { issue: 'fidelity' as const };

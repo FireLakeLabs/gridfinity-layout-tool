@@ -1,10 +1,17 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
+import { getTypeMeasurer } from '@/features/generation/worker/generators/textBuilder';
+import * as fontHook from '@/shared/hooks/useTypeMeasurer';
+import { loadTestFonts } from '@/test/loadTestFonts';
+import type { BookStructure } from '@/shared/types/book';
+import { BOOK_DECORATION_LIMIT } from '@/shared/types/bookJacket';
+import type { BookDecoration } from '@/shared/types/bookJacket';
 import { DEFAULT_BOOK_STRUCTURE } from '@/shared/types/book';
 import { planBookInlays } from '@/shared/utils/bookInlays';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
+import * as artworkWorker from './runBookArtwork';
 import { BookJacketEditor } from './BookJacketEditor';
 
 const rectangle = '<rect width="20" height="20"/>';
@@ -158,4 +165,120 @@ it('adds an editable cover panel and offers it on both covers', () => {
   expect(
     screen.getByRole('img', { name: 'Unfolded book jacket' }).querySelectorAll('path')
   ).toHaveLength(2);
+});
+
+const addedLayer = {
+  kind: 'rule',
+  face: 'frontCover',
+  x: 50,
+  y: 50,
+  turn: 0,
+  toolhead: 3,
+  scale: 50,
+} as const satisfies BookDecoration;
+
+async function stageArtwork(initial: BookStructure, preset: boolean) {
+  const run = artworkWorker.runBookArtwork;
+  let continueRepair!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    continueRepair = resolve;
+  });
+  const worker = vi
+    .spyOn(artworkWorker, 'runBookArtwork')
+    .mockImplementation(async (job, signal) => {
+      if (job.kind === 'repair') await waiting;
+      return run(job, signal);
+    });
+  let current = initial;
+  const editor = () => (
+    <BookJacketEditor
+      plan={resolveBookPlan(current)}
+      updateBook={(changes) => replace(typeof changes === 'function' ? changes(current) : changes)}
+      onClose={() => {}}
+      measurer={null}
+      lettering={{ inlays: [], issues: {} }}
+    />
+  );
+  const { rerender } = render(editor());
+  function replace(changes: Partial<BookStructure>) {
+    current = { ...current, ...changes };
+    rerender(editor());
+  }
+  chooseSvg(svg(rectangle));
+  if (preset) {
+    fireEvent.click(await screen.findByRole('button', { name: 'Illustrated cover' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Illustrated cover' })).getByRole('button', {
+        name: 'Apply',
+      })
+    );
+  } else {
+    fireEvent.click(await screen.findByRole('button', { name: 'Place SVG on Front cover' }));
+  }
+  expect(worker).toHaveBeenLastCalledWith(
+    expect.objectContaining({ kind: 'repair' }),
+    expect.anything()
+  );
+  return {
+    replace,
+    book: () => current,
+    complete: () =>
+      act(async () => {
+        continueRepair();
+        const request = worker.mock.results.at(-1);
+        if (request?.type === 'return') await request.value;
+        worker.mockRestore();
+      }),
+  };
+}
+
+it.each(['text', 'layout'] as const)(
+  'resolves intervening %s edits during an illustrated preset',
+  async (edit) => {
+    await loadTestFonts(['lilita-one']);
+    const font = vi.spyOn(fontHook, 'useTypeMeasurer').mockReturnValue(getTypeMeasurer());
+    try {
+      const initial = resolveBookPlan({
+        columns: 3,
+        rows: 4,
+        text: { ...DEFAULT_BOOK_STRUCTURE.text, title: { text: 'Atlas', capHeightMm: 8 } },
+      }).structure;
+      const staged = await stageArtwork(initial, true);
+      if (edit === 'text') {
+        staged.replace({
+          text: { ...initial.text, title: { ...initial.text.title, text: 'Chart' } },
+        });
+        await staged.complete();
+        expect(staged.book().text.title).toMatchObject({
+          text: 'Chart',
+          font: 'lilita-one',
+          placement: { face: 'frontCover' },
+        });
+        expect(staged.book().text.title.capHeightMm).toBeGreaterThan(8);
+      } else {
+        staged.replace({ jacket: { ...initial.jacket, decorations: [addedLayer] } });
+        await staged.complete();
+        expect(staged.book().jacket.decorations).toEqual([addedLayer]);
+        expect(screen.getByRole('alert')).toHaveTextContent('Apply the illustrated cover again');
+        expect(screen.getByRole('button', { name: 'Illustrated cover' })).toBeEnabled();
+      }
+    } finally {
+      font.mockRestore();
+      vi.restoreAllMocks();
+    }
+  }
+);
+
+it('keeps the picture pending when another edit fills the jacket during repair', async () => {
+  const initial = resolveBookPlan().structure;
+  const staged = await stageArtwork(initial, false);
+  const decorations = Array<BookDecoration>(BOOK_DECORATION_LIMIT).fill(addedLayer);
+  staged.replace({ jacket: { ...initial.jacket, decorations } });
+  await staged.complete();
+  expect(staged.book().jacket.decorations).toEqual(decorations);
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    `The jacket holds up to ${BOOK_DECORATION_LIMIT} added layers.`
+  );
+  staged.replace({ jacket: { ...initial.jacket, decorations: decorations.slice(1) } });
+  expect(screen.getByRole('button', { name: 'Place SVG on Front cover' })).toBeEnabled();
 });
