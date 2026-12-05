@@ -242,7 +242,7 @@ export async function sliceCheck(inputPath: string, options: SliceOptions): Prom
         await launch([...configureArgs, '--export-3mf', project, 'inputs/input.3mf']);
         await rm(join(directory, 'result.json'), { force: true });
         const result = await launch(['--uptodate', '--orient', '0', '--slice', '0', project]);
-        diagnostics = result.stderr || result.stdout;
+        diagnostics = [result.stderr, result.stdout].filter(Boolean).join('\n');
       } else {
         const result = await launch([
           ...configureArgs,
@@ -252,7 +252,7 @@ export async function sliceCheck(inputPath: string, options: SliceOptions): Prom
           '1',
           'inputs/input.3mf',
         ]);
-        diagnostics = result.stderr || result.stdout;
+        diagnostics = [result.stderr, result.stdout].filter(Boolean).join('\n');
       }
     } catch (error) {
       if (codeOf(error) === 'ENOENT') return missingSlicer(executable);
@@ -269,6 +269,7 @@ export async function sliceCheck(inputPath: string, options: SliceOptions): Prom
       if (codeOf(error) !== 'ENOENT') throw error;
     }
     const tower = /(?:prime|wipe)\s*tower/i;
+    const towerTooClose = /(?:prime|wipe)\s*tower[^\n]*too close/i;
     const towerAdvice =
       'Move the purge tower clear of the parts in the desktop slicer, or use local --profiles with a process preset that positions it in a free area, then slice again.';
     if (report?.returnCode || commandError) {
@@ -387,7 +388,7 @@ export async function sliceCheck(inputPath: string, options: SliceOptions): Prom
       verifiedProfiles: resolved.sources,
       warnings: [
         ...(report?.warnings ?? []),
-        ...(tower.test(diagnostics) && /tower[^\n]*too close/i.test(diagnostics)
+        ...([diagnostics, ...(report?.warnings ?? [])].some((line) => towerTooClose.test(line))
           ? [towerAdvice]
           : []),
       ],

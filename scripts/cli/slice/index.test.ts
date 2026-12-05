@@ -274,3 +274,52 @@ it.each([
   expect(result).toMatchObject({ status: 'error', userInput: true, message: advice });
   if (path) expect(result).toHaveProperty('path', path);
 });
+
+it('includes actionable tower clearance advice in a verified successful slice', async () => {
+  await writeTestProfiles(directory);
+  const input = join(directory, 'book.3mf');
+  await writeFile(
+    input,
+    zipSync({
+      '3D/3dmodel.model': strToU8('<model><build><item objectid="1"/></build></model>'),
+    })
+  );
+  const gcode = `T0
+; estimated printing time (normal mode) = 2m
+; total layer number = 4
+; total filament change = 0
+; filament used [g] = 4.0
+; CONFIG_BLOCK_START
+; printer_model = Gridfinity CLI test printer
+; printer_settings_id = Gridfinity CLI test printer
+; print_settings_id = Gridfinity CLI test process
+; layer_height = 0.2
+; gcode_flavor = marlin2
+; nozzle_diameter = 0.4
+; printable_area = 0x0,270x0,270x270,0x270
+; printable_height = 270
+; filament_type = PLA
+; filament_settings_id = Gridfinity CLI test PLA
+; CONFIG_BLOCK_END
+`;
+  const fakeSlicer = join(directory, 'slicer.cjs');
+  await writeFile(
+    fakeSlicer,
+    `
+    require('node:fs').writeFileSync('plate_1.gcode', ${JSON.stringify(gcode)});
+    process.stderr.write('Slicer diagnostic');
+    process.stdout.write('Prime Tower is too close to others.');
+  `
+  );
+  const result = await sliceCheck(input, {
+    slicer: 'orca',
+    command: [process.execPath, fakeSlicer],
+    profileDirectory: directory,
+    outputDirectory: directory,
+    filamentProfiles: ['pla.json'],
+  });
+  expect(result).toMatchObject({
+    status: 'success',
+    warnings: [expect.stringContaining('Move the purge tower clear of the parts')],
+  });
+});
