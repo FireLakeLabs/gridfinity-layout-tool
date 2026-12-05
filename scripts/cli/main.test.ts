@@ -87,7 +87,10 @@ type RenderedDesign = {
   cacheHit: boolean;
   images: { path: string; views: { view: string; pose: string }[] }[];
 };
-type ExportedDesign = { cacheHit: boolean; files: { path: string; triangleCount: number }[] };
+type ExportedDesign = {
+  cacheHit: boolean | null;
+  files: { path: string; triangleCount: number }[];
+};
 type RenderResult = {
   ok: true;
   result: { books: RenderedDesign[]; bins: RenderedDesign[] };
@@ -178,7 +181,7 @@ it.each(examples)(
     const sheet = await readFile(book.images[0].path);
     decodePng(sheet, kind === 'book');
     const exported = (JSON.parse(await result('export')) as ExportResult).result[collection][0];
-    expect(exported.cacheHit).toBe(kind === 'book');
+    expect(exported.cacheHit).toBe(kind === 'book' ? true : null);
     expect(exported.files[0].triangleCount).toBeGreaterThan(0);
     expect((await readFile(exported.files[0].path)).subarray(0, 2).toString()).toBe('PK');
     const slice = JSON.parse(await result('slice')) as unknown;
