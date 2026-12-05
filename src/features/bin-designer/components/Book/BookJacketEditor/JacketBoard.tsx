@@ -2,11 +2,15 @@ import { useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import { Button } from '@/design-system';
 import { useTranslation } from '@/i18n';
-import type { BookStructure } from '@/shared/types/book';
 import { BOOK_FACES } from '@/shared/types/bookJacket';
 import type { BookArtPoint, BookFace } from '@/shared/types/bookJacket';
 import { artBounds } from '@/shared/utils/bookArt';
-import { bookDecorationIndex } from '@/shared/utils/bookBodies';
+import {
+  bookDecorationRole,
+  bookInkToolhead,
+  isBookOutline,
+  bookDecorationIndex,
+} from '@/shared/utils/bookBodies';
 import { bookTypeImage } from '@/shared/utils/bookInlays';
 import type { BookInlay, BookInkRole, BookInlayIssue } from '@/shared/utils/bookInlays';
 import { BOOK_JACKET_MARGIN_MM } from '@/shared/utils/bookJacketPlan';
@@ -22,17 +26,10 @@ function ringPath(points: readonly BookArtPoint[]) {
   return `M${points.map(({ x, y }) => `${x} ${y}`).join('L')}Z`;
 }
 
-function inkTool(book: BookStructure, role: BookInkRole) {
-  if (role === 'bands') return book.jacket.bands ?? 4;
-  const index = bookDecorationIndex(role);
-  return index === null
-    ? book.toolheads[role as keyof BookStructure['toolheads']]
-    : book.jacket.decorations[index].toolhead;
-}
-
 function inkSize(ink: BookInlay) {
   if (ink.kind === 'shape') {
-    const { xMin, xMax, yMin, yMax } = artBounds(ink.regions.flatMap(({ outer }) => outer));
+    const regions = ink.panelOuter ? [ink.panelOuter] : ink.regions;
+    const { xMin, xMax, yMin, yMax } = artBounds(regions.flatMap(({ outer }) => outer));
     return [xMax - xMin, yMax - yMin] as const;
   }
   const { minX, minY, maxX, maxY } = ink.type;
@@ -98,7 +95,10 @@ export function JacketBoard({
       width,
       height,
     };
-    onSelect(ink);
+    const index = bookDecorationIndex(ink.role);
+    onSelect(
+      index !== null && isBookOutline(ink.role) ? { ...ink, role: bookDecorationRole(index) } : ink
+    );
   };
   const move = (event: PointerEvent<SVGGElement>, commit: boolean) => {
     const current = drag.current;
@@ -201,11 +201,19 @@ export function JacketBoard({
             {inks
               .filter((ink) => ink.face === face)
               .map((ink) => {
-                const isDragging = selected === ink.role && offset !== null;
+                const index = bookDecorationIndex(ink.role);
+                const matches =
+                  selected === ink.role ||
+                  (index !== null &&
+                    isBookOutline(ink.role) &&
+                    selected === bookDecorationRole(index));
+                const isDragging =
+                  (matches || (ink.panelHost !== undefined && selected === ink.panelHost)) &&
+                  offset !== null;
                 const path =
                   ink.kind === 'shape'
                     ? {
-                        d: ink.regions
+                        d: (ink.panelOuter ? [ink.panelOuter] : ink.regions)
                           .flatMap(({ outer, holes }) => [outer, ...holes])
                           .map(ringPath)
                           .join(''),
@@ -229,14 +237,14 @@ export function JacketBoard({
                     <path
                       d={path.d}
                       transform={path.transform}
-                      fill={plan.structure.colors[inkTool(plan.structure, ink.role)]}
+                      fill={
+                        issues[ink.role] === 'panelToolhead'
+                          ? 'none'
+                          : plan.structure.colors[bookInkToolhead(plan.structure, ink.role) ?? 4]
+                      }
                       fillRule={ink.kind === 'shape' ? 'evenodd' : 'nonzero'}
                       className={
-                        issues[ink.role]
-                          ? 'stroke-warning'
-                          : selected === ink.role
-                            ? 'stroke-white'
-                            : undefined
+                        issues[ink.role] ? 'stroke-warning' : matches ? 'stroke-white' : undefined
                       }
                       strokeWidth={1}
                       vectorEffect="non-scaling-stroke"

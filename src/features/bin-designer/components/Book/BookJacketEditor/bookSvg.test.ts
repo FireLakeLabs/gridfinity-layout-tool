@@ -116,3 +116,29 @@ describe('book SVG import', () => {
     expect(bookArtIssue(place(30).regions)).toBeUndefined();
   });
 });
+
+it('combines overlapping dark fills and removes later light fills in silhouette mode', () => {
+  const result = parseBookSvg(
+    svg(
+      '<rect width="70" height="60"/><rect x="30" width="60" height="60"/>' +
+        '<ellipse cx="45" cy="30" rx="12" ry="10" fill="#fff"/>'
+    ),
+    true
+  );
+  if ('error' in result) throw new Error(result.error);
+  expect(result.regions).toHaveLength(1);
+  expect(result.regions[0].holes).toHaveLength(1);
+  expect(result.vertices).toBeLessThan(result.sourceVertices);
+});
+
+it('simplifies a compound curved graphic to the bounded polygon budget', () => {
+  const circles = Array.from(
+    { length: 25 },
+    (_, i) => `<circle cx="${10 + (i % 5) * 20}" cy="${10 + Math.floor(i / 5) * 20}" r="9"/>`
+  );
+  const result = parseBookSvg(svg(circles.join('')));
+  if ('error' in result) throw new Error(result.error);
+  expect(result.regions).toHaveLength(25);
+  expect(result.sourceVertices).toBeGreaterThan(1000);
+  expect(result.vertices).toBeLessThanOrEqual(1000);
+});

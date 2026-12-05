@@ -3,6 +3,7 @@
   "keys": [
     "binDesigner.type.font.source-serif",
     "binDesigner.type.font.source-serif-italic",
+    "binDesigner.type.font.lilita-one",
     "bookBox.color.toolhead",
     "inspector.contents.notePlaceholder",
     "printBedInput.printerLabel",

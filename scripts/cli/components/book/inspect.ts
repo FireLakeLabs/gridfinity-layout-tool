@@ -35,6 +35,7 @@ const warningMessages: Record<Extract<BookInlayIssue, string>, string> = {
   stroke: 'Artwork lines or gaps are below the minimum printable width',
   topology: 'Artwork rings do not form printable regions',
   overlap: 'The inlay overlaps another inlay or leaves insufficient clearance',
+  panelToolhead: 'Artwork or lettering inside a panel must use a different toolhead from the fill',
 };
 
 export async function inspectBook(book: ResolvedBookDesign, bed: BookBedSize) {
@@ -44,7 +45,7 @@ export async function inspectBook(book: ResolvedBookDesign, bed: BookBedSize) {
   const measurer = bookInlayFonts(structure).length
     ? await (await import('./kernel')).prepareBookKernel(structure)
     : null;
-  const { issues } = planBookInlays(plan, measurer);
+  const { issues, inlays } = planBookInlays(plan, measurer);
   const lettering = Object.entries(issues).flatMap(([role, issue]) => {
     if (!issue) return [];
     const index = bookDecorationIndex(role as BookBodyRole);
@@ -119,7 +120,9 @@ export async function inspectBook(book: ResolvedBookDesign, bed: BookBedSize) {
         ? issue === 'topology'
           ? 'regions'
           : 'sizeMm'
-        : 'scale';
+        : decoration?.kind === 'panel'
+          ? 'widthMm'
+          : 'scale';
     const mm = (value: number) => value.toFixed(2);
     let message =
       typeof issue === 'string'
@@ -144,7 +147,7 @@ export async function inspectBook(book: ResolvedBookDesign, bed: BookBedSize) {
   });
   const shellPlates = layout.shell.plates.map(({ placements, sizeMm }, index) => {
     const pieces = placements.map(({ piece }) => piece);
-    const firstLayer = bookFirstLayer(structure, pieces);
+    const firstLayer = bookFirstLayer(structure, pieces, inlays);
     return {
       index: index + 1,
       pieces,
@@ -223,11 +226,11 @@ export async function inspectBook(book: ResolvedBookDesign, bed: BookBedSize) {
       ...lettering,
       ...shellPlates
         .filter(({ firstLayer }) => firstLayer.conflict)
-        .map(({ index }) => ({
+        .map(({ index, firstLayer }) => ({
           code: 'toolheadConflict',
           plate: index,
           path: `${book.path}/toolheads`,
-          message: 'First-layer toolhead order has a cycle',
+          message: `First-layer order has a cycle: ${firstLayer.conflicts?.map(({ inkName, hostName, ink, host }) => `${inkName} (T${ink}) before ${hostName} (T${host})`).join(', ')}. Reassign one of these toolheads or put the conflicting pieces on separate plates.`,
         })),
     ],
     notes: shellPlates
@@ -239,7 +242,7 @@ export async function inspectBook(book: ResolvedBookDesign, bed: BookBedSize) {
         message: `Multiple toolheads print together up to ${toolChangeHeightMm.toFixed(2)} mm`,
       })),
   };
-  return { plan, layout, report, lettering };
+  return { plan, layout, report, lettering, inlays };
 }
 
 export function bedIssue(book: Awaited<ReturnType<typeof inspectBook>>): CliIssue | undefined {

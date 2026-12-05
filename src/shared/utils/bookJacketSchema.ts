@@ -12,6 +12,8 @@ import {
   EMPTY_BOOK_JACKET,
 } from '@/shared/types/bookJacket';
 
+import type { BookArtRegion, BookArtPoint, BookJacket } from '@/shared/types/bookJacket';
+
 export const bookToolheadSchema = z.literal(BOOK_TOOLHEADS);
 
 export const bookPlacementSchema = z.strictObject({
@@ -44,6 +46,7 @@ export const bookArtRegionSchema = z.strictObject({
 export const bookArtDecorationSchema = z
   .extend(item, {
     kind: z.literal('art'),
+    acceptedDetailLoss: z.optional(z.boolean()),
     sizeMm: z.number().check(z.gte(1), z.lte(BOOK_ART_MAX_MM)),
     regions: z.array(bookArtRegionSchema).check(z.minLength(1), z.maxLength(BOOK_ART_REGION_LIMIT)),
   })
@@ -68,6 +71,16 @@ export const bookMarkDecorationSchema = z.extend(item, {
   scale: z.number().check(z.gte(15), z.lte(100)),
 });
 
+export const bookPanelDecorationSchema = z.extend(item, {
+  kind: z.literal('panel'),
+  face: z.enum(['frontCover', 'backCover']),
+  outlineToolhead: bookToolheadSchema,
+  widthMm: z.number().check(z.gte(2), z.lte(BOOK_ART_MAX_MM)),
+  heightMm: z.number().check(z.gte(2), z.lte(BOOK_ART_MAX_MM)),
+  radiusMm: z.number().check(z.gte(0), z.lte(BOOK_ART_MAX_MM / 2)),
+  outlineMm: z.number().check(z.gte(0.6), z.lte(BOOK_ART_MAX_MM / 2)),
+});
+
 export const bookJacketSchema = z.strictObject({
   decorations: z
     .array(
@@ -75,6 +88,7 @@ export const bookJacketSchema = z.strictObject({
         bookTextDecorationSchema,
         bookArtDecorationSchema,
         bookMarkDecorationSchema,
+        bookPanelDecorationSchema,
       ])
     )
     .check(z.maxLength(BOOK_DECORATION_LIMIT)),
@@ -82,6 +96,37 @@ export const bookJacketSchema = z.strictObject({
   pageTexture: z.boolean(),
 });
 
-export function normalizeBookJacket(value: unknown) {
-  return bookJacketSchema.safeParse(value).data ?? EMPTY_BOOK_JACKET;
+function sameRing(a: BookArtPoint[], b: BookArtPoint[]): boolean {
+  return a.length === b.length && a.every((point, i) => point.x === b[i].x && point.y === b[i].y);
+}
+
+const normalizedArtwork = new WeakMap<object, BookArtRegion[]>();
+
+export function normalizeBookJacket(value: unknown): BookJacket {
+  const parsed = bookJacketSchema.safeParse(value);
+  if (!parsed.success) return EMPTY_BOOK_JACKET;
+  // The schema validates each snapshot; unchanged artwork keeps its identity across jacket edits.
+  const original = value as BookJacket;
+  return {
+    ...parsed.data,
+    decorations: parsed.data.decorations.map((item, index) => {
+      const source = original.decorations[index];
+      if (item.kind !== 'art' || source.kind !== 'art') return item;
+      const previous = normalizedArtwork.get(source.regions);
+      const unchanged =
+        previous?.length === item.regions.length &&
+        previous.every((region, i) => {
+          const next = item.regions[i];
+          return (
+            sameRing(region.outer, next.outer) &&
+            region.holes.length === next.holes.length &&
+            region.holes.every((hole, j) => sameRing(hole, next.holes[j]))
+          );
+        });
+      const regions = unchanged ? previous : item.regions;
+      normalizedArtwork.set(source.regions, regions);
+      normalizedArtwork.set(regions, regions);
+      return { ...item, regions };
+    }),
+  };
 }

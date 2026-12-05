@@ -1,6 +1,12 @@
 import { BOOK_INLAY_MIN_LINE_MM } from '@/shared/constants/bookFit';
 import type { BookArtPoint, BookArtRegion } from '@/shared/types/bookJacket';
-import { outlinesComeWithin, outlinesTouch, touchesItself } from './outlineSegments';
+import {
+  EdgeGrid,
+  outlinesComeWithin,
+  outlinesWithinGap,
+  outlinesTouch,
+  touchesItself,
+} from './outlineSegments';
 import type { BookRect } from './bookPlan';
 
 export function artBounds(points: readonly BookArtPoint[]): BookRect {
@@ -58,13 +64,20 @@ function rings(region: BookArtRegion) {
   return [region.outer, ...region.holes];
 }
 
-export function artRegionsConflict(a: BookArtRegion, b: BookArtRegion, gap: number): boolean {
+export function artRegionsConflict(
+  a: BookArtRegion,
+  b: BookArtRegion,
+  gap: number,
+  exact = false
+): boolean {
   return (
     contains(a, b.outer[0]) ||
     contains(b, a.outer[0]) ||
     rings(a).some((aRing) =>
       rings(b).some((bRing) =>
-        gap === 0 ? outlinesTouch(aRing, bRing) : outlinesComeWithin(aRing, bRing, gap)
+        gap === 0
+          ? outlinesTouch(aRing, bRing)
+          : (exact ? outlinesWithinGap : outlinesComeWithin)(aRing, bRing, gap)
       )
     )
   );
@@ -108,12 +121,16 @@ export function validBookArtTopology(regions: readonly BookArtRegion[]): boolean
 
 /** Measure opposed edges, ignoring the vanishing width at an ordinary corner. */
 function hasThinSpan(ring: readonly BookArtPoint[], minimum: number): boolean {
+  const grid = new EdgeGrid(ring, minimum);
+  const near: number[] = [];
   return ring.some((a, i) => {
     const b = ring[(i + 1) % ring.length];
     const length = Math.hypot(b.x - a.x, b.y - a.y);
     const ux = (b.x - a.x) / length;
     const uy = (b.y - a.y) / length;
-    return ring.some((c, j) => {
+    grid.collect(a, b, minimum, near);
+    return near.some((j) => {
+      const c = ring[j];
       if (j <= i + 1 || (i === 0 && j === ring.length - 1)) return false;
       const d = ring[(j + 1) % ring.length];
       const other = Math.hypot(d.x - c.x, d.y - c.y);
@@ -133,25 +150,45 @@ function hasThinSpan(ring: readonly BookArtPoint[], minimum: number): boolean {
   });
 }
 
-export function bookArtIssue(regions: readonly BookArtRegion[]): 'topology' | 'stroke' | undefined {
+export function bookArtIssue(
+  regions: readonly BookArtRegion[],
+  minimum = BOOK_INLAY_MIN_LINE_MM
+): 'topology' | 'stroke' | undefined {
   if (!regions.length || !validBookArtTopology(regions)) return 'topology';
-  const minimum = BOOK_INLAY_MIN_LINE_MM;
   for (const [index, region] of regions.entries()) {
-    const tooNarrow = rings(region).some((ring, i) => {
-      const limit = i === 0 ? minimum : 2 * minimum;
+    const tooNarrow = rings(region).some((ring) => {
       const { xMin, xMax, yMin, yMax } = artBounds(ring);
-      return Math.min(xMax - xMin, yMax - yMin) < limit - 1e-6 || hasThinSpan(ring, limit);
+      return Math.min(xMax - xMin, yMax - yMin) < minimum - 1e-6 || hasThinSpan(ring, minimum);
     });
     if (
       tooNarrow ||
       region.holes.some(
         (hole, i) =>
-          outlinesComeWithin(hole, region.outer, minimum - 1e-5) ||
-          region.holes.slice(0, i).some((other) => outlinesComeWithin(hole, other, minimum - 1e-5))
+          outlinesWithinGap(hole, region.outer, minimum - 1e-5) ||
+          region.holes.slice(0, i).some((other) => outlinesWithinGap(hole, other, minimum - 1e-5))
       ) ||
-      regions.slice(0, index).some((other) => artRegionsConflict(region, other, minimum - 1e-5))
+      regions
+        .slice(0, index)
+        .some((other) => artRegionsConflict(region, other, minimum - 1e-5, true))
     )
       return 'stroke';
   }
   return undefined;
+}
+
+const artworkChecks = new WeakMap<
+  readonly BookArtRegion[],
+  { size: number; issue: ReturnType<typeof bookArtIssue> }
+>();
+
+export function placedBookArtworkIssue(regions: readonly BookArtRegion[], size: number) {
+  const cached = artworkChecks.get(regions);
+  if (cached?.size === size) return cached.issue;
+  const scale = (ring: readonly BookArtPoint[]) =>
+    ring.map(({ x, y }) => ({ x: x * size, y: y * size }));
+  const issue = bookArtIssue(
+    regions.map(({ outer, holes }) => ({ outer: scale(outer), holes: holes.map(scale) }))
+  );
+  artworkChecks.set(regions, { size, issue });
+  return issue;
 }

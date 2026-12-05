@@ -1,3 +1,5 @@
+import { planBookInlays } from '@/shared/utils/bookInlays';
+import { getTypeMeasurer } from '../generators/textBuilder';
 import { matchingBookBin } from '@/shared/utils/bookBinParams';
 import { planFilledBookPlates } from '@/shared/utils/bookBinPlates';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
@@ -19,7 +21,8 @@ export function serializeBookMesh({
   if (!layout.view.fits || invalidBookBins(plan.structure).size) {
     throw new Error('The book or its bins do not fit the selected plates');
   }
-  const files = buildBookPlateFiles(plan, parts, layout.shell, bed);
+  const { inlays } = planBookInlays(plan, getTypeMeasurer());
+  const files = buildBookPlateFiles(plan, parts, layout.shell, bed, inlays);
   files.push(
     ...buildBookBinPlateFiles(
       plan,

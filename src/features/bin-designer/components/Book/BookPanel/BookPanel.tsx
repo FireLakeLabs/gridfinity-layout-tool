@@ -101,12 +101,13 @@ export function BookPanel() {
   ).find((role) => lettering.issues[role]);
   const decorationsBlockExport = (fonts.length > 0 && !measurer) || issue !== undefined;
   const jacketMessage = jacketIssue && lettering.issues[jacketIssue];
-  const orderConflict = layout.plates.some(
+  const orderConflicts = layout.plates.flatMap(
     ({ placements }) =>
       bookFirstLayer(
         book,
-        placements.map((placement) => placement.piece)
-      ).conflict
+        placements.map((placement) => placement.piece),
+        lettering.inlays
+      ).conflicts ?? []
   );
 
   const toolChangeHeight = Math.max(
@@ -272,7 +273,12 @@ export function BookPanel() {
           issues={lettering.issues}
           openEditor={() => setEditorOpen(true)}
           fontFailed={fontFailed}
-          orderConflict={orderConflict}
+          orderConflict={orderConflicts.length > 0}
+          orderDetails={[
+            ...new Set(orderConflicts.flatMap(({ inkName, hostName }) => [inkName, hostName])),
+          ]
+            .filter(Boolean)
+            .join(', ')}
         />
 
         <StickyGroupHeader title={t('bookBox.fit.title')} expanded onExpandedChange={() => {}}>

@@ -4,6 +4,10 @@ import { isValid } from 'brepjs';
 import { strFromU8, unzipSync } from 'fflate';
 import { buildBookPlateFiles } from '@/features/generation/export/bookExport';
 import { bookItemStructure } from '@/shared/items/book/descriptor';
+import { bookFirstLayer } from '@/shared/utils/bookFirstLayer';
+import { illustratedBookCover } from '@/shared/utils/bookIllustratedCover';
+import { planBookInlays } from '@/shared/utils/bookInlays';
+import { getTypeMeasurer } from '../textBuilder';
 import { DEFAULT_BOOK_STRUCTURE } from '@/shared/types/book';
 import type { BookJacket } from '@/shared/types/bookJacket';
 import { joinBookParts, splitBookMesh } from '@/shared/utils/bookMesh';
@@ -76,7 +80,7 @@ let bare: BookBox;
 
 beforeAll(async () => {
   await initBrepjs();
-  await loadTestFonts(['source-serif', 'source-serif-italic']);
+  await loadTestFonts(['source-serif', 'source-serif-italic', 'lilita-one']);
   decorated = buildBookBox(plan);
   solid = buildBookBox(plan, true);
   bare = buildBookBox(resolveBookPlan());
@@ -180,3 +184,137 @@ describe('book jacket solids', () => {
     expect(step.match(/MANIFOLD_SOLID_BREP/g)).toHaveLength(3);
   }, 120_000);
 });
+
+it.each([
+  ['frontCover', 4],
+  ['backCover', 4],
+  ['frontCover', 1],
+] as const)(
+  'partitions the %s panel, icon on tool %s and text at a shared inlay depth',
+  (face, artworkTool) => {
+    const panelPlan = resolveBookPlan({
+      columns: 3,
+      rows: 4,
+      jacket: {
+        pageTexture: false,
+        bands: null,
+        decorations: [
+          {
+            ...position,
+            kind: 'panel',
+            face,
+            widthMm: 80,
+            heightMm: 90,
+            radiusMm: 9,
+            outlineMm: 2,
+            toolhead: 2,
+            outlineToolhead: 3,
+          },
+          {
+            ...position,
+            kind: 'art',
+            face,
+            y: 44,
+            toolhead: artworkTool,
+            sizeMm: 24,
+            regions: [
+              {
+                outer: [
+                  { x: 0, y: 0 },
+                  { x: 1, y: 0 },
+                  { x: 1, y: 1 },
+                  { x: 0, y: 1 },
+                ],
+                holes: [
+                  [
+                    { x: 0.3, y: 0.3 },
+                    { x: 0.7, y: 0.3 },
+                    { x: 0.7, y: 0.7 },
+                    { x: 0.3, y: 0.7 },
+                  ],
+                ],
+              },
+            ],
+          },
+          {
+            ...position,
+            kind: 'text',
+            face,
+            y: 66,
+            text: 'A',
+            font: 'lilita-one',
+            capHeightMm: 9,
+            toolhead: 3,
+          },
+        ],
+      },
+    });
+    const { inlays, issues } = planBookInlays(panelPlan, getTypeMeasurer());
+    expect(issues).toEqual({});
+    expect(inlays.filter(({ panelHost }) => panelHost === 'jacket:0')).toHaveLength(2);
+    const piece = face === 'frontCover' ? 'lid' : 'base';
+    const { order, conflict } = bookFirstLayer(panelPlan.structure, [piece], inlays);
+    expect(conflict).toBe(false);
+    expect(order?.indexOf(3)).toBeLessThan(order?.indexOf(1) ?? -1);
+    expect(order?.indexOf(artworkTool)).toBeLessThan(order?.indexOf(2) ?? -1);
+    const colored = buildBookBox(panelPlan);
+    const plain = buildBookBox(panelPlan, true);
+    try {
+      const bodies = colored.pieces[piece].bodies;
+      expect(bodies).toHaveLength(artworkTool === 1 ? 5 : 6);
+      const volume = (items: typeof bodies) =>
+        items.reduce((total, { solid }) => total + volumeMm3(solid), 0);
+      expect(volume(bodies)).toBeCloseTo(volume(plain.pieces[piece].bodies), 3);
+      for (const [index, body] of bodies.entries()) {
+        expect(isValid(body.solid), body.name).toBe(true);
+        expect(exportMeshStats(body.solid), body.name).toMatchObject({
+          boundaryEdges: 0,
+          nonManifoldEdges: 0,
+          misorientedEdges: 0,
+          hasNonFinite: false,
+        });
+        for (const previous of bodies.slice(0, index)) {
+          expect(sharedVolumeMm3(body.solid, previous.solid), body.name).toBeCloseTo(0, 5);
+        }
+      }
+    } finally {
+      disposeBookBox(colored);
+      disposeBookBox(plain);
+    }
+  },
+  45_000
+);
+
+it.each([
+  [2, 3, 4],
+  [3, 4, 4],
+  [3, 5, 6],
+  [3, 4, 9],
+])(
+  'fits the illustrated title, both headers and artwork on a %sx%s %sU book',
+  (columns, rows, heightUnits) => {
+    const base = resolveBookPlan({ columns, rows, heightUnits });
+    const measurer = getTypeMeasurer();
+    const style = illustratedBookCover(base, measurer, {
+      coverColor: '#286e74',
+      title: 'Atlas',
+      subtitle: 'Field Kit',
+      regions: [
+        {
+          outer: [
+            { x: 0.5, y: 0 },
+            { x: 1, y: 0.5 },
+            { x: 0.5, y: 1 },
+            { x: 0, y: 0.5 },
+          ],
+          holes: [],
+        },
+      ],
+    });
+    const plan = resolveBookPlan({ ...base.structure, ...style });
+    const { issues, inlays } = planBookInlays(plan, measurer);
+    expect(issues).toEqual({});
+    expect(inlays.filter(({ face }) => face === 'spine')).toHaveLength(2);
+    expect(inlays.find(({ role }) => role === 'jacket:1')?.panelHost).toBe('jacket:0');
+  }
+);

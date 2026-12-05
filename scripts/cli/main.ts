@@ -6,6 +6,7 @@ import { runCli } from './core/result';
 const commands = {
   describe: () => import('./commands/describe'),
   validate: () => import('./commands/validate'),
+  preset: () => import('./commands/preset'),
   export: () => import('./commands/export'),
   render: () => import('./commands/render'),
   'slice-check': () => import('./commands/sliceCheck'),

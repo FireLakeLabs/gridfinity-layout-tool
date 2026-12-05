@@ -1,8 +1,17 @@
 import { BOOK_HINGE_AXIS_Z_MM, BOOK_HINGE_KNUCKLE_RADIUS_MM } from '@/shared/constants/bookFit';
 import { BOOK_LID_PANEL_DEPTH_MM } from '@/shared/constants/bookShell';
 import type { BookPlan } from './bookPlan';
-import type { BookPieceId, BookStructure, BookToolhead } from '@/shared/types/book';
-import { bookInkHost, listBookBodies } from './bookBodies';
+import type { BookBodyRole, BookPieceId, BookStructure, BookToolhead } from '@/shared/types/book';
+import type { BookInlay } from './bookInlays';
+import {
+  bookDecorationIndex,
+  bookBodyName,
+  bookOutlineRole,
+  bookInkHost,
+  bookInkToolhead,
+  isBookOutline,
+  listBookBodies,
+} from './bookBodies';
 
 function toolOrders(tools: readonly BookToolhead[]): BookToolhead[][] {
   if (!tools.length) return [[]];
@@ -11,27 +20,83 @@ function toolOrders(tools: readonly BookToolhead[]): BookToolhead[][] {
   );
 }
 
-export function bookFirstLayer(structure: BookStructure, pieces: readonly BookPieceId[]) {
+export function bookFirstLayer(
+  structure: BookStructure,
+  pieces: readonly BookPieceId[],
+  inlays?: readonly BookInlay[]
+) {
   const bodies = listBookBodies(structure).filter((body) => pieces.includes(body.piece));
   return orderBookPlateTools(
-    bookFirstLayerEdges(structure, pieces),
+    bookFirstLayerEdges(structure, pieces, inlays),
     bodies.map(({ toolhead }) => toolhead)
   );
 }
 
-export function bookFirstLayerEdges(structure: BookStructure, pieces: readonly BookPieceId[]) {
-  return listBookBodies(structure)
-    .filter(({ piece }) => pieces.includes(piece))
-    .flatMap((body) => {
-      const host = bookInkHost(body.role, structure);
-      if (!host) return [];
-      const hostTool = structure.toolheads[host];
-      return body.toolhead === hostTool ? [] : [{ ink: body.toolhead, host: hostTool }];
-    });
+export function bookFirstLayerEdges(
+  structure: BookStructure,
+  pieces: readonly BookPieceId[],
+  inlays?: readonly BookInlay[]
+) {
+  const edges: BookLayerEdge[] = [];
+  const add = (inkRole: BookBodyRole, hostRole: BookBodyRole) => {
+    const ink = bookInkToolhead(structure, inkRole);
+    const host = bookInkToolhead(structure, hostRole);
+    if (ink !== null && host !== null && ink !== host) {
+      edges.push({
+        ink,
+        host,
+        inkName: bookBodyName(inkRole, structure),
+        hostName: bookBodyName(hostRole, structure),
+      });
+    }
+  };
+  const planned = new Map<BookBodyRole, BookInlay>(inlays?.map((inlay) => [inlay.role, inlay]));
+  for (const { role, piece } of listBookBodies(structure)) {
+    if (!pieces.includes(piece)) continue;
+    const face = bookInkHost(role, structure);
+    if (!face || (inlays && !planned.has(role))) continue;
+    const nested = planned.get(role)?.panelHost;
+    if (nested) {
+      add(role, nested);
+      continue;
+    }
+    const index = bookDecorationIndex(role);
+    const item = index === null ? undefined : structure.jacket.decorations[index];
+    if (item?.kind === 'panel' && index !== null && !isBookOutline(role)) {
+      const rim = bookOutlineRole(index);
+      if (
+        item.outlineToolhead !== item.toolhead &&
+        item.outlineToolhead !== structure.toolheads[face]
+      ) {
+        add(rim, role);
+        continue;
+      }
+    }
+    add(role, face);
+  }
+  // Cover-colored children remain part of the shell solid, but their bed
+  // contact is the neighboring panel fill.
+  for (const { role, face, panelHost } of inlays ?? []) {
+    if (
+      panelHost &&
+      pieces.includes(face === 'frontCover' ? 'lid' : 'base') &&
+      bookInkToolhead(structure, role) === structure.toolheads[face]
+    ) {
+      add(role, panelHost);
+    }
+  }
+  return edges;
+}
+
+interface BookLayerEdge {
+  readonly ink: BookToolhead;
+  readonly host: BookToolhead;
+  readonly inkName?: string;
+  readonly hostName?: string;
 }
 
 export function orderBookPlateTools(
-  edges: readonly { ink: BookToolhead; host: BookToolhead }[],
+  edges: readonly BookLayerEdge[],
   toolheads: readonly BookToolhead[]
 ) {
   if (!edges.length) return { order: undefined, conflict: false };
@@ -50,7 +115,19 @@ export function orderBookPlateTools(
     }
     if (score === edges.length) break;
   }
-  return { order, conflict: score < edges.length };
+  if (score === edges.length) return { order, conflict: false };
+  const reachable = new Set(edges.map(({ ink, host }) => ink * 10 + host));
+  for (const via of tools) {
+    for (const from of tools) {
+      for (const to of tools) {
+        if (reachable.has(from * 10 + via) && reachable.has(via * 10 + to)) {
+          reachable.add(from * 10 + to);
+        }
+      }
+    }
+  }
+  const conflicts = edges.filter(({ ink, host }) => reachable.has(host * 10 + ink));
+  return { order, conflict: true, conflicts };
 }
 
 /** Last Z with a material change, including a change between single-tool layers. */

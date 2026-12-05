@@ -19,6 +19,31 @@ import {
 } from './scripts/contentRoutes';
 import { manifestScreenshotEntries } from './scripts/manifestScreenshots';
 
+/**
+ * Build the artwork worker in the app's module graph so its SVG parser and
+ * polygon utilities can share chunks with the other importers.
+ */
+function bookArtworkWorker(): PluginOption {
+  const entry = new URL(
+    './src/features/bin-designer/components/Book/BookJacketEditor/bookArtwork.worker.ts',
+    import.meta.url
+  );
+  return {
+    name: 'book-artwork-worker',
+    apply: 'build',
+    enforce: 'pre',
+    load(id) {
+      if (!id.endsWith('/BookJacketEditor/bookArtworkWorkerUrl.ts')) return;
+      const reference = this.emitFile({
+        type: 'chunk',
+        id: fileURLToPath(entry),
+        name: 'book-artwork',
+      });
+      return `export const bookArtworkWorkerUrl = import.meta.ROLLUP_FILE_URL_${reference};`;
+    },
+  };
+}
+
 // The prerendered content pages, mirroring the rewrites in vercel.json. They are
 // standalone static HTML, reachable from search rather than from inside the app,
 // so they are deliberately kept out of the precache: bundling all 85 of them into
@@ -156,6 +181,7 @@ export default defineConfig({
     plugins: () => [fontParser(false), wasm(), posthogSourcemaps()] as PluginOption[],
   },
   plugins: [
+    bookArtworkWorker(),
     fontParser(true),
     wasm(),
     react(),
@@ -564,6 +590,18 @@ export default defineConfig({
         // (three core + renderers, grouped together). Higher priority wins.
         advancedChunks: {
           groups: [
+            // Keep the worker's shared geometry and result helpers separate
+            // from the browser entry so the worker can load them independently.
+            {
+              name: 'artwork-geometry',
+              priority: 99,
+              test: /\/src\/shared\/(?:utils\/(?:outlineSegments|pathGeometryBezier|pointsBounds|polyline)|constants\/(?:bookFit|bookArtwork))\.ts$/,
+            },
+            {
+              name: 'result',
+              priority: 99,
+              test: /\/src\/core\/result\//,
+            },
             // Pin foundational constants/types into a leaf chunk that imports
             // nothing from other app chunks. Many modules read these at module-init
             // time (Zod schemas, store creators), so a leaf chunk guarantees they

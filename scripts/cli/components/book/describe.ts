@@ -89,7 +89,19 @@ const meanings: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     ...decoration,
     kind: 'Polygon artwork inlay',
     sizeMm: 'Maximum artwork dimension in millimetres',
+    acceptedDetailLoss:
+      'Records explicit acceptance of changes to fine detail in the printable SVG',
     regions: 'Non-overlapping filled polygons with optional holes',
+  },
+  BookPanelDecoration: {
+    ...decoration,
+    kind: 'Two-color rounded panel on a cover',
+    toolhead: 'Filament slot for the fill',
+    outlineToolhead: 'Filament slot for the outline',
+    widthMm: 'Panel width before rotation',
+    heightMm: 'Panel height before rotation',
+    radiusMm: 'Outer corner radius',
+    outlineMm: 'Outline width',
   },
   BookMarkDecoration: {
     ...decoration,
@@ -224,6 +236,13 @@ export async function describeBook() {
     templates: Object.fromEntries(
       templates.map((template) => [template, bookTemplate(defaults, template)])
     ),
+    illustratedCover: {
+      command:
+        'gridfinity preset illustrated picture.svg --title Atlas --subtitle "Field Kit" --color "#287787" --size 3x4x4 --output atlas.json',
+      darkTitle: 'Use --dark-title for dark cover and spine titles on a light cover.',
+      repair:
+        'Widens narrow gaps and thickens lines at print size. Reports counts, removed details and before/after outlines. Use --accept-detail-loss to approve a lossy repair or --no-repair to check original outlines.',
+    },
     printable: {
       minLetterCapHeightMm: BOOK_INLAY_MIN_CAP_HEIGHT_MM,
       minLineWidthMm: BOOK_INLAY_MIN_LINE_MM,
@@ -238,7 +257,7 @@ export async function describeBook() {
       'Half pockets halve the pitch and allow half-unit bins. Whole pockets require integer bin positions and footprints. Bin footprints cannot overlap or extend past the grid, and bin height cannot exceed the book height.',
       'Validate a filled design to see each matching bin’s opening, floor spans, height and obstructions in contents.bins[].insideMm.',
       'Closure magnets and the snap latch are independent. Pocket magnets use 6x2 magnets and follow the Gridfinity magnet lattice.',
-      'Inlays must fit their face, avoid features and other inlays, and meet minimum line width. Assign a different toolhead from the host for a contrasting inlay.',
+      'Inlays must fit their face and meet minimum line width. Artwork and lettering may sit fully inside a panel with a different toolhead and clearance from its outline.',
       'The first layer prints inlays before their hosts. Reusing the same tools across different hosts can create an ordering conflict.',
       'Series volumes inherit the root footprint and wall geometry. They keep their own height, volume label, title and spine text.',
     ],

@@ -25,6 +25,7 @@ import {
   bookLetteringSchema,
   bookToolheadSchema,
   bookMarkDecorationSchema,
+  bookPanelDecorationSchema,
   bookPlacementSchema,
   bookTextDecorationSchema,
 } from '@/shared/utils/bookJacketSchema';
@@ -49,6 +50,7 @@ const definitions = {
   BookArtRegion: bookArtRegionSchema,
   BookArtDecoration: bookArtDecorationSchema,
   BookMarkDecoration: bookMarkDecorationSchema,
+  BookPanelDecoration: bookPanelDecorationSchema,
   BookTextDecoration: bookTextDecorationSchema,
   BookOverrides: bookOverridesSchema,
 } satisfies Record<keyof typeof BOOK_SCHEMA_MANIFESTS, z.core.$ZodType>;

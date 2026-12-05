@@ -8,10 +8,24 @@ import type {
   BookDecoration,
   BookFace,
   BookLettering,
+  BookPanelDecoration,
   BookPlacement,
 } from '@/shared/types/bookJacket';
-import { artBounds, artRegionsConflict, bookArtIssue, rectRing } from './bookArt';
-import { BOOK_INLAY_HOSTS, bookDecorationRole } from './bookBodies';
+import {
+  artBounds,
+  artRegionsConflict,
+  bookArtIssue,
+  placedBookArtworkIssue,
+  insideArtRing,
+  rectRing,
+} from './bookArt';
+import {
+  BOOK_INLAY_HOSTS,
+  bookDecorationRole,
+  bookInkToolhead,
+  bookOutlineRole,
+} from './bookBodies';
+import { outlinesComeWithin } from './outlineSegments';
 import type { JacketFacePlan } from './bookJacketPlan';
 import type { BookPlan, BookRect } from './bookPlan';
 import { planTypeBlock, planToPathData } from './typePlan';
@@ -25,6 +39,7 @@ export type BookInlayIssue =
   | 'stroke'
   | 'topology'
   | 'overlap'
+  | 'panelToolhead'
   | { readonly glyph: string };
 export type BookInkRole = Exclude<
   BookBodyRole,
@@ -36,6 +51,7 @@ interface InkPlacement {
   readonly face: BookFace;
   /** Position on the jacket, with +Y toward the tail. */
   readonly center: BookArtPoint;
+  readonly panelHost?: BookInkRole;
 }
 
 export interface BookTypeInlay extends InkPlacement {
@@ -48,6 +64,7 @@ export interface BookTypeInlay extends InkPlacement {
 interface BookShapeInlay extends InkPlacement {
   readonly kind: 'shape';
   readonly regions: readonly BookArtRegion[];
+  readonly panelOuter?: BookArtRegion;
 }
 
 export type BookInlay = BookTypeInlay | BookShapeInlay;
@@ -226,11 +243,50 @@ function markRegions(
   });
 }
 
+function roundedRing(width: number, height: number, radius: number, inset: number): BookArtPoint[] {
+  if (radius <= inset) {
+    return rectRing({ xMin: inset, yMin: inset, xMax: width - inset, yMax: height - inset });
+  }
+  const quarterSteps = Math.max(2, Math.ceil(Math.PI / (4 * Math.acos(1 - 0.035 / radius))));
+  const corners = [
+    [width - radius, radius],
+    [width - radius, height - radius],
+    [radius, height - radius],
+    [radius, radius],
+  ];
+  const points = corners.flatMap(([x, y], corner) =>
+    Array.from({ length: quarterSteps + 1 }, (_, step) => {
+      const angle = ((corner - 1 + step / quarterSteps) * Math.PI) / 2;
+      return {
+        x: x + (radius - inset) * Math.cos(angle),
+        y: y + (radius - inset) * Math.sin(angle),
+      };
+    })
+  );
+  return points.filter(({ x, y }, i) => {
+    const previous = points.at(i - 1);
+    return previous === undefined || Math.hypot(x - previous.x, y - previous.y) > 1e-7;
+  });
+}
+
+function panelRegions(item: BookPanelDecoration): BookArtRegion[] {
+  const { widthMm: width, heightMm: height, radiusMm: radius, outlineMm: inset } = item;
+  return [
+    { outer: roundedRing(width, height, radius, 0), holes: [] },
+    { outer: roundedRing(width, height, radius, inset), holes: [] },
+  ];
+}
+
 export function placeBookArt(
   item: Exclude<BookDecoration, { kind: 'text' }>,
   host: JacketFacePlan
 ) {
-  const source = item.kind === 'art' ? item.regions : markRegions(item, host);
+  const source =
+    item.kind === 'art'
+      ? item.regions
+      : item.kind === 'panel'
+        ? panelRegions(item)
+        : markRegions(item, host);
   const scale = item.kind === 'art' ? item.sizeMm : 1;
   const scaled = (ring: readonly BookArtPoint[]) =>
     ring.map((p) => turnPoint({ x: p.x * scale, y: p.y * scale }, item.turn));
@@ -292,14 +348,56 @@ export function planBookInlays(plan: BookPlan, measurer: TypeMeasurer | null) {
       if (field.text.trim()) offer(role, planText(plan, role, field, field.placement, measurer));
     }
   }
+  // Resolve panel footprints before testing ordinary artwork and lettering against them.
+  const panels: BookShapeInlay[] = [];
   plan.structure.jacket.decorations.forEach((item, index) => {
+    if (item.kind !== 'panel') return;
+    const role = bookDecorationRole(index);
+    const { widthMm, heightMm, radiusMm, outlineMm } = item;
+    const half = Math.min(widthMm, heightMm) / 2;
+    if (radiusMm > half || half - outlineMm < BOOK_INLAY_MIN_LINE_MM / 2) {
+      issues[role] = 'fit';
+      return;
+    }
+    const {
+      center,
+      regions: [outer, fill],
+    } = placeBookArt(item, plan.jacket.faces[item.face]);
+    const outline = { outer: outer.outer, holes: [fill.outer] };
+    const inner = {
+      role,
+      face: item.face,
+      center,
+      kind: 'shape',
+      regions: [fill],
+      panelOuter: outer,
+    } as const;
+    const rim = {
+      ...inner,
+      role: bookOutlineRole(index),
+      regions: [outline],
+      panelOuter: undefined,
+    };
+    if (!insideFace({ ...inner, regions: [outer] }, plan.jacket.faces[item.face])) {
+      issues[role] = 'fit';
+      return;
+    }
+    panels.push(inner);
+    if (item.toolhead !== item.outlineToolhead) inlays.push(rim);
+  });
+  plan.structure.jacket.decorations.forEach((item, index) => {
+    if (item.kind === 'panel') return;
     const role = bookDecorationRole(index);
     if (item.kind === 'text') {
       if (item.text.trim() && measurer) offer(role, planText(plan, role, item, item, measurer));
       return;
     }
     const { center, regions } = placeBookArt(item, plan.jacket.faces[item.face]);
-    offer(role, bookArtIssue(regions) ?? { role, face: item.face, kind: 'shape', regions, center });
+    const issue =
+      item.kind === 'art'
+        ? placedBookArtworkIssue(item.regions, item.sizeMm)
+        : bookArtIssue(regions);
+    offer(role, issue ?? { role, face: item.face, kind: 'shape', regions, center });
   });
   if (plan.jacket.bands.length) {
     inlays.push({
@@ -310,10 +408,46 @@ export function planBookInlays(plan: BookPlan, measurer: TypeMeasurer | null) {
       regions: plan.jacket.bands.map(({ ink }) => ({ outer: rectRing(ink), holes: [] })),
     });
   }
-  const occupied = inlays.map(planningRegions);
-  for (const [i, inlay] of inlays.entries()) {
+  const rims = inlays.filter(({ role }) => role.startsWith('outline:'));
+  const decorations = inlays.filter(({ role }) => !role.startsWith('outline:'));
+  for (const [index, panel] of panels.entries()) {
+    const outside = panel.panelOuter ?? panel.regions[0];
+    const inner = panel.regions[0].outer;
+    for (const other of panels.slice(0, index)) {
+      if (other.face !== panel.face) continue;
+      if (
+        artRegionsConflict(outside, other.panelOuter ?? other.regions[0], BOOK_INLAY_MIN_LINE_MM)
+      ) {
+        issues[other.role] = issues[panel.role] = 'overlap';
+      }
+    }
+    for (const [i, ink] of decorations.entries()) {
+      if (ink.face !== panel.face) continue;
+      const regions = planningRegions(ink);
+      if (!regions.some((region) => artRegionsConflict(outside, region, BOOK_INLAY_MIN_LINE_MM)))
+        continue;
+      if (
+        regions.every(
+          ({ outer }) =>
+            insideArtRing(outer[0], inner) &&
+            !outlinesComeWithin(outer, inner, BOOK_INLAY_MIN_LINE_MM)
+        )
+      ) {
+        if (
+          bookInkToolhead(plan.structure, ink.role) === bookInkToolhead(plan.structure, panel.role)
+        ) {
+          issues[ink.role] = 'panelToolhead';
+        }
+        decorations[i] = { ...ink, panelHost: panel.role };
+      } else {
+        issues[ink.role] = issues[panel.role] = 'overlap';
+      }
+    }
+  }
+  const occupied = decorations.map(planningRegions);
+  for (const [i, inlay] of decorations.entries()) {
     for (let j = 0; j < i; j++) {
-      const other = inlays[j];
+      const other = decorations[j];
       if (inlay.face !== other.face) continue;
       const a =
         inlay.role === 'bands'
@@ -329,7 +463,7 @@ export function planBookInlays(plan: BookPlan, measurer: TypeMeasurer | null) {
       }
     }
   }
-  return { inlays, issues };
+  return { inlays: [...panels, ...rims, ...decorations], issues };
 }
 
 export function bookTypeImage(inlay: BookTypeInlay, measurer: TypeMeasurer) {

@@ -17,7 +17,7 @@ import type {
   BookTextRole,
   BookTextSetting,
 } from '@/shared/types/book';
-import { bookDecorationIndex, listBookPaintBodies } from '@/shared/utils/bookBodies';
+import { bookDecorationIndex, isBookOutline, listBookPaintBodies } from '@/shared/utils/bookBodies';
 import type { BookInlayIssue } from '@/shared/utils/bookInlays';
 import { BODY_LABELS, bookIssueMessage, bookRoleLabel } from '../BookJacketEditor/labels';
 import { FieldLabel, Hint, StepperField } from '../../panel/shared';
@@ -29,6 +29,7 @@ interface BookStyleSettingsProps {
   readonly fontFailed: boolean;
   readonly openEditor: () => void;
   readonly orderConflict: boolean;
+  readonly orderDetails?: string;
 }
 
 export function BookStyleSettings({
@@ -38,6 +39,7 @@ export function BookStyleSettings({
   fontFailed,
   openEditor,
   orderConflict,
+  orderDetails,
 }: BookStyleSettingsProps) {
   const t = useTranslation();
   const id = useId();
@@ -156,7 +158,11 @@ export function BookStyleSettings({
                           jacket: {
                             ...book.jacket,
                             decorations: book.jacket.decorations.map((item, at) =>
-                              index === at ? { ...item, toolhead: tool } : item
+                              index !== at
+                                ? item
+                                : item.kind === 'panel' && isBookOutline(role)
+                                  ? { ...item, outlineToolhead: tool }
+                                  : { ...item, toolhead: tool }
                             ),
                           },
                         });
@@ -172,7 +178,7 @@ export function BookStyleSettings({
           </div>
           {orderConflict && (
             <p role="alert" className="mt-2 text-label text-warning">
-              {t('bookBox.color.orderConflict')}
+              {t('bookBox.color.orderConflict')} {orderDetails} {t('bookBox.color.orderRepair')}
             </p>
           )}
         </PanelSection>

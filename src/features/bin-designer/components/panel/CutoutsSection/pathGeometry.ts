@@ -14,7 +14,7 @@
  *   - `pathGeometrySegments`       — segment hit-testing, split, self-intersection
  */
 
-import { MAX_PATH_POINTS, MIN_PATH_POINTS } from '@/features/bin-designer/types';
+import { MAX_PATH_POINTS, MIN_PATH_POINTS } from '@/features/bin-designer/types/cutout';
 import type { PathPoint } from '@/features/bin-designer/types';
 import { pointsBounds } from '@/shared/utils/pointsBounds';
 import type { Bounds } from './geometry';

@@ -49,8 +49,21 @@ export const BOOK_JACKET_KEYS = ['decorations', 'bands', 'pageTexture'] as const
 export const BOOK_ART_POINT_KEYS = ['x', 'y'] as const;
 export const BOOK_ART_REGION_KEYS = ['outer', 'holes'] as const;
 const decoration = ['kind', 'toolhead', ...BOOK_PLACEMENT_KEYS] as const;
-export const BOOK_ART_DECORATION_KEYS = [...decoration, 'sizeMm', 'regions'] as const;
+export const BOOK_ART_DECORATION_KEYS = [
+  ...decoration,
+  'sizeMm',
+  'regions',
+  'acceptedDetailLoss',
+] as const;
 export const BOOK_MARK_DECORATION_KEYS = [...decoration, 'scale'] as const;
+export const BOOK_PANEL_DECORATION_KEYS = [
+  ...decoration,
+  'outlineToolhead',
+  'widthMm',
+  'heightMm',
+  'radiusMm',
+  'outlineMm',
+] as const;
 export const BOOK_TEXT_DECORATION_KEYS = [...decoration, 'text', 'capHeightMm', 'font'] as const;
 export const BOOK_OVERRIDE_KEYS = [
   ...BOOK_JACKET_KEYS,
@@ -99,8 +112,14 @@ export type _Art = Assert<
 >;
 export type _Mark = Assert<
   KeysMatch<
-    keyof Exclude<BookDecoration, { kind: 'text' | 'art' }>,
+    keyof Exclude<BookDecoration, { kind: 'text' | 'art' | 'panel' }>,
     (typeof BOOK_MARK_DECORATION_KEYS)[number]
+  >
+>;
+export type _PanelDecoration = Assert<
+  KeysMatch<
+    keyof Extract<BookDecoration, { kind: 'panel' }>,
+    (typeof BOOK_PANEL_DECORATION_KEYS)[number]
   >
 >;
 export type _TextDecoration = Assert<
@@ -141,6 +160,7 @@ export const BOOK_SCHEMA_MANIFESTS = {
   BookArtRegion: BOOK_ART_REGION_KEYS,
   BookArtDecoration: BOOK_ART_DECORATION_KEYS,
   BookMarkDecoration: BOOK_MARK_DECORATION_KEYS,
+  BookPanelDecoration: BOOK_PANEL_DECORATION_KEYS,
   BookTextDecoration: BOOK_TEXT_DECORATION_KEYS,
   BookOverrides: BOOK_OVERRIDE_KEYS,
   BookDesign: BOOK_DOCUMENT_KEYS,

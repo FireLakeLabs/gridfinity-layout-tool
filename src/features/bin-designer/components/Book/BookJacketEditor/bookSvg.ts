@@ -1,21 +1,21 @@
+import { BOOK_SVG_MAX_BYTES } from '@/shared/constants/bookArtwork';
+import polygonClipping from 'polygon-clipping';
+import type { MultiPolygon, Polygon } from 'polygon-clipping';
 import { SaxesParser } from 'saxes';
 import { SVGPathData, SVGPathDataTransformer } from 'svg-pathdata';
+import { finishBookSvg } from './bookSvgOutlines';
+import type { BookSvgError, BookSvgRasterJob, SvgResult } from './bookSvgOutlines';
+import { rasterBookSvg } from './bookSvgRaster';
+export type { BookSvgError } from './bookSvgOutlines';
 import type { BookArtPoint, BookArtRegion } from '@/shared/types/bookJacket';
-import { BOOK_ART_REGION_LIMIT, BOOK_ART_VERTEX_LIMIT } from '@/shared/types/bookJacket';
-import {
-  artArea,
-  artBounds,
-  insideArtRing,
-  validArtRing,
-  validBookArtTopology,
-} from '@/shared/utils/bookArt';
-import { outlinesTouch } from '@/shared/utils/outlineSegments';
+import { artArea, artBounds, insideArtRing, validArtRing } from '@/shared/utils/bookArt';
+import { outlinesTouch, proxyIndices } from '@/shared/utils/outlineSegments';
 import { flattenPath } from '@/shared/utils/pathGeometryBezier';
 import { IDENTITY, multiplyMatrices, svgTransformMatrix } from '@/shared/utils/svg';
 import type { Matrix } from '@/shared/utils/svg';
 import { convertContour, splitContours } from '../../panel/CutoutsSection/svgImport/svgConvertPath';
 
-export const BOOK_SVG_MAX_BYTES = 128 * 1024;
+export { BOOK_SVG_MAX_BYTES } from '@/shared/constants/bookArtwork';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const NUMBER = /^[+-]?(?:\d*\.\d+|\d+\.?)(?:e[+-]?\d+)?$/i;
 const TRANSFORM = /([a-zA-Z]{1,9})\(([^()]*)\)/g;
@@ -28,32 +28,33 @@ const ARITY: Readonly<Record<string, readonly number[]>> = {
   skewY: [1],
 };
 const ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
-  svg: ['xmlns', 'viewBox', 'width', 'height', 'version'],
+  svg: [
+    'xmlns',
+    'xmlns:xlink',
+    'xml:space',
+    'viewBox',
+    'width',
+    'height',
+    'version',
+    'x',
+    'y',
+    'preserveAspectRatio',
+    'enable-background',
+  ],
+  metadata: [],
   g: [],
   title: [],
   desc: [],
-  path: ['d'],
+  path: ['d', 'vector-effect'],
   rect: ['x', 'y', 'width', 'height', 'rx', 'ry'],
   polygon: ['points'],
   circle: ['cx', 'cy', 'r'],
   ellipse: ['cx', 'cy', 'rx', 'ry'],
 };
-const PAINT = ['fill', 'fill-rule', 'stroke'] as const;
-
-export type BookSvgError =
-  | 'size'
-  | 'xml'
-  | 'text'
-  | 'open'
-  | 'unsupported'
-  | 'transform'
-  | 'topology'
-  | 'colors'
-  | 'empty';
-type SvgResult = { readonly regions: BookArtRegion[] } | { readonly error: BookSvgError };
+const PAINT = ['fill', 'fill-rule', 'stroke', 'stroke-width', 'stroke-linecap'] as const;
 
 class SvgProblem extends Error {
-  readonly reason: BookSvgError;
+  declare readonly reason: BookSvgError;
   constructor(reason: BookSvgError) {
     super(reason);
     this.reason = reason;
@@ -141,6 +142,7 @@ function readPaint(attributes: Attributes, paint: ReadonlyMap<string, string> | 
     if (!entry.trim()) continue;
     const parts = entry.split(':').map((part) => part.trim().toLowerCase());
     const [key, value] = parts;
+    if (key === 'enable-background' && /^(?:new|accumulate)(?:[ .+0-9-]+)?$/.test(value)) continue;
     if (parts.length !== 2 || !value || !PAINT.some((property) => property === key))
       reject('unsupported');
     result.set(key, value);
@@ -183,19 +185,70 @@ interface SvgFrame {
   matrix: Matrix;
 }
 
-function parse(source: string): BookArtRegion[] {
+export function decodeBookSvg(bytes: Uint8Array): string {
+  const declaration = new TextDecoder().decode(bytes.subarray(0, 256));
+  const latin = /^\s*<\?xml\b[^?]*encoding=["']iso-8859-1["']/i.test(declaration);
+  return new TextDecoder(latin ? 'iso-8859-1' : 'utf-8', { fatal: true }).decode(bytes);
+}
+
+function isDark(fill: string): boolean | undefined {
+  if (fill === 'black') return true;
+  if (fill === 'white') return false;
+  if (!fill.startsWith('#')) return undefined;
+  const hex = fill.length === 4 ? fill.slice(1).replace(/[0-9a-f]/g, '$&$&') : fill.slice(1);
+  const [red, green, blue] = [0, 2, 4].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue < 128;
+}
+
+function composite(shapes: BookSvgRasterJob['layers']): BookArtRegion[] | null {
+  let ink: MultiPolygon = [];
+  for (const { regions, dark } of shapes) {
+    const polygons: Polygon[] = regions.map(({ outer, holes }) =>
+      [outer, ...holes].map((ring) =>
+        [...ring, ring[0]].map(({ x, y }) => [Math.round(x * 1e6), Math.round(y * 1e6)])
+      )
+    );
+    try {
+      if (dark) ink = polygonClipping.union(ink, ...polygons);
+      else if (ink.length) ink = polygonClipping.difference(ink, ...polygons);
+    } catch {
+      return null;
+    }
+  }
+  return ink.map((polygon) => {
+    const [outer, ...holes] = polygon.map((ring) =>
+      ring.slice(0, -1).map(([x, y]) => ({ x: x / 1e6, y: y / 1e6 }))
+    );
+    return { outer, holes };
+  });
+}
+
+function parse(source: string, monochrome: boolean) {
   if (new TextEncoder().encode(source).byteLength > BOOK_SVG_MAX_BYTES) return reject('size');
 
   const parser = new SaxesParser();
   const stack: SvgFrame[] = [];
-  const shapes: { contours: NonNullable<ReturnType<typeof convertContour>>[]; evenOdd: boolean }[] =
-    [];
+  const shapes: {
+    contours: NonNullable<ReturnType<typeof convertContour>>[];
+    evenOdd: boolean;
+    fill: string;
+    strokeWidth?: number;
+  }[] = [];
   let color: string | undefined;
   let viewport: number[] | undefined;
   let elements = 0;
   let commands = 0;
 
-  parser.on('doctype', () => reject('xml'));
+  parser.on('doctype', (declaration) => {
+    // Saxes does not resolve external DTDs. Recognize legacy SVG declarations
+    // with fixed identifiers and reject all internal subsets and entity definitions.
+    if (
+      !/^\s*svg\s+PUBLIC\s+["']-\/\/W3C\/\/DTD SVG (?:1\.[01]|20010904)\/\/EN["']\s+["']http:\/\/www\.w3\.org\/(?:TR\/2001\/REC-SVG-20010904\/DTD\/svg10|Graphics\/SVG\/1\.1\/DTD\/svg11)\.dtd["']\s*$/.test(
+        declaration
+      )
+    )
+      reject('xml');
+  });
   parser.on('processinginstruction', ({ target }) => {
     if (target.toLowerCase() === 'xml-stylesheet') reject('xml');
   });
@@ -205,10 +258,10 @@ function parse(source: string): BookArtRegion[] {
     // The root's default namespace applies to every allowlisted, unprefixed tag.
     if (root && (tag !== 'svg' || attributes.xmlns !== SVG_NS)) return reject('xml');
     if (parent?.group === false || (!root && tag === 'svg')) return reject('unsupported');
-    if (elements++ > 4 * BOOK_ART_REGION_LIMIT) return reject('size');
+    if (elements++ > 512) return reject('size');
     if (tag === 'text' || tag === 'tspan') return reject('text');
     if (tag === 'line' || tag === 'polyline') return reject('open');
-    const metadata = tag === 'title' || tag === 'desc';
+    const metadata = tag === 'title' || tag === 'desc' || tag === 'metadata';
     const group = root || tag === 'g';
     if (!Object.hasOwn(ATTRIBUTES, tag)) return reject('unsupported');
 
@@ -234,18 +287,30 @@ function parse(source: string): BookArtRegion[] {
     stack.push({ group, paint, matrix });
     if (group || metadata) return;
 
-    const fill = paint.get('fill') ?? 'black';
+    const stroke = paint.get('stroke') ?? 'none';
+    const vectorEffect = (attributes as Attributes)['vector-effect'];
+    const strokeOnly = monochrome && paint.get('fill') === 'none' && stroke !== 'none';
+    const fill = strokeOnly ? stroke : (paint.get('fill') ?? 'black');
+    const strokeWidth = strokeOnly ? Number(paint.get('stroke-width') ?? 1) : undefined;
+    if (
+      (strokeOnly &&
+        (!(strokeWidth && strokeWidth > 0 && strokeWidth <= 1e6) ||
+          (paint.get('stroke-linecap') ?? 'butt') !== 'butt' ||
+          (vectorEffect !== undefined && vectorEffect !== 'non-scaling-stroke'))) ||
+      (!strokeOnly && vectorEffect !== undefined)
+    )
+      return reject('unsupported');
     const rule = paint.get('fill-rule') ?? 'nonzero';
     if (
       fill === 'none' ||
       fill === 'transparent' ||
       !/^(?:#[0-9a-f]{3}(?:[0-9a-f]{3})?|[a-z]+)$/.test(fill) ||
-      (paint.get('stroke') ?? 'none') !== 'none' ||
+      (!strokeOnly && stroke !== 'none') ||
       (rule !== 'evenodd' && rule !== 'nonzero')
     )
       return reject('unsupported');
     const ink = fill === '#000' || fill === '#000000' ? 'black' : fill;
-    if (color && color !== ink) return reject('colors');
+    if (!monochrome && color && color !== ink) return reject('colors');
     color = ink;
     if (
       matrix.some((v) => !Number.isFinite(v)) ||
@@ -263,23 +328,40 @@ function parse(source: string): BookArtRegion[] {
       return reject('unsupported');
     const parts = splitContours(data.commands);
     if (
+      !strokeOnly &&
       parts.some(
         (part) => part.findIndex(({ type }) => type === SVGPathData.CLOSE_PATH) !== part.length - 1
       )
     )
       return reject('open');
     commands += data.commands.length;
-    if (commands > BOOK_ART_VERTEX_LIMIT || parts.length > BOOK_ART_REGION_LIMIT)
-      return reject('size');
+    if (commands > 12_000 || parts.length > 256) return reject('size');
     const converted = splitContours(
       data.toAbs().normalizeST().transform(SVGPathDataTransformer.NORMALIZE_HVZ()).commands
     );
-    const contours = converted.map(
-      (part) =>
-        convertContour(part, matrix, { minX: 0, minY: 0, width: 0, height: 0 }) ??
-        reject('topology')
-    );
-    shapes.push({ contours, evenOdd: rule === 'evenodd' });
+    const contours = converted.flatMap((part) => {
+      const contour = convertContour(part, matrix, { minX: 0, minY: 0, width: 0, height: 0 });
+      if (contour) return [contour];
+      if (monochrome) return [];
+      return reject('topology');
+    });
+    const uniformScale = Math.hypot(matrix[0], matrix[1]);
+    if (
+      strokeOnly &&
+      vectorEffect !== 'non-scaling-stroke' &&
+      (Math.abs(uniformScale - Math.hypot(matrix[2], matrix[3])) > 1e-6 ||
+        Math.abs(matrix[0] * matrix[2] + matrix[1] * matrix[3]) > 1e-6)
+    )
+      return reject('unsupported');
+    shapes.push({
+      contours,
+      evenOdd: rule === 'evenodd',
+      fill: ink,
+      strokeWidth:
+        strokeWidth === undefined
+          ? undefined
+          : strokeWidth * (vectorEffect === 'non-scaling-stroke' ? 1 : uniformScale),
+    });
   });
   parser.on('closetag', () => stack.pop());
   parser.write(source).close();
@@ -293,13 +375,17 @@ function parse(source: string): BookArtRegion[] {
     ])
   );
   const tolerance = Math.max(span.xMax - span.xMin, span.yMax - span.yMin) * 0.00016;
-  let vertices = 0;
-  const flattened = shapes.map(({ contours, evenOdd }) => ({
+  let sourceVertices = 0;
+  const flattened = shapes.map(({ contours, evenOdd, fill, strokeWidth }) => ({
+    strokeWidth,
     evenOdd,
+    fill,
     rings: contours.map(({ path }) => {
-      const ring = flattenPath(path ?? [], tolerance).map(({ x, y }) => ({ x, y: -y }));
-      vertices += ring.length;
-      if (vertices > BOOK_ART_VERTEX_LIMIT) reject('size');
+      const ring = flattenPath(path ?? [], tolerance, strokeWidth === undefined).map(
+        ({ x, y }) => ({ x, y: -y })
+      );
+      sourceVertices += ring.length;
+      if (sourceVertices > 32_000) reject('size');
       return ring;
     }),
   }));
@@ -314,20 +400,76 @@ function parse(source: string): BookArtRegion[] {
       yMax > viewport[1] + viewport[3] + tolerance)
   )
     return reject('unsupported');
-  const regions = flattened.flatMap(({ rings, evenOdd }) =>
-    nest(
-      rings.map((ring) => ring.map(({ x, y }) => ({ x: (x - xMin) / size, y: (y - yMin) / size }))),
-      evenOdd
-    )
-  );
-  if (regions.length > BOOK_ART_REGION_LIMIT) return reject('size');
-  return validBookArtTopology(regions) ? regions : reject('topology');
+  const layers = flattened.map(({ rings, evenOdd, fill, strokeWidth }) => {
+    const normalized = rings.map((ring) =>
+      ring.map(({ x, y }) => ({ x: (x - xMin) / size, y: (y - yMin) / size }))
+    );
+    if (strokeWidth !== undefined) {
+      const half = strokeWidth / size / 2;
+      return {
+        fill,
+        regions: normalized.flatMap((ring) =>
+          ring.slice(1).flatMap((b, i) => {
+            const a = ring[i];
+            const length = Math.hypot(b.x - a.x, b.y - a.y);
+            if (length < 1e-8) return [];
+            const x = ((a.y - b.y) * half) / length;
+            const y = ((b.x - a.x) * half) / length;
+            return [
+              {
+                outer: [
+                  { x: a.x + x, y: a.y + y },
+                  { x: b.x + x, y: b.y + y },
+                  { x: b.x - x, y: b.y - y },
+                  { x: a.x - x, y: a.y - y },
+                ],
+                holes: [],
+              },
+            ];
+          })
+        ),
+      };
+    }
+    return {
+      fill,
+      regions: nest(
+        normalized.map((points) => {
+          if (!monochrome || validArtRing(points)) return points;
+          const indices = proxyIndices(points, 0.00004, Infinity);
+          return indices.length >= 3 ? indices.map((i) => points[i]) : points;
+        }),
+        evenOdd
+      ),
+    };
+  });
+  if (!monochrome)
+    return finishBookSvg(
+      layers.flatMap(({ regions }) => regions),
+      sourceVertices
+    );
+  const paint = layers.map(({ regions, fill }) => {
+    const dark = isDark(fill);
+    if (dark === undefined) return reject('colors');
+    return { regions, dark };
+  });
+  const artwork = composite(paint);
+  return artwork
+    ? finishBookSvg(artwork, sourceVertices)
+    : { raster: { layers: paint, sourceVertices } };
 }
 
-export function parseBookSvg(source: string): SvgResult {
+export function parseBookSvgVector(
+  source: string,
+  monochrome = false
+): SvgResult | { raster: BookSvgRasterJob } {
   try {
-    return { regions: parse(source) };
+    return parse(source, monochrome);
   } catch (error) {
     return { error: error instanceof SvgProblem ? error.reason : 'xml' };
   }
+}
+
+export function parseBookSvg(source: string, monochrome = false): SvgResult {
+  const result = parseBookSvgVector(source, monochrome);
+  return 'raster' in result ? rasterBookSvg(result.raster) : result;
 }

@@ -8,6 +8,7 @@ import {
   bookFileStem,
   listBookBodies,
 } from '@/shared/utils/bookBodies';
+import type { BookInlay } from '@/shared/utils/bookInlays';
 import { bookFirstLayer } from '@/shared/utils/bookFirstLayer';
 import { bookTriangleSoup } from '@/shared/utils/bookMesh';
 import type { BookPartMesh } from '@/shared/utils/bookMesh';
@@ -53,7 +54,8 @@ export function buildBookPlateFiles(
   plan: BookPlan,
   parts: readonly Pick<BookPartMesh, 'vertices' | 'indices'>[],
   layout: BookPlateLayout,
-  bed?: BookBedSize
+  bed?: BookBedSize,
+  inlays?: readonly BookInlay[]
 ): BookPlateFile[] {
   const stem = bookFileStem(plan.structure);
   return layout.plates.map((plate) => {
@@ -68,7 +70,8 @@ export function buildBookPlateFiles(
         bedCenter: bed && { x: bed.x / 2, y: bed.y / 2 },
         firstLayerOrder: bookFirstLayer(
           plan.structure,
-          plate.placements.map((p) => p.piece)
+          plate.placements.map((p) => p.piece),
+          inlays
         ).order,
       }),
     };

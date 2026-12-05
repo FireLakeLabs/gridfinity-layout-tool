@@ -12,6 +12,7 @@ export const NAMED_VIEWS = {
   top: { direction: [0, 0, 1], up: [0, 1, 0] },
   bottom: { direction: [0, 0, -1], up: [0, 1, 0] },
   front: { direction: [0, -1, 0] },
+  left: { direction: [-1, 0, 0], up: [0, 1, 0] },
 } as const satisfies Record<string, RenderView>;
 
 export type NamedView = keyof typeof NAMED_VIEWS;

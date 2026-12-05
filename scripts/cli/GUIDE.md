@@ -90,6 +90,26 @@ Drafts and solid exports build afresh. Slice-check writes its G-code in the
 cache. GRIDFINITY_CACHE_DIR sets the default. Cache entries are eligible for
 cleanup after 30 days. Copy G-code you want to retain.
 
+## Illustrated cover
+
+Save this simple diamond as icon.svg. Use a file you drew or have permission to print.
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 50">
+  <path fill-rule="evenodd" d="M25 2 48 25 25 48 2 25Z M25 12 38 25 25 38 12 25Z"/>
+</svg>
+```
+
+```sh
+pnpm gridfinity preset illustrated icon.svg --title Atlas --subtitle 'Field Kit' \
+  --color '#287787' --size 3x4x4 --output atlas.json
+pnpm gridfinity validate atlas.json
+pnpm gridfinity render atlas.json -o out --views closed:top,closed:left,plate
+pnpm gridfinity export atlas.json -o out --format 3mf
+```
+
+Use columns × rows × height units, at least 2×3. Repair widens gaps and thickens lines. It requires 85% filled overlap, 80% narrow-detail retention per colour, and intact rims. JSON reports changed areas, removed details with locations, and outline counts. Use `--no-repair` to check the original. A repair that loses detail requires `--accept-detail-loss`; the output records acceptance. `--dark-title` uses black lettering.
+
 ## Worked designs
 
 **Fasteners** is a compact, plain case for an existing whole-cell bin. It uses

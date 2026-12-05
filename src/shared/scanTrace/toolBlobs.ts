@@ -76,18 +76,25 @@ function labelBackground(mask: Mask): { labels: Int32Array; regions: Region[]; o
       if (x < box.x0) box.x0 = x;
       if (x > box.x1) box.x1 = x;
       if (y > box.y1) box.y1 = y;
-      if (x === 0 || y === 0 || x === width - 1 || y === height - 1) open.add(label);
-      const push = (r: number) => {
-        if (data[r] === 0 && labels[r] === -1) {
-          labels[r] = label;
-          stack[sp++] = r;
-        }
-      };
-      if (x > 0) push(q - 1);
-      if (x < width - 1) push(q + 1);
-      if (y > 0) push(q - width);
-      if (y < height - 1) push(q + width);
+      if (x > 0 && data[q - 1] === 0 && labels[q - 1] === -1) {
+        labels[q - 1] = label;
+        stack[sp++] = q - 1;
+      }
+      if (x < width - 1 && data[q + 1] === 0 && labels[q + 1] === -1) {
+        labels[q + 1] = label;
+        stack[sp++] = q + 1;
+      }
+      if (y > 0 && data[q - width] === 0 && labels[q - width] === -1) {
+        labels[q - width] = label;
+        stack[sp++] = q - width;
+      }
+      if (y < height - 1 && data[q + width] === 0 && labels[q + width] === -1) {
+        labels[q + width] = label;
+        stack[sp++] = q + width;
+      }
     }
+    if (box.x0 === 0 || box.y0 === 0 || box.x1 === width - 1 || box.y1 === height - 1)
+      open.add(label);
     regions.push({ label, area, start: { x: sx, y: box.y0 }, box });
   }
   return { labels, regions, open };

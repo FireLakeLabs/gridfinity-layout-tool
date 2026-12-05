@@ -3194,6 +3194,40 @@ const en: Record<string, string> = {
   'bookBox.jacket.text': 'Lettering',
   'bookBox.jacket.art': 'Artwork',
   'bookBox.jacket.frame': 'Frame',
+  'bookBox.jacket.panel': 'Icon panel',
+  'bookBox.jacket.panelOutline': 'Panel outline',
+  'bookBox.jacket.panelWidth': 'Panel width',
+  'bookBox.jacket.panelHeight': 'Panel height',
+  'bookBox.jacket.panelRadius': 'Corner radius',
+  'bookBox.jacket.panelOutlineWidth': 'Outline width',
+  'bookBox.jacket.panelToolhead':
+    'Panel artwork and lettering need a different toolhead from the fill.',
+  'bookBox.jacket.illustrated': 'Illustrated cover',
+  'bookBox.jacket.makePrintable': 'Make SVG printable',
+  'bookBox.jacket.presetSize': 'Illustrated cover needs at least 2 columns and 3 rows.',
+  'bookBox.jacket.confirmPreset':
+    'Replace this jacket, its lettering, colors and toolhead assignments?',
+  'bookBox.jacket.repairDetails':
+    'Widened {gaps} gap areas, thickened {lines} line areas, removed {removed} small details. Try a larger panel to retain more detail.',
+  'bookBox.jacket.processingArt': 'Preparing artwork…',
+  'bookBox.jacket.removedShape': 'Shape {shape} near ({x}, {y}) mm',
+  'bookBox.jacket.removedHole': 'Hole {hole} in shape {shape} near ({x}, {y}) mm',
+  'bookBox.jacket.presetChanged':
+    'The layout changed during repair. Apply the illustrated cover again to use the updated layout.',
+  'bookBox.jacket.artTimeout': 'Artwork processing timed out. Try again or use a simpler SVG.',
+  'bookBox.jacket.useAnyway': 'Use anyway',
+  'bookBox.jacket.rejectedDetails':
+    'This printable version changes fine details. The outline count changed from {before} to {after}.',
+  'bookBox.jacket.reviewRepair': 'Review artwork repair',
+  'bookBox.jacket.artBefore': 'Before',
+  'bookBox.jacket.artAfter': 'After',
+  'bookBox.jacket.disableRepair': 'Turn off repair',
+  'bookBox.jacket.largerArt': 'Try a larger size',
+  'bookBox.jacket.repairFidelity':
+    'The artwork could not be repaired at this size without damaging its outlines or narrow details. Try a larger size.',
+  'bookBox.color.orderRepair':
+    'Reassign a listed toolhead or print the conflicting pieces on separate plates.',
+  'binDesigner.type.font.lilita-one': 'Lilita One',
   'bookBox.jacket.guards': 'Corner guards',
   'bookBox.jacket.rule': 'Rule',
   'bookBox.jacket.bands': 'Raised spine bands',

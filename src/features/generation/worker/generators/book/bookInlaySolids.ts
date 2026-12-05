@@ -1,8 +1,10 @@
 import { compound, cutAll, intersect, mirror, rotate, translate, unwrap } from 'brepjs';
 import type { DisposalScope, Shape3D, ValidSolid } from 'brepjs';
+import type { BookBodyRole } from '@/shared/types/book';
 import { DEFAULT_TEXT_STYLE_DEFAULTS } from '@/shared/types/bin';
 import type { BookInlay, BookInkRole, BookTypeInlay } from '@/shared/utils/bookInlays';
 import { planBookInlays } from '@/shared/utils/bookInlays';
+import { bookDecorationIndex, bookInkToolhead, bookOutlineRole } from '@/shared/utils/bookBodies';
 import { jacketToPrint } from '@/shared/utils/bookJacketPlan';
 import type { BookPlan } from '@/shared/utils/bookPlan';
 import { COPLANAR_MARGIN as M } from '../generatorConstants';
@@ -49,7 +51,8 @@ function ornamentPrisms(
   scope: DisposalScope,
   plan: BookPlan,
   inlay: Extract<BookInlay, { kind: 'shape' }>,
-  bottom: number
+  bottom: number,
+  top = plan.inlayDepthMm
 ): Shape3D[] {
   const face = plan.jacket.faces[inlay.face];
   return inlay.regions.map(({ outer, holes }) => {
@@ -64,7 +67,7 @@ function ornamentPrisms(
           .sketchOnPlane('XY', z)
           .extrude(height)
       ) as ValidSolid;
-    const depth = plan.inlayDepthMm - bottom;
+    const depth = top - bottom;
     const solid = prism(outer, bottom, depth);
     return holes.length === 0
       ? solid
@@ -84,7 +87,8 @@ export function cutBookInlays(
   plan: BookPlan,
   host: Shape3D,
   inlays: readonly BookInlay[],
-  inks: Map<BookInkRole, Shape3D>
+  inks: Map<BookInkRole, Shape3D>,
+  roles: ReadonlySet<BookBodyRole>
 ): Shape3D {
   if (!inlays.length) return host;
   const clip = (bottom: number) =>
@@ -96,15 +100,57 @@ export function cutBookInlays(
     ) as ValidSolid;
   const inkClip = clip(0);
   const cutClip = clip(-M);
-  const cutters = inlays.flatMap((inlay) => {
-    if (inlay.kind === 'shape') {
-      const solids = ornamentPrisms(scope, plan, inlay, 0);
-      inks.set(inlay.role, solids.length === 1 ? solids[0] : scope.register(compound(solids)));
-      return ornamentPrisms(scope, plan, inlay, -M);
+  const raw = new Map<BookInkRole, Shape3D>();
+  const prism = (inlay: BookInlay, bottom: number, top = plan.inlayDepthMm) => {
+    if (inlay.kind === 'shape') return ornamentPrisms(scope, plan, inlay, bottom, top);
+    let shape = raw.get(inlay.role);
+    if (!shape) {
+      shape = letteringPrism(scope, plan, inlay);
+      raw.set(inlay.role, shape);
     }
-    const prism = letteringPrism(scope, plan, inlay);
-    inks.set(inlay.role, scope.register(unwrap(intersect(prism, inkClip))));
-    return [scope.register(unwrap(intersect(prism, cutClip)))];
-  });
-  return scope.register(unwrap(cutAll(host as ValidSolid, cutters)));
+    if (top > plan.inlayDepthMm) return [shape];
+    return [scope.register(unwrap(intersect(shape, bottom === 0 ? inkClip : cutClip)))];
+  };
+  const subtract = (solid: Shape3D, regions: Shape3D[]) =>
+    regions.length ? scope.register(unwrap(cutAll(solid as ValidSolid, regions))) : solid;
+  const cutters: Shape3D[] = [];
+  for (const inlay of inlays) {
+    if (inlay.kind === 'shape' && inlay.panelOuter) {
+      const index = bookDecorationIndex(inlay.role);
+      if (index === null) throw new Error('Missing panel index');
+      const outlineRole = bookOutlineRole(index);
+      const rim = inlays.find((ink) => ink.role === outlineRole);
+      const children = inlays.filter((ink) => ink.panelHost === inlay.role);
+      const fill = rim ? inlay : { ...inlay, regions: [inlay.panelOuter] };
+      if (roles.has(inlay.role)) {
+        const cut = children.flatMap((child) => prism(child, -M, plan.inlayDepthMm + M));
+        inks.set(inlay.role, subtract(prism(fill, 0)[0], cut));
+        const coverCutter =
+          rim && roles.has(outlineRole) ? { ...inlay, regions: [inlay.panelOuter] } : fill;
+        cutters.push(
+          subtract(
+            prism(coverCutter, -M)[0],
+            children
+              .filter((child) => !roles.has(child.role))
+              .flatMap((child) => prism(child, -2 * M, plan.inlayDepthMm + M))
+          )
+        );
+      }
+      if (rim && roles.has(outlineRole)) {
+        inks.set(outlineRole, prism(rim, 0)[0]);
+        if (!roles.has(inlay.role)) cutters.push(...prism(rim, -M));
+      }
+      continue;
+    }
+    if (inlay.role.startsWith('outline:') || !roles.has(inlay.role)) continue;
+    const solids = prism(inlay, 0);
+    inks.set(inlay.role, solids.length === 1 ? solids[0] : scope.register(compound(solids)));
+    if (
+      !inlay.panelHost ||
+      bookInkToolhead(plan.structure, inlay.panelHost) === plan.structure.toolheads[inlay.face]
+    ) {
+      cutters.push(...prism(inlay, -M));
+    }
+  }
+  return subtract(host, cutters);
 }

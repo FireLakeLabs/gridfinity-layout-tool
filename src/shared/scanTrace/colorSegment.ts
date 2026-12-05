@@ -91,7 +91,7 @@ export function fillPolygon(poly: readonly Point[], width: number, height: numbe
  * `value`, touching only the rows that `poly` spans.
  */
 export function paintPolygon(
-  mask: Uint8Array,
+  mask: Uint8Array | Uint16Array,
   poly: readonly Point[],
   width: number,
   height: number,

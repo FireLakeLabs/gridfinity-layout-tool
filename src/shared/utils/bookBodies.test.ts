@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_BOOK_STRUCTURE } from '@/shared/types/book';
+import { bookFirstLayerEdges } from './bookFirstLayer';
+import type { BookPanelDecoration } from '@/shared/types/bookJacket';
 import {
   bookBodyName,
   BOOK_PIECE_FILE_SUFFIX,
@@ -7,6 +9,7 @@ import {
   BOOK_PIECE_NAMES,
   bookFileStem,
   listBookBodies,
+  listBookPaintBodies,
 } from './bookBodies';
 
 describe('book bodies', () => {
@@ -54,3 +57,40 @@ describe('book bodies', () => {
     );
   });
 });
+
+const panel: BookPanelDecoration = {
+  kind: 'panel',
+  face: 'frontCover',
+  x: 50,
+  y: 50,
+  turn: 0,
+  toolhead: 2,
+  outlineToolhead: 3,
+  widthMm: 30,
+  heightMm: 40,
+  radiusMm: 5,
+  outlineMm: 3,
+};
+
+it.each([1, 2, 3] as const)(
+  'filters panel outline on tool %s by touching material',
+  (outlineToolhead) => {
+    const book = {
+      ...DEFAULT_BOOK_STRUCTURE,
+      jacket: { ...DEFAULT_BOOK_STRUCTURE.jacket, decorations: [{ ...panel, outlineToolhead }] },
+    };
+    expect(listBookPaintBodies(book).some(({ role }) => role === 'outline:0')).toBe(true);
+    expect(listBookBodies(book).some(({ role }) => role === 'outline:0')).toBe(
+      outlineToolhead === 3
+    );
+    const edges = bookFirstLayerEdges(book, ['lid']);
+    if (outlineToolhead === 3) {
+      expect(edges.map(({ ink, host }) => [ink, host])).toEqual([
+        [3, 2],
+        [3, 1],
+      ]);
+    } else {
+      expect(edges.map(({ ink, host }) => [ink, host])).toEqual([[2, 1]]);
+    }
+  }
+);
