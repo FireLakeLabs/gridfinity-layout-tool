@@ -50,7 +50,7 @@ export function bookFirstLayerEdges(
       });
     }
   };
-  const planned = new Map(inlays?.map((inlay) => [inlay.role, inlay]));
+  const planned = new Map<BookBodyRole, BookInlay>(inlays?.map((inlay) => [inlay.role, inlay]));
   for (const { role, piece } of listBookBodies(structure)) {
     if (!pieces.includes(piece)) continue;
     const face = bookInkHost(role, structure);
