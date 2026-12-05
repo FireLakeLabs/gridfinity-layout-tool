@@ -5,7 +5,12 @@ import type { BookBin } from '@/shared/types/book';
 import { createTestBin } from '@/test/testUtils';
 import { planFilledBookPlates } from './bookBinPlates';
 import { BOOK_U1_BED, bookBinPosition, matchingBookBin } from './bookBinParams';
-import { canPlaceBookBin, firstBookBinFit, invalidBookBins } from './bookBins';
+import {
+  bookBinPlacementIssues,
+  canPlaceBookBin,
+  firstBookBinFit,
+  invalidBookBins,
+} from './bookBins';
 import { bookFromSelection } from './bookFromSelection';
 import { resolveBookPlan } from './bookPlan';
 
@@ -134,4 +139,24 @@ describe('book from a layout selection', () => {
     ).toBeNull();
     expect(bookFromSelection({ ...layout, gridUnitMmY: mm(21) }, [createTestBin()])).toBeNull();
   });
+});
+
+it('identifies the field and cause of each rejected bin placement', () => {
+  const { structure } = resolveBookPlan();
+  const bins = [
+    slot,
+    { ...slot, id: 'pitch', x: 0.5 },
+    { ...slot, id: 'empty', width: 0 },
+    { ...slot, id: 'tall', height: structure.heightUnits + 1 },
+    { ...slot, id: 'collision' },
+    { ...slot, id: 'edge', y: structure.rows },
+  ];
+  expect(bookBinPlacementIssues({ ...structure, bins })).toMatchObject([
+    { index: 0, field: 'x', reason: 'collision', blockingId: 'pitch' },
+    { index: 1, field: 'x', reason: 'pitch' },
+    { index: 2, field: 'width', reason: 'positive' },
+    { index: 3, field: 'height', reason: 'height' },
+    { index: 4, field: 'x', reason: 'collision', blockingId: 'one' },
+    { index: 5, field: 'y', reason: 'exceeds_depth' },
+  ]);
 });

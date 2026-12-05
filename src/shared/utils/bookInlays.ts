@@ -15,7 +15,7 @@ import { BOOK_INLAY_HOSTS, bookDecorationRole } from './bookBodies';
 import type { JacketFacePlan } from './bookJacketPlan';
 import type { BookPlan, BookRect } from './bookPlan';
 import { planTypeBlock, planToPathData } from './typePlan';
-import type { TypeBlockPlan, TypeMeasurer } from './typePlan';
+import type { TypeBlockPlan, TypeMeasurer, TypePlanOptions } from './typePlan';
 
 export const BOOK_INLAY_FONT = 'atkinson';
 export type BookInlayIssue =
@@ -94,26 +94,30 @@ function typeBounds(type: TypeBlockPlan) {
   return { width: type.maxX - type.minX, height: type.maxY - type.minY };
 }
 
-function planText(
+export function bookTypeOptions(
   plan: BookPlan,
   role: BookInkRole,
   field: BookLettering,
   placement: BookPlacement | undefined,
   measurer: TypeMeasurer
-): BookTypeInlay | BookInlayIssue {
+) {
   const text = field.text.trim();
-  if (field.capHeightMm < BOOK_INLAY_MIN_CAP_HEIGHT_MM) return 'capHeight';
+  if (field.capHeightMm < BOOK_INLAY_MIN_CAP_HEIGHT_MM) return 'capHeight' as const;
   const font = field.font ?? BOOK_INLAY_FONT;
   const capHeight = measurer.vertical(font)?.capHeight;
-  if (!capHeight || !measurer.covers(text, font)) return 'glyphs';
+  if (!capHeight || !measurer.covers(text, font)) return 'glyphs' as const;
 
   const legacy = placement ? undefined : plan.textSlots[role as BookTextRole];
   const face = placement?.face ?? BOOK_INLAY_HOSTS[role as BookTextRole];
   const host = plan.jacket.faces[face];
   const turn = placement?.turn ?? legacy?.angleDeg ?? 0;
   const fontSize = field.capHeightMm / capHeight;
-  const type = planTypeBlock(
-    {
+  return {
+    face,
+    host,
+    legacy,
+    turn,
+    options: {
       text,
       style: {
         ...DEFAULT_TEXT_STYLE_DEFAULTS,
@@ -131,9 +135,22 @@ function planText(
         depth: legacy?.heightMm ?? (turn ? host.width : host.height),
       },
       allowWrap: !turn,
-    },
-    measurer
-  );
+    } satisfies TypePlanOptions,
+  };
+}
+
+function planText(
+  plan: BookPlan,
+  role: BookInkRole,
+  field: BookLettering,
+  placement: BookPlacement | undefined,
+  measurer: TypeMeasurer
+): BookTypeInlay | BookInlayIssue {
+  const input = bookTypeOptions(plan, role, field, placement, measurer);
+  if (typeof input === 'string') return input;
+  const { face, host, legacy, turn, options } = input;
+  const { text } = options;
+  const type = planTypeBlock(options, measurer);
   if (!type || type.shrunk) return 'fit';
   for (const line of type.lines) {
     for (const { char } of line.glyphs) {

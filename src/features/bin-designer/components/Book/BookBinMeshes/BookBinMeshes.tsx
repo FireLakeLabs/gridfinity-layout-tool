@@ -10,7 +10,7 @@ import { useLatestRef } from '@/shared/hooks/useLatestRef';
 import type { BookPartMesh } from '@/shared/utils/bookMesh';
 import type { BookPlan } from '@/shared/utils/bookPlan';
 import type { FilledBookPlates } from '@/shared/utils/bookBinPlates';
-import { bookPlateCentres } from '@/shared/utils/bookMoves';
+import { bookPlacementMove, bookPlateCentres } from '@/shared/utils/bookMoves';
 import type { BookBedSize } from '@/shared/utils/bookPlates';
 import { BookBodyMesh } from '../BookBodyMesh';
 import type { BookBodyInstance } from '../BookBodyMesh';
@@ -79,10 +79,10 @@ export function BookBinMeshes({ plan, filled, bed, view }: Props) {
   const poses: BinPose[] =
     view === 'plate'
       ? filled.bins.flatMap(({ placements }, i) =>
-          placements.map(({ bin, x, y, quarterTurns }) => ({
-            bin,
-            position: [centres[filled.shell.plates.length + i] + x, y, 0],
-            turn: (quarterTurns * Math.PI) / 2,
+          placements.map((placement) => ({
+            bin: placement.bin,
+            position: [...bookPlacementMove(placement, centres[filled.shell.plates.length + i]).t],
+            turn: (placement.quarterTurns * Math.PI) / 2,
           }))
         )
       : valid.map((bin) => ({ bin, position: bookBinPosition(plan, bin), turn: 0 }));

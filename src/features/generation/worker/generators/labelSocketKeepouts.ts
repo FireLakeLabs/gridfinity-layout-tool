@@ -1,16 +1,21 @@
 import type { BinParams } from '@/shared/types/bin';
+import { resolveTextStyle } from '@/shared/types/bin';
 import {
   LABEL_PLATE_HEIGHT_MM,
   LABEL_SOCKET_WALL_MM,
   defaultLabelShelfTopMm,
   effectiveLabelSocketClearance,
   labelPlateWidthMm,
+  labelLipReservationMm,
 } from '@/shared/constants/labelPlates';
 import { isPartialMask } from '@/shared/utils/cellMask';
 import { labelShelfCollarMm, planLabelTabLayout } from '@/shared/utils/labelTabPlan';
+import type { PlannedTabRow, TabSlot } from '@/shared/utils/labelTabPlan';
 import { labelShelfKeepoutMm } from '@/shared/utils/lidInteriorRelief';
 import { quantize, stableSerialize } from './cacheKeyUtils';
-import { planLabelPlateSeats } from './labelTabBuilder';
+import { gussetDepthAtHeight, planLabelPlateSeats, shelfFilletRadius } from './labelTabBuilder';
+import { filletProfileLeg } from './filletProfile';
+import { COPLANAR_OVERLAP } from './generatorConstants';
 
 /** An axis-aligned box in the bin-interior frame, open upward from `z0`. */
 export interface LabelSocketKeepout {
@@ -59,6 +64,66 @@ export function planLabelSocketKeepouts(
   });
 }
 
+type LabelTabLayout = NonNullable<ReturnType<typeof planLabelTabLayout>>;
+
+function shelfBounds(
+  { dims, anchor }: LabelTabLayout['plannedRows'][number],
+  slot: LabelTabLayout['plannedRows'][number]['slots'][number],
+  depth = dims.tabDepth
+) {
+  const otherY = slot.positionY + (anchor === 'back' ? -depth : depth);
+  return {
+    x0: slot.tabXStart,
+    x1: slot.tabXStart + slot.tabWidth,
+    y0: Math.min(slot.positionY, otherY),
+    y1: Math.max(slot.positionY, otherY),
+  };
+}
+
+/** Depth occupied by the shelf and its supports at a bin-interior Z plane. */
+function labelShelfDepthAtZ(row: PlannedTabRow, slot: TabSlot, z: number): number {
+  const { params, dims } = row;
+  const { tabDepth, tabHeight, shelfTopZ, shelfT, socket } = dims;
+  const underside = shelfTopZ - shelfT;
+  if (z < underside) {
+    const gussetLeg = tabHeight - shelfT;
+    if (gussetLeg <= 0) return 0;
+    // The concave fillet lies inside the triangle between its endpoints.
+    const leg =
+      params.label.support === 'fillet'
+        ? filletProfileLeg(shelfFilletRadius(tabDepth, gussetLeg), gussetLeg)
+        : gussetLeg;
+    return gussetDepthAtHeight(tabDepth, leg, z - underside + leg);
+  }
+  const text = resolveTextStyle(params.textDefaults, params.label.textStyle);
+  const embossHeight = !socket && slot.text.trim() && text.mode === 'emboss' ? text.depth : 0;
+  const above = Math.max(COPLANAR_OVERLAP, labelLipReservationMm(params.label), embossHeight);
+  return z <= shelfTopZ + above ? tabDepth : 0;
+}
+
+/** Includes the full support so a block using the shelf footprint clears every gusset. */
+export function planLabelShelfEnvelopes(
+  params: BinParams,
+  innerW: number,
+  innerD: number,
+  interiorHeight: number
+) {
+  if (!params.label.enabled || isPartialMask(params.cellMask)) return [];
+  const layout = planLabelTabLayout(params, innerW, innerD, interiorHeight, params.wallThickness);
+  if (!layout) return [];
+  const { shelfTopZ, tabHeight } = layout.dims;
+  return layout.plannedRows.flatMap((row) =>
+    row.slots.map((slot) => ({
+      ...shelfBounds(row, slot),
+      bottomZ: shelfTopZ - tabHeight,
+      atZ(z: number) {
+        const depth = labelShelfDepthAtZ(row, slot, z);
+        return depth > 0 ? shelfBounds(row, slot, depth) : null;
+      },
+    }))
+  );
+}
+
 /**
  * The air above a tab held below the interior ceiling. The fillet climbs to that
  * ceiling, so a corner rounded under the tab would stand proud of it by the
@@ -79,7 +144,7 @@ export function planLabelShelfKeepouts(
   if (!params.label.enabled || isPartialMask(params.cellMask)) return [];
   const layout = planLabelTabLayout(params, innerW, innerD, interiorHeight, wallThickness);
   if (!layout) return [];
-  const { shelfTopZ, tabDepth } = layout.dims;
+  const { shelfTopZ } = layout.dims;
   const ceilingMm = interiorHeight + labelShelfCollarMm(params);
   const highest = defaultLabelShelfTopMm(
     ceilingMm,
@@ -92,13 +157,16 @@ export function planLabelShelfKeepouts(
   const reach = 0.75 * Math.min(wallThickness, params.compartments.thickness);
   return layout.plannedRows.flatMap((planned) => {
     const towardBack = planned.anchor === 'back';
-    return planned.slots.map((slot) => ({
-      x0: slot.tabXStart - (slot.touchesLeft ? reach : 0),
-      x1: slot.tabXStart + slot.tabWidth + (slot.touchesRight ? reach : 0),
-      y0: towardBack ? slot.positionY - tabDepth : slot.positionY - reach,
-      y1: towardBack ? slot.positionY + reach : slot.positionY + tabDepth,
-      z0: shelfTopZ,
-    }));
+    return planned.slots.map((slot) => {
+      const shelf = shelfBounds(planned, slot);
+      return {
+        x0: shelf.x0 - (slot.touchesLeft ? reach : 0),
+        x1: shelf.x1 + (slot.touchesRight ? reach : 0),
+        y0: shelf.y0 - (towardBack ? 0 : reach),
+        y1: shelf.y1 + (towardBack ? reach : 0),
+        z0: shelfTopZ,
+      };
+    });
   });
 }
 

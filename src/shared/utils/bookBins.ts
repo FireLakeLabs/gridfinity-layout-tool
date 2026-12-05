@@ -50,15 +50,50 @@ function onGrid(book: BookGrid, ...units: number[]): boolean {
   return units.every((value) => value === snapToGrid(value, book.halfPockets));
 }
 
+function positive(value: number): boolean {
+  return value > 0;
+}
+
+function validHeight(book: BookGrid, bin: BookBin): boolean {
+  return bin.height >= CONSTRAINTS.MIN_BIN_HEIGHT && bin.height <= book.heightUnits;
+}
+
+function checkPlacement(bin: BookBin, layout: Layout) {
+  return canPlaceBin(layoutBin(bin), LAYER, layout, binId(bin.id));
+}
+
 function fits(book: BookGrid, bin: BookBin, layout: Layout): boolean {
   return (
     onGrid(book, bin.x, bin.y, bin.width, bin.depth) &&
-    bin.width > 0 &&
-    bin.depth > 0 &&
-    bin.height >= CONSTRAINTS.MIN_BIN_HEIGHT &&
-    bin.height <= book.heightUnits &&
-    canPlaceBin(layoutBin(bin), LAYER, layout, binId(bin.id)).valid
+    positive(bin.width) &&
+    positive(bin.depth) &&
+    validHeight(book, bin) &&
+    checkPlacement(bin, layout).valid
   );
+}
+
+export function bookBinPlacementIssues(book: BookGrid) {
+  const layout = pocketLayout(book);
+  return book.bins
+    .map((bin, index) => {
+      const field = (['x', 'y', 'width', 'depth'] as const).find(
+        (field) => !onGrid(book, bin[field])
+      );
+      const entry = { index, bin };
+      if (field) return { ...entry, field, reason: 'pitch' } as const;
+      if (!positive(bin.width)) return { ...entry, field: 'width', reason: 'positive' } as const;
+      if (!positive(bin.depth)) return { ...entry, field: 'depth', reason: 'positive' } as const;
+      if (!validHeight(book, bin)) return { ...entry, field: 'height', reason: 'height' } as const;
+      const placement = checkPlacement(bin, layout);
+      if (placement.valid) return undefined;
+      return {
+        ...entry,
+        field: placement.reason === 'exceeds_depth' || bin.y < 0 ? 'y' : 'x',
+        reason: placement.reason,
+        blockingId: placement.blockingInfo?.binId,
+      } as const;
+    })
+    .filter((issue) => issue !== undefined);
 }
 
 export function canPlaceBookBin(book: BookGrid, bin: BookBin): boolean {

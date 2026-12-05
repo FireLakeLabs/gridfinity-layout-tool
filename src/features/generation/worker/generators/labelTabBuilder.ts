@@ -62,6 +62,14 @@ export { cutLabelSocket } from './labelSocketCutter';
  *  group size pass and the per-tab build — measuring different boxes would
  *  silently stop the uniform cap from applying. */
 
+export function gussetDepthAtHeight(depth: number, height: number, z: number): number {
+  return depth * Math.min(1, Math.max(0, z / height));
+}
+
+export function shelfFilletRadius(depth: number, height: number): number {
+  return Math.min(height, depth * 0.8);
+}
+
 /**
  * Build a right-triangle profile for label tab gusset supports.
  * The triangle has its right angle at (0, height); the depth leg runs
@@ -74,7 +82,7 @@ export { cutLabelSocket } from './labelSocketCutter';
  */
 function buildGussetProfile(depth: number, height: number, depthSign: 1 | -1 = -1): Drawing {
   return draw([0, height])
-    .lineTo([depthSign * depth, height])
+    .lineTo([depthSign * gussetDepthAtHeight(depth, height, height), height])
     .lineTo([0, 0])
     .close();
 }
@@ -509,7 +517,7 @@ function buildTabsAtRow(
         // Fillet style: continuous concave prism under the shelf.
         // The fillet profile spans from Z=0 downward, so we translate it up
         // by gussetLeg to align the top edge with the shelf underside.
-        const filletR = Math.min(gussetLeg, tabDepth * 0.8);
+        const filletR = shelfFilletRadius(tabDepth, gussetLeg);
         const filletProfile = buildFilletProfile(filletR, gussetLeg, tabDepth, depthSign);
         const filletExtrude = scope.register(sketch(filletProfile, 'YZ', 0).extrude(tabWidth));
         const filletSupport = scope.register(translate(filletExtrude, [0, 0, gussetLeg]));

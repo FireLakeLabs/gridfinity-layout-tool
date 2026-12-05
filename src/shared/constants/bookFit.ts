@@ -55,6 +55,7 @@ export const BOOK_MAGNET_SIZES: readonly BookMagnetSize[] = [
   { id: '6x3', diameterMm: 6, heightMm: 3 },
 ];
 
+export const BOOK_BIN_MAGNET_ID = '6x2';
 /** A magnet pocket is this much deeper than its magnet, so the magnet sits just under the face. */
 export const BOOK_MAGNET_POCKET_EXTRA_DEPTH_MM = 0.2;
 

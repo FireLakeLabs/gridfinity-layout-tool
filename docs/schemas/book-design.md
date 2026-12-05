@@ -130,12 +130,12 @@ _No fixed properties._
 
 <!-- generated:start -->
 
-| Field | Type     | Required | Default | Constraint       | Notes |
-| ----- | -------- | -------- | ------- | ---------------- | ----- |
-| `1`   | `string` | yes      |         | `^#[0-9a-f]{6}$` |       |
-| `2`   | `string` | yes      |         | `^#[0-9a-f]{6}$` |       |
-| `3`   | `string` | yes      |         | `^#[0-9a-f]{6}$` |       |
-| `4`   | `string` | yes      |         | `^#[0-9a-f]{6}$` |       |
+| Field | Type     | Required | Default | Constraint          | Notes |
+| ----- | -------- | -------- | ------- | ------------------- | ----- |
+| `1`   | `string` | yes      |         | `^#[0-9a-fA-F]{6}$` |       |
+| `2`   | `string` | yes      |         | `^#[0-9a-fA-F]{6}$` |       |
+| `3`   | `string` | yes      |         | `^#[0-9a-fA-F]{6}$` |       |
+| `4`   | `string` | yes      |         | `^#[0-9a-fA-F]{6}$` |       |
 
 <!-- generated:end -->
 

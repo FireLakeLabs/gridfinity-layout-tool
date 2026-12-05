@@ -7,12 +7,13 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 // The default `ajv` entry only knows draft-07; the schemas declare 2020-12.
 import Ajv from 'ajv/dist/2020';
 import type { ErrorObject, ValidateFunction } from 'ajv';
 import addFormats from 'ajv-formats';
 
-export const SCHEMA_DIR = join(process.cwd(), 'public/schema');
+export const SCHEMA_DIR = fileURLToPath(new URL('../../public/schema', import.meta.url));
 
 import {
   BOOK_DESIGN_TYPE,

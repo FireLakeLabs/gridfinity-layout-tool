@@ -107,7 +107,7 @@ function hasExteriorCorner(exterior: CavityCorners['exterior']): boolean {
  * edges so override displacement can't inflate the span used for fillet
  * clamping or clearance checks.
  */
-function cavitySpan(corners: CavityCorners): { cavW: number; cavD: number } {
+export function cavitySpan(corners: CavityCorners): { cavW: number; cavD: number } {
   const { bl, br, tr, tl } = corners;
   return {
     cavW: Math.min(br[0] - bl[0], tr[0] - tl[0]),

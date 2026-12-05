@@ -74,9 +74,14 @@ export function generateBookSchema() {
   bounds(bookArtDecorationSchema.shape.sizeMm, { maximum: 'BOOK_ART_MAX_MM' });
   bounds(bookBinSchema.shape.label, { maxLength: 'CONSTRAINTS.LABEL_MAX_LENGTH' });
   for (const [id, schema] of Object.entries(definitions)) metadata.add(schema, { id });
+  const schema = z.toJSONSchema(bookFileSchema, { io: 'input', metadata });
+  // JSON Schema patterns omit the JavaScript RegExp flags.
+  for (const property of Object.values(schema.$defs?.BookColors.properties ?? {})) {
+    if (typeof property === 'object') property.pattern = '^#[0-9a-fA-F]{6}$';
+  }
   return {
     $id: BOOK_FILE_SCHEMA_ID,
     title: 'Gridfinity book box design or series',
-    ...z.toJSONSchema(bookFileSchema, { io: 'input', metadata }),
+    ...schema,
   };
 }

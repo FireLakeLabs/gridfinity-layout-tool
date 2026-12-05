@@ -69,6 +69,8 @@ pnpm run test:coverage # Unit tests with coverage
 pnpm run test:e2e      # Playwright end-to-end tests
 ```
 
+For the Book box CLI, run `pnpm run --silent gridfinity -- --help`. See the [CLI guide](scripts/cli/GUIDE.md) for the design loop.
+
 ## Self-Hosting
 
 ```bash

@@ -17,6 +17,10 @@ const MIN_RADIUS = 0.5;
 /** Clearance below the fillet so it never fully occupies the vertical space. */
 const HEIGHT_CLEARANCE = 0.1;
 
+export function filletProfileLeg(radius: number, height: number): number {
+  return Math.max(MIN_RADIUS, Math.min(radius, height - HEIGHT_CLEARANCE));
+}
+
 /**
  * Build a concave fillet profile in the XY plane.
  *
@@ -53,7 +57,7 @@ export function buildFilletProfile(
       .lineTo([depthSign * fallbackDepth, 0])
       .lineTo([0, -MIN_RADIUS])
       .close();
-  const safeR = Math.max(MIN_RADIUS, Math.min(radius, maxR));
+  const safeR = filletProfileLeg(radius, height);
   const effectiveDepth = depth ?? safeR;
 
   // Sagitta for a gentle concave curve on the hypotenuse.
