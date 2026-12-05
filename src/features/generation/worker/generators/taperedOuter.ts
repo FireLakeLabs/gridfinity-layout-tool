@@ -84,6 +84,54 @@ export function taperBandLevels(
     : curveLevels;
 }
 
+function sectionRect(
+  outerW: number,
+  outerD: number,
+  shrink: number,
+  left: number,
+  right: number,
+  front: number,
+  back: number
+) {
+  return {
+    ...safeSectionRect(
+      outerW - left - right - 2 * shrink,
+      outerD - front - back - 2 * shrink,
+      BOX_CORNER_RADIUS - shrink
+    ),
+    x: (left - right) / 2,
+    y: (front - back) / 2,
+  };
+}
+
+export function taperedInnerBounds(
+  outerW: number,
+  outerD: number,
+  wallHeight: number,
+  wallThickness: number,
+  taper: ResolvedTaper,
+  z: number
+) {
+  const levels = taperBandLevels(taper, wallHeight, wallThickness);
+  const upper = levels.findIndex((level) => level >= z);
+  const hi = upper < 0 ? levels[levels.length - 1] : levels[upper];
+  const lo = upper > 0 ? levels[upper - 1] : hi;
+  const fraction = hi > lo ? (z - lo) / (hi - lo) : 0;
+  const inset = (side: number) =>
+    taperInsetAt(taper, side, lo, wallHeight) * (1 - fraction) +
+    taperInsetAt(taper, side, hi, wallHeight) * fraction;
+  const { width, depth, x, y } = sectionRect(
+    outerW,
+    outerD,
+    wallThickness,
+    inset(taper.left),
+    inset(taper.right),
+    inset(taper.front),
+    inset(taper.back)
+  );
+  return { minX: x - width / 2, maxX: x + width / 2, minY: y - depth / 2, maxY: y + depth / 2 };
+}
+
 /**
  * The band sampler shared by every loft cut from one taper.
  *
@@ -94,10 +142,8 @@ export function taperBandLevels(
  */
 interface TaperSampler {
   /** `taper.bandHeight` clamped to the wall. */
-  readonly band: number;
   /** The shared z-nodes spanning the band, ascending. */
   readonly bandLevels: readonly number[];
-  readonly insetAt: (side: number, z: number) => number;
   readonly loft: (zs: readonly number[], shrink: number) => Shape3D;
 }
 
@@ -110,27 +156,22 @@ function taperSampler(
   offX: number,
   offY: number
 ): TaperSampler {
-  const band = Math.min(taper.bandHeight, wallHeight);
-
   const insetAt = (side: number, z: number): number => taperInsetAt(taper, side, z, wallHeight);
 
   // A rounded-rect section at height z, shrunk uniformly by `shrink` (0 for the
   // outer body, `wallThickness` for the inner cavity).
   const section = (z: number, shrink: number): Sketch => {
-    const il = insetAt(taper.left, z);
-    const ir = insetAt(taper.right, z);
-    const iFront = insetAt(taper.front, z);
-    const ib = insetAt(taper.back, z);
-    const { width, depth, radius } = safeSectionRect(
-      outerW - il - ir - 2 * shrink,
-      outerD - iFront - ib - 2 * shrink,
-      BOX_CORNER_RADIUS - shrink
+    const { width, depth, radius, x, y } = sectionRect(
+      outerW,
+      outerD,
+      shrink,
+      insetAt(taper.left, z),
+      insetAt(taper.right, z),
+      insetAt(taper.front, z),
+      insetAt(taper.back, z)
     );
-    // Asymmetric insets shift the section center; add the overhang recenter.
-    const cx = offX + (il - ir) / 2;
-    const cy = offY + (iFront - ib) / 2;
     return drawRoundedRectangle(width, depth, radius)
-      .translate(cx, cy)
+      .translate(offX + x, offY + y)
       .sketchOnPlane('XY', z) as Sketch;
   };
 
@@ -142,7 +183,7 @@ function taperSampler(
     return sections[0].loftWith(sections.slice(1), { ruled: true });
   };
 
-  return { band, bandLevels, insetAt, loft };
+  return { bandLevels, loft };
 }
 
 export function buildTaperedLofts(
@@ -155,7 +196,7 @@ export function buildTaperedLofts(
   offX: number,
   offY: number
 ): TaperedLofts {
-  const { bandLevels, insetAt, loft } = taperSampler(
+  const { bandLevels, loft } = taperSampler(
     outerW,
     outerD,
     wallHeight,
@@ -175,28 +216,15 @@ export function buildTaperedLofts(
       wallThickness
     )
   );
-  // Same arithmetic as `section`, at the cavity's lowest level.
-  const zNarrow = wallThickness;
-  const nl = insetAt(taper.left, zNarrow);
-  const nr = insetAt(taper.right, zNarrow);
-  const nf = insetAt(taper.front, zNarrow);
-  const nb = insetAt(taper.back, zNarrow);
-  const { width: nw, depth: nd } = safeSectionRect(
-    outerW - nl - nr - 2 * wallThickness,
-    outerD - nf - nb - 2 * wallThickness,
-    BOX_CORNER_RADIUS - wallThickness
-  );
-  const ncx = offX + (nl - nr) / 2;
-  const ncy = offY + (nf - nb) / 2;
-
+  const inner = taperedInnerBounds(outerW, outerD, wallHeight, wallThickness, taper, wallThickness);
   return {
     outer,
     cavity,
     narrowestInner: {
-      minX: ncx - nw / 2,
-      maxX: ncx + nw / 2,
-      minY: ncy - nd / 2,
-      maxY: ncy + nd / 2,
+      minX: inner.minX + offX,
+      maxX: inner.maxX + offX,
+      minY: inner.minY + offY,
+      maxY: inner.maxY + offY,
     },
   };
 }

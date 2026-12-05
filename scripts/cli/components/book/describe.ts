@@ -236,7 +236,7 @@ export async function describeBook() {
       'The JSON schema marks required fields and supplies file defaults. Designer defaults describe a newly created design.',
       'Templates are presets. Copy the returned text styles and jacket values into structure; preserve your own lettering strings.',
       'Half pockets halve the pitch and allow half-unit bins. Whole pockets require integer bin positions and footprints. Bin footprints cannot overlap or extend past the grid, and bin height cannot exceed the book height.',
-      'Validate a filled design to see each matching bin’s inside width, depth and height in contents.bins[].insideMm.',
+      'Validate a filled design to see each matching bin’s opening, floor spans, height and obstructions in contents.bins[].insideMm.',
       'Closure magnets and the snap latch are independent. Pocket magnets use 6x2 magnets and follow the Gridfinity magnet lattice.',
       'Inlays must fit their face, avoid features and other inlays, and meet minimum line width. Assign a different toolhead from the host for a contrasting inlay.',
       'The first layer prints inlays before their hosts. Reusing the same tools across different hosts can create an ordering conflict.',

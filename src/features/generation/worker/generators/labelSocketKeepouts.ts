@@ -59,6 +59,37 @@ export function planLabelSocketKeepouts(
   });
 }
 
+type LabelTabLayout = NonNullable<ReturnType<typeof planLabelTabLayout>>;
+
+function shelfBounds(
+  { dims, anchor }: LabelTabLayout['plannedRows'][number],
+  slot: LabelTabLayout['plannedRows'][number]['slots'][number]
+) {
+  const otherY = slot.positionY + (anchor === 'back' ? -dims.tabDepth : dims.tabDepth);
+  return {
+    x0: slot.tabXStart,
+    x1: slot.tabXStart + slot.tabWidth,
+    y0: Math.min(slot.positionY, otherY),
+    y1: Math.max(slot.positionY, otherY),
+  };
+}
+
+/** Includes the full support so a block using the shelf footprint clears every gusset. */
+export function planLabelShelfEnvelopes(
+  params: BinParams,
+  innerW: number,
+  innerD: number,
+  interiorHeight: number
+) {
+  if (!params.label.enabled || isPartialMask(params.cellMask)) return [];
+  const layout = planLabelTabLayout(params, innerW, innerD, interiorHeight, params.wallThickness);
+  if (!layout) return [];
+  const { shelfTopZ, tabHeight } = layout.dims;
+  return layout.plannedRows.flatMap((row) =>
+    row.slots.map((slot) => ({ ...shelfBounds(row, slot), bottomZ: shelfTopZ - tabHeight }))
+  );
+}
+
 /**
  * The air above a tab held below the interior ceiling. The fillet climbs to that
  * ceiling, so a corner rounded under the tab would stand proud of it by the
@@ -79,7 +110,7 @@ export function planLabelShelfKeepouts(
   if (!params.label.enabled || isPartialMask(params.cellMask)) return [];
   const layout = planLabelTabLayout(params, innerW, innerD, interiorHeight, wallThickness);
   if (!layout) return [];
-  const { shelfTopZ, tabDepth } = layout.dims;
+  const { shelfTopZ } = layout.dims;
   const ceilingMm = interiorHeight + labelShelfCollarMm(params);
   const highest = defaultLabelShelfTopMm(
     ceilingMm,
@@ -92,13 +123,16 @@ export function planLabelShelfKeepouts(
   const reach = 0.75 * Math.min(wallThickness, params.compartments.thickness);
   return layout.plannedRows.flatMap((planned) => {
     const towardBack = planned.anchor === 'back';
-    return planned.slots.map((slot) => ({
-      x0: slot.tabXStart - (slot.touchesLeft ? reach : 0),
-      x1: slot.tabXStart + slot.tabWidth + (slot.touchesRight ? reach : 0),
-      y0: towardBack ? slot.positionY - tabDepth : slot.positionY - reach,
-      y1: towardBack ? slot.positionY + reach : slot.positionY + tabDepth,
-      z0: shelfTopZ,
-    }));
+    return planned.slots.map((slot) => {
+      const shelf = shelfBounds(planned, slot);
+      return {
+        x0: shelf.x0 - (slot.touchesLeft ? reach : 0),
+        x1: shelf.x1 + (slot.touchesRight ? reach : 0),
+        y0: shelf.y0 - (towardBack ? 0 : reach),
+        y1: shelf.y1 + (towardBack ? reach : 0),
+        z0: shelfTopZ,
+      };
+    });
   });
 }
 

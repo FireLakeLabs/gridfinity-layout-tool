@@ -2,6 +2,18 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { unzipSync } from 'fflate';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  DoubleSide,
+  Mesh,
+  MeshBasicMaterial,
+  Raycaster,
+  Vector3,
+} from 'three';
+import { parseSTL } from '@/shared/generation/stlParser';
+import { loadBookFile } from './book';
+import { buildBookDesignMesh } from './book/mesh';
 import en from '@/i18n/locales/en';
 import { exportBin } from '@/features/generation/worker/generators/binGenerator';
 import { parseDesignJSON } from '@/features/bin-designer/utils/designJson';
@@ -26,8 +38,6 @@ it('dispatches a standalone bin through the app validator, generator and exporte
       bins: [
         {
           sizeMm: { x: 83.5, y: 83.5, z: 25.4 },
-          insideMm: { width: 81.1, depth: 81.1, height: 13.3 },
-          compartments: [{ id: 0, insideMm: { width: 81.1, depth: 81.1, height: 13.3 } }],
           mesh: { quality: 'exact', triangleCount: expect.any(Number) },
         },
       ],
@@ -77,19 +87,32 @@ it('reports dropped shelf captions and the real divided cavity in the guide desi
     if (!example) throw new Error('Missing fastener sorter example');
     await writeFile(path, JSON.stringify(example));
     const [roomy] = (await validate([path], { mesh: true })).bins;
-    expect(roomy).toMatchObject({
-      compartments: [
-        { id: 0, insideMm: { width: 39.75, depth: 81.1, height: 27.3 } },
-        { id: 1, insideMm: { width: 39.75, depth: 81.1, height: 27.3 } },
-      ],
-      warnings: [expect.any(String)],
-    });
+    expect(roomy).toMatchObject({ warnings: [{ message: expect.any(String) }] });
+    const bay = getFit(roomy, 0);
+    const stl = await exportedMesh(path, dir);
+    const floorZ = firstHit(stl, [-20, 0, 100], [0, 0, -1]).z;
+    const floorEdges = rayHits(stl, [-20, 0, floorZ + 0.05], [0, 1, 0], [0, -1, 0]);
+    const throatEdges = rayHits(stl, [-20, 0, 34.4], [0, 1, 0], [0, -1, 0]);
+    if (bay.belowLip === null) throw new Error('Missing lip support height');
+    const supportStart = floorZ + bay.belowLip;
+    const beforeLip = firstHit(stl, [-20, 0, supportStart - 0.05], [0, -1, 0]).y;
+    const atLip = firstHit(stl, [-20, 0, supportStart + 0.1], [0, -1, 0]).y;
+    expect(beforeLip).toBeCloseTo(floorEdges[1].y, 2);
+    expect(atLip).toBeGreaterThan(beforeLip);
+    const shelfEdge = firstHit(stl, [-20, 0, 33.4], [0, 1, 0]).y;
+    expect(bay.floor?.depth).toBeCloseTo(floorEdges[0].y - floorEdges[1].y, 2);
+    expect(bay.opening?.depth).toBeCloseTo(throatEdges[0].y - throatEdges[1].y, 2);
+    expect(bay.shelf?.clearDepth).toBeCloseTo(shelfEdge - throatEdges[1].y, 1);
+    const supportZ = firstHit(stl, [-20, 40.45, floorZ + 0.05], [0, 0, 1]).z;
+    expect(bay.shelf?.heightUnder).toBeCloseTo(supportZ - floorZ, 0);
+    expect(bay.obstructions).toEqual(
+      expect.arrayContaining(['stacking lip', 'label shelf and supports'])
+    );
     example.params.label.depth = 8;
-    example.params.compartments.floorRaises = [null, 5];
+    example.params.compartments.floorRaises = [null, 22];
     await writeFile(path, JSON.stringify(example));
     const [shallow] = (await validate([path], { mesh: true })).bins;
     expect(shallow).toMatchObject({
-      compartments: [expect.any(Object), { id: 1, insideMm: { height: 22.3 } }],
       mesh: { quality: 'exact' },
       warnings: expect.arrayContaining([
         {
@@ -102,7 +125,113 @@ it('reports dropped shelf captions and the real divided cavity in the guide desi
         },
       ]),
     });
+    const raisedMesh = await exportedMesh(path, dir);
+    const raisedFloor = firstHit(raisedMesh, [20, 0, 100], [0, 0, -1]).z;
+    const raised = getFit(shallow, 1);
+    expect(getFit(roomy, 1).height - raised.height).toBeCloseTo(raisedFloor - floorZ, 2);
+    expect(raised.shelf).toMatchObject({ heightUnder: 0, reachesFloor: true });
+
+    const compact = (await componentNamed('bin').describe()) as { examples: { labelled: unknown } };
+    await expect(componentNamed('bin').load(compact.examples.labelled)).resolves.toHaveProperty(
+      'kind',
+      'bin'
+    );
+
+    await writeFile(
+      path,
+      JSON.stringify({
+        ...example,
+        params: {
+          ...example.params,
+          label: { ...example.params.label, enabled: false },
+          compartments: { ...example.params.compartments, floorRaises: undefined },
+          overhang: {
+            left: 8,
+            right: 0,
+            front: 0,
+            back: 0,
+            taper: { profile: 'chamfer', bandHeight: 12, left: 8, right: 0, front: 0, back: 0 },
+          },
+        },
+      })
+    );
+    const [tapered] = (await validate([path], { mesh: true })).bins;
+    const taperMesh = await exportedMesh(path, dir);
+    const taperFloor = firstHit(taperMesh, [-25, 0, 100], [0, 0, -1]).z;
+    const floorSides = rayHits(taperMesh, [-25, 0, taperFloor + 0.01], [1, 0, 0], [-1, 0, 0]);
+    const upperSides = rayHits(taperMesh, [-25, 0, 20], [1, 0, 0], [-1, 0, 0]);
+    const taperFit = getFit(tapered, 0);
+    expect(taperFit.floor?.width).toBeCloseTo(floorSides[0].x - floorSides[1].x, 1);
+    expect(taperFit.floor?.width).toBeLessThan(upperSides[0].x - upperSides[1].x);
+    expect(taperFit.obstructions).toContain('wall taper');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
-}, 60_000);
+}, 120_000);
+
+type Point = readonly [number, number, number];
+type Fit = {
+  opening: { width: number; depth: number } | null;
+  floor: { width: number; depth: number } | null;
+  shelf: { clearDepth: number; heightUnder: number } | null;
+  height: number;
+  belowLip: number | null;
+  obstructions: string[];
+};
+
+function getFit(bin: unknown, id: number) {
+  const compartment = (bin as { compartments: { id: number; insideMm: Fit }[] }).compartments.find(
+    (item) => item.id === id
+  );
+  if (!compartment) throw new Error(`Missing compartment ${id}`);
+  return compartment.insideMm;
+}
+
+function triangleMesh(vertices: Float32Array, indices?: Uint32Array) {
+  const geometry = new BufferGeometry().setAttribute('position', new BufferAttribute(vertices, 3));
+  if (indices) geometry.setIndex(new BufferAttribute(indices, 1));
+  return new Mesh(geometry, new MeshBasicMaterial({ side: DoubleSide }));
+}
+
+async function exportedMesh(path: string, output: string) {
+  const result = await exportDesign([path], { output, format: 'stl' });
+  const stl = await readFile(result.bins[0].files[0].path);
+  const parsed = parseSTL(Uint8Array.from(stl).buffer);
+  if (!parsed.ok) throw new Error('Invalid exported STL');
+  return triangleMesh(parsed.value.vertices);
+}
+
+function firstHit(mesh: Mesh, origin: Point, direction: Point) {
+  const hit = new Raycaster(new Vector3(...origin), new Vector3(...direction)).intersectObject(
+    mesh
+  )[0];
+  if (!hit) throw new Error(`Missing surface from ${origin} toward ${direction}`);
+  return hit.point;
+}
+
+function rayHits(mesh: Mesh, origin: Point, ...directions: Point[]) {
+  return directions.map((direction) => firstHit(mesh, origin, direction));
+}
+
+it('measures the rim and floor of a generated Book box bin', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'gridfinity-book-bin-fit-'));
+  try {
+    const path = join(dir, 'book.json');
+    const described = (await componentNamed('book').describe()) as { examples: { full: unknown } };
+    await writeFile(path, JSON.stringify(described.examples.full));
+    const report = await validate([path], { mesh: true, 'no-cache': true });
+    const [printed] = (report.books[0] as unknown as { contents: { bins: { insideMm: Fit }[] } })
+      .contents.bins;
+    const [{ structure }] = (await loadBookFile(path)).books;
+    const { bins } = await buildBookDesignMesh(structure, { noCache: true });
+    const mesh = triangleMesh(bins[0].mesh.vertices, bins[0].mesh.indices);
+    const floorZ = firstHit(mesh, [0, 0, 100], [0, 0, -1]).z;
+    const [floorRight, floorLeft] = rayHits(mesh, [0, 0, floorZ + 0.05], [1, 0, 0], [-1, 0, 0]);
+    const [rimRight, rimLeft] = rayHits(mesh, [0, 0, 27.4], [1, 0, 0], [-1, 0, 0]);
+    expect(printed.insideMm.floor?.width).toBeCloseTo(floorRight.x - floorLeft.x, 2);
+    expect(printed.insideMm.opening?.width).toBeCloseTo(rimRight.x - rimLeft.x, 2);
+    expect(printed.insideMm.opening?.width).toBeLessThan(floorRight.x - floorLeft.x);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 120_000);

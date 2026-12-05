@@ -219,14 +219,23 @@ margin take up some of the shelf. If a caption cannot fit at the allowed text
 size, validation names it. Increase shelf depth, use a narrower font, shorten
 the caption, or allow a smaller text size. Confirm legibility in an exact render.
 
-Read insideMm for the main cavity and compartments[].insideMm for each bay
-by cell ID. Width and depth reflect the inner walls and divider layout.
-Height measures from the floor to the nominal usable opening and includes
-floor raises in individual bays. For Book boxes, contents.bins[].insideMm
-reports the same dimensions for each matching bin. Check local obstructions
-such as shelves, scoops, rounded corners, tilted dividers and lids in the
-render before promising a tight fit. Null dimensions indicate that a single
-span or floor height cannot describe the shape.
+Read insideMm on the main cavity, each compartment by cell ID, or each
+matching bin in contents.bins. All values are in mm.
+
+- **opening** is the width and depth through the narrowest part of the rim,
+  including the stacking lip. **floor** reports spans at the compartment
+  floor after wall taper and floor raises. The two can have different centres.
+- **height** runs from the floor to the usable ceiling. **belowLip** gives
+  the height before the lip support starts narrowing the walls.
+- **shelf.clearDepth** gives the straight-in depth beside all label shelves
+  after allowing for the opening and floor. **shelf.heightUnder** gives the
+  height clear of every support across the shelf footprint. It can be zero
+  when a raised floor meets the support, which sets **shelf.reachesFloor**.
+- **dropIn** gives the common opening and floor spans with the shelf projection
+  removed. It describes straight spans with rounded corners. Leave clearance
+  for a rigid object and check the listed **obstructions**. Divided bins use
+  each bay's result. Null means a single value cannot describe the geometry
+  or that an obstruction prevents giving a simple drop-in span.
 
 ## Fit Kit and assembly
 

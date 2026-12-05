@@ -39,6 +39,12 @@ export const bin: ComponentType = {
   defaultViews: ['bin', 'top', 'bottom'],
   renderEdges: true,
   async describe(fullSchema) {
+    const minimal = JSON.parse(await readFile(example, 'utf8')) as {
+      type: string;
+      version: string;
+      name: string;
+      params: Record<string, unknown>;
+    };
     return {
       kind: 'bin',
       ...(fullSchema ? { schema: readSchema(BIN_DESIGN_SCHEMA_FILE) } : {}),
@@ -51,8 +57,34 @@ export const bin: ComponentType = {
         labels:
           'Enable label, then set compartments.compartmentTexts indexed by cell ID. Use label.textStyle for engraving and sizing.',
       },
-      fit: 'validate reports insideMm for the cavity and compartments[].insideMm for each divider bay.',
-      examples: { minimal: JSON.parse(await readFile(example, 'utf8')) as unknown },
+      fit: 'validate reports insideMm for the cavity and each bay, with the lip opening, floor spans after wall taper, shelf clearance and marked obstructions.',
+      examples: {
+        minimal,
+        labelled: {
+          ...minimal,
+          name: 'Divided labels',
+          params: {
+            ...minimal.params,
+            height: 5,
+            compartments: {
+              cols: 2,
+              rows: 1,
+              thickness: 1.6,
+              cells: [0, 1],
+              compartmentTexts: ['M3', 'M4'],
+            },
+            label: {
+              enabled: true,
+              support: 'solid',
+              depth: 14,
+              width: 100,
+              alignment: 'center',
+              edges: 'back',
+              textStyle: { mode: 'engrave', depth: 0.6 },
+            },
+          },
+        },
+      },
       scope: 'Renders and exports the bin body. Companion parts require the web app.',
     };
   },
@@ -108,7 +140,10 @@ export const bin: ComponentType = {
                 bedMm: bed,
                 fits,
                 warnings: [
-                  'Outputs cover the bin body only. Use the app for companion parts or split exports.',
+                  {
+                    message:
+                      'Outputs cover the bin body only. Use the app for companion parts or split exports.',
+                  },
                   ...(await binLabelWarnings(params, dim)),
                 ],
               },

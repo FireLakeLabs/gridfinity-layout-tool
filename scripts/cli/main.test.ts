@@ -18,15 +18,16 @@ import { writeTestProfiles } from './slice/testProfiles';
 const root = resolve(import.meta.dirname, '../..');
 const guide = await readFile(join(import.meta.dirname, 'GUIDE.md'), 'utf8');
 const loop = /\x60\x60\x60sh\n([\s\S]*?)\n\x60\x60\x60/.exec(guide)?.[1] ?? '';
-const examples = [...guide.matchAll(/\x60\x60\x60json\n([\s\S]*?)\n\x60\x60\x60/g)]
-  .map(([, json]) => ({ name: (JSON.parse(json) as { name: string }).name, json }))
-  .filter(({ name }) => name !== 'Fastener sorter');
+const examples = [...guide.matchAll(/```json\n([\s\S]*?)\n```/g)].map(([, json]) => {
+  const { name, type } = JSON.parse(json) as { name: string; type: string };
+  return { name, json, kind: type === 'gridfinity-bin-design' ? 'bin' : 'book' };
+});
 let directory: string;
 let profiles: string;
 
 beforeAll(async () => {
   expect(loop).toContain('gridfinity slice-check');
-  expect(examples.map(({ name }) => name)).toEqual(['Fasteners', 'Seeds']);
+  expect(examples.map(({ name }) => name)).toEqual(['Fasteners', 'Seeds', 'Fastener sorter']);
   directory = await mkdtemp(join(tmpdir(), 'gridfinity-main-test-'));
   profiles = join(directory, 'profiles');
   await mkdir(profiles);
@@ -51,7 +52,7 @@ function run(args: string[], cwd = root) {
   };
 }
 
-function decodePng(png: Buffer) {
+function decodePng(png: Buffer, colorful = true) {
   expect(png.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
   const width = png.readUInt32BE(16);
   const height = png.readUInt32BE(20);
@@ -79,21 +80,21 @@ function decodePng(png: Buffer) {
       }
     }
   }
-  expect(chromaticPixels).toBeGreaterThan(width * height * 0.01);
+  if (colorful) expect(chromaticPixels).toBeGreaterThan(width * height * 0.01);
 }
 
+type RenderedDesign = {
+  cacheHit: boolean;
+  images: { path: string; views: { view: string; pose: string }[] }[];
+};
+type ExportedDesign = { cacheHit: boolean; files: { path: string; triangleCount: number }[] };
 type RenderResult = {
   ok: true;
-  result: {
-    books: {
-      cacheHit: boolean;
-      images: { path: string; views: { view: string; pose: string }[] }[];
-    }[];
-  };
+  result: { books: RenderedDesign[]; bins: RenderedDesign[] };
 };
 type ExportResult = {
   ok: true;
-  result: { books: { cacheHit: boolean; files: { path: string; triangleCount: number }[] }[] };
+  result: { books: ExportedDesign[]; bins: ExportedDesign[] };
 };
 
 async function verifyRenderAndExportAssignments(design: string, cache: string, file: string) {
@@ -131,7 +132,7 @@ async function verifyRenderAndExportAssignments(design: string, cache: string, f
 
 it.each(examples)(
   'runs the guide loop for $name',
-  async ({ name, json }) => {
+  async ({ name, json, kind }) => {
     const design = join(directory, `${name}.json`);
     const output = join(directory, name);
     const cache = join(directory, `${name}-cache`);
@@ -141,6 +142,7 @@ it.each(examples)(
       env: {
         ...process.env,
         DESIGN: design,
+        KIND: kind,
         OUT: output,
         PROFILES: profiles,
         SLICER_COMMAND: join(directory, 'missing-slicer'),
@@ -156,24 +158,27 @@ it.each(examples)(
     async function result(file: string): Promise<string> {
       return readFile(join(output, `${file}.json`), 'utf8');
     }
-    expect(JSON.parse(await result('describe'))).toMatchObject({ ok: true });
+    expect(JSON.parse(await result('describe'))).toMatchObject({ ok: true, result: { kind } });
     expect(JSON.parse(await result('validate'))).toMatchObject({
       ok: true,
-      result: { kind: 'book' },
+      result: { kind },
     });
     const render = JSON.parse(await result('render')) as RenderResult;
-    const book = render.result.books[0];
+    const collection = kind === 'bin' ? 'bins' : 'books';
+    const book = render.result[collection][0];
     expect(book.cacheHit).toBe(false);
     expect(book.images).toHaveLength(1);
     expect(book.images[0].views.map(({ view }) => view)).toEqual(
       name === 'Seeds'
         ? ['closed', 'closed:bottom', 'open', 'plate', 'plate']
-        : ['closed', 'closed:bottom', 'open', 'plate']
+        : kind === 'bin'
+          ? ['bin', 'top', 'bottom']
+          : ['closed', 'closed:bottom', 'open', 'plate']
     );
     const sheet = await readFile(book.images[0].path);
-    decodePng(sheet);
-    const exported = (JSON.parse(await result('export')) as ExportResult).result.books[0];
-    expect(exported.cacheHit).toBe(true);
+    decodePng(sheet, kind === 'book');
+    const exported = (JSON.parse(await result('export')) as ExportResult).result[collection][0];
+    expect(exported.cacheHit).toBe(kind === 'book');
     expect(exported.files[0].triangleCount).toBeGreaterThan(0);
     expect((await readFile(exported.files[0].path)).subarray(0, 2).toString()).toBe('PK');
     const slice = JSON.parse(await result('slice')) as unknown;
@@ -273,7 +278,7 @@ it('reports bad render and slice-check input as JSON user errors', async () => {
   expect(await readdir(directory)).not.toContain('bad-output');
 }, 30_000);
 
-it('lists registered cameras by component and avoids the Node browser storage warning', () => {
+it('lists registered cameras by component', () => {
   expect(run(['render', '--help'])).toMatchObject({
     code: 0,
     json: {
@@ -288,6 +293,14 @@ it('lists registered cameras by component and avoids the Node browser storage wa
         },
       },
     },
+    stderr: '',
+  });
+});
+
+it('validates a bin without reading Node browser storage', () => {
+  expect(run(['validate', 'docs/schemas/examples/bin-design-minimal.json'])).toMatchObject({
+    code: 0,
+    json: { ok: true, result: { kind: 'bin' } },
     stderr: '',
   });
 });

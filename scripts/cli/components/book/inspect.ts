@@ -2,6 +2,7 @@ import {
   BOOK_BIN_MAGNET_ID,
   BOOK_HINGE_PIN_DIAMETER_MM,
   BOOK_INLAY_MIN_CAP_HEIGHT_MM,
+  BOOK_INLAY_MIN_LINE_MM,
 } from '@/shared/constants/bookFit';
 import { BOOK_TEXT_ROLES, bookSpineLabel } from '@/shared/types/book';
 import { bookMagnetSize } from '@/shared/utils/bookSettings';
@@ -123,7 +124,7 @@ export async function inspectBook(book: ResolvedBookDesign, bed: BookBedSize) {
     let message =
       typeof issue === 'string'
         ? warningMessages[issue]
-        : `Glyph "${issue.glyph}" cannot print at this size`;
+        : `Glyph "${issue.glyph}" cannot print at this size. Increase cap height or choose an upright font with strokes at least ${BOOK_INLAY_MIN_LINE_MM} mm wide.`;
     if (issue === 'capHeight' && text) {
       message = `Cap height ${text.capHeightMm} mm is below the ${BOOK_INLAY_MIN_CAP_HEIGHT_MM} mm minimum by ${mm(BOOK_INLAY_MIN_CAP_HEIGHT_MM - text.capHeightMm)} mm.`;
     } else if (issue === 'fit' && measured) {

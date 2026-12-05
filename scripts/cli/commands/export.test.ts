@@ -64,8 +64,8 @@ it('matches the app export for a decorated and filled design', async () => {
     mesh: { quality: 'draft' },
     contents: {
       bins: [
-        { id: first.id, insideMm: { width: 39.1, depth: 60.1, height: 20.3 } },
-        { id: second.id, insideMm: { width: 39.1, depth: 60.1, height: 20.3 } },
+        { id: first.id, insideMm: { floor: { width: 39.1, depth: 60.1 }, height: 20.3 } },
+        { id: second.id, insideMm: { floor: { width: 39.1, depth: 60.1 }, height: 20.3 } },
       ],
     },
   });
@@ -419,7 +419,10 @@ it('fails exact validation when a requested glyph is omitted', async () => {
     exitCode: 1,
     output: {
       errors: [
-        { path: '/structure/text/title/text', message: expect.stringContaining('Glyph "W"') },
+        {
+          path: '/structure/text/title/text',
+          message: expect.stringMatching(/Glyph "W".*Increase cap height.*upright font.*0\.6 mm/),
+        },
       ],
       result: { books: [{ mesh: { skipped: 'lettering' } }] },
     },
