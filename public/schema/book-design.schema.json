@@ -584,6 +584,9 @@
           "type": "string",
           "const": "art"
         },
+        "acceptedDetailLoss": {
+          "type": "boolean"
+        },
         "sizeMm": {
           "type": "number",
           "minimum": 1,

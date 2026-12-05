@@ -16,6 +16,7 @@ export interface RepairPreview {
   report: BookArtRepairReport;
   accept: () => void;
   larger?: () => void;
+  fidelityRejected?: boolean;
 }
 
 interface BookArtworkRepairDialogProps {
@@ -46,7 +47,14 @@ export function BookArtworkRepairDialog({
             </div>
           ))}
         </div>
-        <p>{summary}</p>
+        <p>
+          {reviewRepair.fidelityRejected
+            ? t('bookBox.jacket.rejectedDetails', {
+                before: reviewRepair.report.outlinesBefore,
+                after: reviewRepair.report.outlinesAfter,
+              })
+            : summary}
+        </p>
         <ul className="mt-2 list-disc ps-5">
           {reviewRepair.report.removed.map(({ kind, shape, hole, xMm, yMm }) => (
             <li key={`${shape}:${hole ?? 0}`}>
@@ -69,7 +77,7 @@ export function BookArtworkRepairDialog({
             {t('bookBox.jacket.largerArt')}
           </Button>
         )}
-        <Button onClick={reviewRepair.accept}>{t('common.apply')}</Button>
+        <Button onClick={reviewRepair.accept}>{t('bookBox.jacket.useAnyway')}</Button>
       </Dialog.Footer>
     </Dialog.Root>
   );

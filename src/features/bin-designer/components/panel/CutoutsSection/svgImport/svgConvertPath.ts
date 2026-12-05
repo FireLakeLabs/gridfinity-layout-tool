@@ -17,7 +17,7 @@ import { SVGPathData, SVGPathDataTransformer } from 'svg-pathdata';
 import type { SVGCommand } from 'svg-pathdata';
 import { SVGPathData as SVGPathDataEnum } from 'svg-pathdata';
 import type { PathPoint } from '@/features/bin-designer/types';
-import { MAX_CUTOUT_HOLES } from '@/features/bin-designer/types';
+import { MAX_CUTOUT_HOLES } from '@/features/bin-designer/types/cutout';
 import type { ParsedCutoutSpec } from './types';
 import { transformPoint, type Matrix } from '@/shared/utils/svg';
 import { MAX_SVG_SHAPES, type ViewBox } from './types';

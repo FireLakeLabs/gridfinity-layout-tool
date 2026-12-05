@@ -154,12 +154,12 @@ export function proxyIndices(points: readonly Pt[], tol: number, maxSpan: number
 
 /** Uniform grid over a polygon's edges, so each edge only meets its neighbours. */
 export class EdgeGrid {
-  private readonly cells = new Map<number, number[]>();
-  private readonly seen: Int32Array;
-  private visit = 0;
-  private readonly originX: number;
-  private readonly originY: number;
-  private readonly size: number;
+  declare private readonly cells: Map<number, number[]>;
+  declare private readonly seen: Int32Array;
+  declare private visit: number;
+  declare private readonly originX: number;
+  declare private readonly originY: number;
+  declare private readonly size: number;
 
   /**
    * Cells are at least `minCell`, and otherwise as small as the typical
@@ -168,6 +168,8 @@ export class EdgeGrid {
    * 8 pieces per edge overall.
    */
   constructor(poly: readonly Pt[], minCell: number) {
+    this.cells = new Map();
+    this.visit = 0;
     const n = poly.length;
     let minX = Infinity;
     let minY = Infinity;

@@ -23,7 +23,7 @@ import { DEFAULT_BED } from '../core/component';
 
 export const command: Command = {
   usage:
-    'gridfinity preset illustrated <picture.svg> --title <title> --color <#rrggbb> --output <design.json> [--subtitle TEXT] [--size CxRxU] [--dark-title] [--no-repair]',
+    'gridfinity preset illustrated <picture.svg> --title <title> --color <#rrggbb> --output <design.json> [--subtitle TEXT] [--size CxRxU] [--dark-title] [--no-repair] [--accept-detail-loss]',
   summary:
     'Build a Book box design with heavy cover and spine lettering and an outlined icon panel.',
   positionals: 2,
@@ -34,6 +34,7 @@ export const command: Command = {
     size: { type: 'string' },
     output: { type: 'string' },
     'dark-title': { type: 'boolean' },
+    'accept-detail-loss': { type: 'boolean' },
     'no-repair': { type: 'boolean' },
   },
   optionDescriptions: {
@@ -43,6 +44,7 @@ export const command: Command = {
     size: 'Columns x rows x height units. Default 3x4x4.',
     output: 'Path for a new Book box design JSON.',
     'dark-title': 'Use dark lettering for the cover and spine titles.',
+    'accept-detail-loss': 'Allow a print-checked repair that changes or removes source details.',
     'no-repair': 'Keep original outlines and reject undersized details.',
   },
   async run([preset, file], options) {
@@ -82,19 +84,34 @@ export const command: Command = {
     });
     const art = style.jacket.decorations.find((item) => item.kind === 'art');
     if (!art) throw new Error('Illustrated cover has no artwork');
-    const printable = printableBookArt(art.regions, art.sizeMm, options['no-repair'] !== true);
-    if (printable.issue) {
+    const repair = printableBookArt(art.regions, art.sizeMm, options['no-repair'] !== true);
+    const printable = repair.issue ? repair.candidate : repair;
+    if (!printable)
       userError(
-        printable.issue === 'fidelity'
-          ? 'The SVG could not be made printable at this size without losing important outlines or narrow details. Enlarge the panel or simplify the source SVG.'
-          : 'SVG outlines or gaps cannot print at this size. Enlarge the panel, simplify the SVG or enable repair.',
+        'SVG outlines or gaps cannot print at this size. Enlarge the panel, simplify the SVG or enable repair.',
+        file
+      );
+    const acceptedDetailLoss = Boolean(repair.issue || printable.repairReport.removed.length);
+    if (acceptedDetailLoss && options['accept-detail-loss'] !== true) {
+      const losses = printable.repairReport.removed.map(
+        ({ shape, hole, xMm, yMm }) =>
+          `shape ${shape}${hole === undefined ? '' : ` hole ${hole}`} near (${xMm}, ${yMm}) mm`
+      );
+      userError(
+        `The printable repair changes narrow details. Outlines: ${printable.repairReport.outlinesBefore} → ${printable.repairReport.outlinesAfter}.${losses.length ? ` Affected: ${losses.join('; ')}.` : ''} Use --accept-detail-loss or a larger panel.`,
         file
       );
     }
     const jacket = {
       ...style.jacket,
       decorations: style.jacket.decorations.map((item) =>
-        item === art ? { ...art, regions: printable.regions } : item
+        item === art
+          ? {
+              ...art,
+              regions: printable.regions,
+              ...(acceptedDetailLoss ? { acceptedDetailLoss } : {}),
+            }
+          : item
       ),
     };
     const structure = bookItemStructure({ ...plan.structure, ...style, jacket });
@@ -116,7 +133,7 @@ export const command: Command = {
       ),
       importedVertices: parsed.vertices,
       changedPercent: printable.changedPercent,
-      repair: printable.repairReport,
+      repair: { ...printable.repairReport, acceptedDetailLoss },
       sourceVertices: parsed.sourceVertices,
       report,
     };

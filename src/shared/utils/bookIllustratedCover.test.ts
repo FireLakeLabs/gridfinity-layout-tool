@@ -28,9 +28,9 @@ it('reserves outlined artwork and puts the spine header near the head', () => {
     ],
   });
   expect(style.jacket.decorations[0]).toMatchObject({ kind: 'panel', outlineMm: 3.2 });
-  expect(style.jacket.decorations[3]).toMatchObject({ face: 'spine', x: 50, turn: 90 });
-  expect(style.text.spineText.placement).toMatchObject({ x: 50, turn: 90 });
-  expect(style.text.spineText.placement?.y).toBeGreaterThan(style.jacket.decorations[3].y);
+  expect(style.jacket.decorations[3]).toMatchObject({ face: 'spine', x: 100, turn: 90 });
+  expect(style.text.spineText.placement).toMatchObject({ x: 0, turn: 90 });
+  expect(style.text.spineText.placement?.y).toBeLessThan(30);
   expect(style.toolheads).toMatchObject({ pageBlock: 2, lidPanel: 2 });
   const { issues } = planBookInlays(resolveBookPlan({ ...plan.structure, ...style }), measure);
   expect(issues).toEqual({});

@@ -178,7 +178,9 @@ export interface DesignerState {
   updateStructure: (partial: Partial<ItemStructure>) => void;
   updateEnvelope: (partial: Partial<ItemEnvelope>) => void;
   /** Edit a book box as one undoable step. A no-op unless `structure.kind` is 'book'. */
-  updateBook: (partial: Partial<BookStructure>) => void;
+  updateBook: (
+    partial: Partial<BookStructure> | ((current: BookStructure) => Partial<BookStructure>)
+  ) => void;
 
   // Workshop assembly actions (no-ops unless structure.kind is 'assembly')
   addAssemblyPart: (

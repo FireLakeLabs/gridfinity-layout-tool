@@ -42,7 +42,12 @@ export type BookMark = (typeof BOOK_MARKS)[number];
 
 export type BookDecoration = BookPlacement & { readonly toolhead: BookToolhead } & (
     | ({ readonly kind: 'text' } & BookLettering)
-    | { readonly kind: 'art'; readonly sizeMm: number; readonly regions: BookArtRegion[] }
+    | {
+        readonly kind: 'art';
+        readonly sizeMm: number;
+        readonly regions: BookArtRegion[];
+        readonly acceptedDetailLoss?: boolean;
+      }
     | BookPanelDecoration
     | { readonly kind: BookMark; readonly scale: number }
   );

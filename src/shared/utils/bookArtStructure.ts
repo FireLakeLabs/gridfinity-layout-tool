@@ -52,7 +52,8 @@ export function bookArtStructure(
 export function compareBookArtStructure(
   before: ReturnType<typeof bookArtStructure>,
   after: ReturnType<typeof bookArtStructure>,
-  pixelMm: number
+  pixelMm: number,
+  describeLoss = false
 ) {
   const counts = before.features.map(() => new Map<number, number>());
   for (let i = 0; i < before.labels.length; i++) {
@@ -69,18 +70,29 @@ export function compareBookArtStructure(
     const sameKind = hits.filter(([target]) => after.features[target - 1]?.kind === feature.kind);
     const total = hits.reduce((sum, [, count]) => sum + count, 0);
     const best = sameKind.at(0);
-    if (feature.kind === 'hole' && (counts[id - 1].get(0) ?? 0) > total * 0.2) return undefined;
-    if (!best || best[1] < total * 0.5) {
-      // Only tiny details can disappear. A hole spilling into the exterior,
-      // or a rim splitting into several pieces, is structural damage.
-      if (total * pixelMm ** 2 > 1.8) return undefined;
+    if (feature.kind === 'hole' && (counts[id - 1].get(0) ?? 0) > total * 0.2) {
+      if (!describeLoss) return undefined;
       removed.push(feature);
       continue;
     }
-    if (sameKind.slice(1).some(([, count]) => count > total * 0.12)) return undefined;
-    if ([...matches.values()].includes(best[0])) return undefined;
+    if (!best || best[1] < total * 0.5) {
+      // Only tiny details can disappear. A hole spilling into the exterior,
+      // or a rim splitting into several pieces, is structural damage.
+      if (!describeLoss && total * pixelMm ** 2 > 1.8) return undefined;
+      removed.push(feature);
+      continue;
+    }
+    if (
+      sameKind.slice(1).some(([, count]) => count > total * 0.12) ||
+      [...matches.values()].includes(best[0])
+    ) {
+      if (!describeLoss) return undefined;
+      removed.push(feature);
+      continue;
+    }
     matches.set(id, best[0]);
   }
+  if (describeLoss) return removed;
   if (matches.size !== after.features.length) return undefined;
   const parents = new Map(
     before.features.filter((f) => f.kind === 'shape').map((f) => [f.shape, f.id])

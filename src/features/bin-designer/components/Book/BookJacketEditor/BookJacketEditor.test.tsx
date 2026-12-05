@@ -76,7 +76,12 @@ it('renders only a generated path when SVG geometry is placed', async () => {
     return (
       <BookJacketEditor
         plan={plan}
-        updateBook={(changes) => setBook({ ...book, ...changes })}
+        updateBook={(changes) =>
+          setBook((current) => ({
+            ...current,
+            ...(typeof changes === 'function' ? changes(current) : changes),
+          }))
+        }
         onClose={() => {}}
         measurer={null}
         lettering={planBookInlays(plan, null)}
@@ -88,9 +93,13 @@ it('renders only a generated path when SVG geometry is placed', async () => {
   chooseSvg(svg('<desc>&lt;script id="imported-node"&gt;void 0&lt;/script&gt;</desc>' + rectangle));
   fireEvent.click(await screen.findByRole('button', { name: 'Place SVG on Front cover' }));
 
+  fireEvent.click(screen.getByRole('button', { name: 'Icon panel' }));
   const board = screen.getByRole('img', { name: 'Unfolded book jacket' });
+  await waitFor(() => expect(board.querySelectorAll('path')).toHaveLength(3));
   await waitFor(() => expect(board.querySelector('path')).toBeInTheDocument());
-  const path = board.querySelector('path');
+  const path = [...board.querySelectorAll('path')].find((node) =>
+    /^M[\d.]+ [\d.]+(?:L[\d.]+ [\d.]+){3}Z$/.test(node.getAttribute('d') ?? '')
+  );
   expect(path?.getAttribute('d')).toMatch(/^M[\d.]+ [\d.]+(?:L[\d.]+ [\d.]+){3}Z$/);
   expect(path).toHaveAttribute('fill-rule', 'evenodd');
   expect(board.querySelector('script, desc, #imported-node, [href]')).toBeNull();
@@ -129,7 +138,12 @@ it('adds an editable cover panel and offers it on both covers', () => {
     return (
       <BookJacketEditor
         plan={plan}
-        updateBook={(changes) => setBook({ ...book, ...changes })}
+        updateBook={(changes) =>
+          setBook((current) => ({
+            ...current,
+            ...(typeof changes === 'function' ? changes(current) : changes),
+          }))
+        }
         onClose={() => {}}
         measurer={null}
         lettering={planBookInlays(plan, null)}

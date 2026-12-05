@@ -49,23 +49,23 @@ export function illustratedBookCover(
   });
   const letter = (text: string, capHeightMm: number) => ({ text, capHeightMm, font }) as const;
   const onCover = (y: number) => ({ face: 'frontCover', x: 50, y, turn: 0 }) as const;
-  const onSpine = (start: number, length: number) =>
+  const onSpine = (x: number, start: number, length: number) =>
     ({
       face: 'spine',
-      x: 50,
+      x,
       y: Math.min(100, (100 * start) / Math.max(1, spine.height - length)),
       turn: 90,
     }) as const;
   const spineType = (text: string, cap: number, width: number) => {
-    const input = bookTypeOptions(plan, 'spineText', letter(text, cap), onSpine(0, 0), measurer);
+    const input = bookTypeOptions(plan, 'spineText', letter(text, cap), onSpine(0, 0, 0), measurer);
     if (typeof input === 'string') return null;
-    return planTypeBlock({ ...input.options, host: { width, depth: spine.width - 1 } }, measurer);
+    return planTypeBlock({ ...input.options, host: { width, depth: spine.width } }, measurer);
   };
   const inkLength = (type: ReturnType<typeof spineType>) => (type ? type.maxX - type.minX : 0);
   const headerLength = inkLength(spineType(label, 6, spine.height));
-  const titleStart = 3 + headerLength + 4;
+  const titleStart = 10;
   const spineSpace = spine.height - titleStart - 3;
-  let spineCap = capFor(spineTitle, spineSpace, spine.width - 1, 27);
+  let spineCap = capFor(spineTitle, spineSpace, spine.width - 7.6, 32);
   let spineRun = spineType(spineTitle, spineCap, spineSpace);
   while (spineTitle && (!spineRun || spineRun.shrunk) && spineCap > BOOK_INLAY_MIN_CAP_HEIGHT_MM) {
     spineCap = Math.max(BOOK_INLAY_MIN_CAP_HEIGHT_MM, Math.floor((spineCap - 0.5) * 10) / 10);
@@ -109,7 +109,7 @@ export function illustratedBookCover(
       kind: 'text',
       toolhead: 3,
     },
-    { ...onSpine(3, headerLength), ...letter(label, 6), kind: 'text', toolhead: 3 },
+    { ...onSpine(100, 8, headerLength), ...letter(label, 6), kind: 'text', toolhead: 3 },
   ];
   return {
     colors: { ...structure.colors, 1: options.coverColor, 2: '#fffdf5', 3: '#161616' },
@@ -138,7 +138,7 @@ export function illustratedBookCover(
       },
       spineText: {
         ...letter(title, spineCap),
-        placement: onSpine(titleStart, inkLength(spineRun)),
+        placement: onSpine(0, titleStart, inkLength(spineRun)),
       },
     },
     jacket: { bands: null, pageTexture: false, decorations },

@@ -1,3 +1,4 @@
+import { BOOK_SVG_MAX_BYTES } from '@/shared/constants/bookArtwork';
 import polygonClipping from 'polygon-clipping';
 import type { MultiPolygon, Polygon } from 'polygon-clipping';
 import { SaxesParser } from 'saxes';
@@ -14,7 +15,7 @@ import { IDENTITY, multiplyMatrices, svgTransformMatrix } from '@/shared/utils/s
 import type { Matrix } from '@/shared/utils/svg';
 import { convertContour, splitContours } from '../../panel/CutoutsSection/svgImport/svgConvertPath';
 
-export const BOOK_SVG_MAX_BYTES = 128 * 1024;
+export { BOOK_SVG_MAX_BYTES } from '@/shared/constants/bookArtwork';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const NUMBER = /^[+-]?(?:\d*\.\d+|\d+\.?)(?:e[+-]?\d+)?$/i;
 const TRANSFORM = /([a-zA-Z]{1,9})\(([^()]*)\)/g;
@@ -53,7 +54,7 @@ const ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
 const PAINT = ['fill', 'fill-rule', 'stroke', 'stroke-width', 'stroke-linecap'] as const;
 
 class SvgProblem extends Error {
-  readonly reason: BookSvgError;
+  declare readonly reason: BookSvgError;
   constructor(reason: BookSvgError) {
     super(reason);
     this.reason = reason;

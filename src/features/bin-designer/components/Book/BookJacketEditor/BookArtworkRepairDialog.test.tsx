@@ -40,6 +40,6 @@ it('shows both outlines and the lost detail before accepting an artwork repair',
   expect(accept).not.toHaveBeenCalled();
   expect(larger).toHaveBeenCalledOnce();
   expect(disable).toHaveBeenCalledOnce();
-  fireEvent.click(dialog.getByRole('button', { name: 'Apply' }));
+  fireEvent.click(dialog.getByRole('button', { name: 'Use anyway' }));
   expect(accept).toHaveBeenCalledOnce();
 });

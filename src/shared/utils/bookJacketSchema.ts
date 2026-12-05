@@ -46,6 +46,7 @@ export const bookArtRegionSchema = z.strictObject({
 export const bookArtDecorationSchema = z
   .extend(item, {
     kind: z.literal('art'),
+    acceptedDetailLoss: z.optional(z.boolean()),
     sizeMm: z.number().check(z.gte(1), z.lte(BOOK_ART_MAX_MM)),
     regions: z.array(bookArtRegionSchema).check(z.minLength(1), z.maxLength(BOOK_ART_REGION_LIMIT)),
   })

@@ -88,11 +88,14 @@ export function createScopedUpdaters(set: Set) {
       });
     },
 
-    updateBook: (partial: Partial<BookStructure>) => {
+    updateBook: (
+      partial: Partial<BookStructure> | ((current: BookStructure) => Partial<BookStructure>)
+    ) => {
       set((state) => {
         const { structure, envelope } = state;
         if (structure?.kind !== 'book' || !envelope) return;
-        const next = bookItemStructure({ ...structure, ...partial });
+        const changes = typeof partial === 'function' ? partial(structure) : partial;
+        const next = bookItemStructure({ ...structure, ...changes });
         const unchanged = BOOK_STRUCTURE_KEYS.every(
           (key) => JSON.stringify(next[key]) === JSON.stringify(structure[key])
         );

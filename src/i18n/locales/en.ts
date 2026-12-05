@@ -3212,6 +3212,12 @@ const en: Record<string, string> = {
   'bookBox.jacket.processingArt': 'Preparing artwork…',
   'bookBox.jacket.removedShape': 'Shape {shape} near ({x}, {y}) mm',
   'bookBox.jacket.removedHole': 'Hole {hole} in shape {shape} near ({x}, {y}) mm',
+  'bookBox.jacket.presetChanged':
+    'The layout changed during repair. Apply the illustrated cover again to use the updated layout.',
+  'bookBox.jacket.artTimeout': 'Artwork processing timed out. Try again or use a simpler SVG.',
+  'bookBox.jacket.useAnyway': 'Use anyway',
+  'bookBox.jacket.rejectedDetails':
+    'This printable version changes fine details. The outline count changed from {before} to {after}.',
   'bookBox.jacket.reviewRepair': 'Review artwork repair',
   'bookBox.jacket.artBefore': 'Before',
   'bookBox.jacket.artAfter': 'After',

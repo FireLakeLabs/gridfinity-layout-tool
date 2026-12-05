@@ -303,16 +303,17 @@ _No fixed properties._
 
 <!-- generated:start -->
 
-| Field      | Type                                         | Required | Default | Constraint              | Notes |
-| ---------- | -------------------------------------------- | -------- | ------- | ----------------------- | ----- |
-| `face`     | `"backCover"` \| `"spine"` \| `"frontCover"` | yes      |         |                         |       |
-| `x`        | `number`                                     | yes      |         | >= 0, <= 100            |       |
-| `y`        | `number`                                     | yes      |         | >= 0, <= 100            |       |
-| `turn`     | `0` \| `90`                                  | yes      |         |                         |       |
-| `toolhead` | `1` \| `2` \| `3` \| `4`                     | yes      |         |                         |       |
-| `kind`     | `"art"`                                      | yes      |         |                         |       |
-| `sizeMm`   | `number`                                     | yes      |         | >= 1, <= 300            |       |
-| `regions`  | [`BookArtRegion`](#bookartregion)[]          | yes      |         | items >= 1, items <= 32 |       |
+| Field                | Type                                         | Required | Default | Constraint              | Notes |
+| -------------------- | -------------------------------------------- | -------- | ------- | ----------------------- | ----- |
+| `face`               | `"backCover"` \| `"spine"` \| `"frontCover"` | yes      |         |                         |       |
+| `x`                  | `number`                                     | yes      |         | >= 0, <= 100            |       |
+| `y`                  | `number`                                     | yes      |         | >= 0, <= 100            |       |
+| `turn`               | `0` \| `90`                                  | yes      |         |                         |       |
+| `toolhead`           | `1` \| `2` \| `3` \| `4`                     | yes      |         |                         |       |
+| `kind`               | `"art"`                                      | yes      |         |                         |       |
+| `acceptedDetailLoss` | `boolean`                                    |          |         |                         |       |
+| `sizeMm`             | `number`                                     | yes      |         | >= 1, <= 300            |       |
+| `regions`            | [`BookArtRegion`](#bookartregion)[]          | yes      |         | items >= 1, items <= 32 |       |
 
 <!-- generated:end -->
 

@@ -49,7 +49,12 @@ export const BOOK_JACKET_KEYS = ['decorations', 'bands', 'pageTexture'] as const
 export const BOOK_ART_POINT_KEYS = ['x', 'y'] as const;
 export const BOOK_ART_REGION_KEYS = ['outer', 'holes'] as const;
 const decoration = ['kind', 'toolhead', ...BOOK_PLACEMENT_KEYS] as const;
-export const BOOK_ART_DECORATION_KEYS = [...decoration, 'sizeMm', 'regions'] as const;
+export const BOOK_ART_DECORATION_KEYS = [
+  ...decoration,
+  'sizeMm',
+  'regions',
+  'acceptedDetailLoss',
+] as const;
 export const BOOK_MARK_DECORATION_KEYS = [...decoration, 'scale'] as const;
 export const BOOK_PANEL_DECORATION_KEYS = [
   ...decoration,

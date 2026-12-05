@@ -29,7 +29,11 @@ interface PrintableBookArtwork {
 
 type BookArtRepairResult =
   | PrintableBookArtwork
-  | { issue: 'stroke' | 'topology' | 'fidelity'; regions?: undefined };
+  | {
+      issue: 'stroke' | 'topology' | 'fidelity';
+      regions?: undefined;
+      candidate?: PrintableBookArtwork;
+    };
 
 export function printableBookArt(
   regions: BookArtRegion[],
@@ -113,12 +117,18 @@ export function printableBookArt(
     }
     return total ? shared / total : 0;
   };
+  let originalDistanceToInk: Float64Array | undefined;
   const morph = (mask: Uint8Array, radius: number, grow: boolean) => {
-    const distances = squaredDistance(mask, width, height, grow ? 1 : 0);
+    const distances =
+      mask === original && grow
+        ? (originalDistanceToInk ??= squaredDistance(mask, width, height, 1))
+        : squaredDistance(mask, width, height, grow ? 1 : 0);
     const threshold = (radius / step) ** 2;
-    return Uint8Array.from(distances, (value) =>
-      Number(grow ? value <= threshold : value > threshold)
-    );
+    const result = new Uint8Array(mask.length);
+    for (let i = 0; i < result.length; i++) {
+      result[i] = Number(distances[i] <= threshold === grow);
+    }
+    return result;
   };
   let bestRejected:
     | {
@@ -149,7 +159,7 @@ export function printableBookArt(
         : undefined;
     if (!removed) {
       const score = Math.min(gaps, lines) + retained;
-      if (onRejected && (!bestRejected || score > bestRejected.score)) {
+      if (!bestRejected || score > bestRejected.score) {
         bestRejected = { outlines: candidate, scores: { area: retained, gaps, lines }, score };
       }
       return undefined;
@@ -252,15 +262,12 @@ export function printableBookArt(
     for (const radius of [0.32, 0.43]) {
       const opened = morph(morph(widened, radius, false), radius, true);
       const closed = morph(morph(widened, radius, true), radius, false);
-      for (const mask of [
-        opened,
-        closed,
-        morph(morph(opened, radius, true), radius, false),
-        morph(morph(closed, radius, false), radius, true),
-      ]) {
-        const repaired = trace(mask);
-        if (repaired) return repaired;
-      }
+      const repaired =
+        trace(opened) ??
+        trace(closed) ??
+        trace(morph(morph(opened, radius, true), radius, false)) ??
+        trace(morph(morph(closed, radius, false), radius, true));
+      if (repaired) return repaired;
     }
     local = widened;
     outlines = findToolBlobs({ width, height, data: local }, 4, 0.00008).map(
@@ -291,6 +298,25 @@ export function printableBookArt(
     }
   }
   if (fallbackWithLoss) return fallbackWithLoss;
-  if (bestRejected) onRejected?.(bestRejected.outlines, bestRejected.scores);
+  if (bestRejected) {
+    const { outlines, scores } = bestRejected;
+    onRejected?.(outlines, scores);
+    const after = bookArtStructure(outlines, width, height, toPixels, sizeMm);
+    const removed = compareBookArtStructure(originalStructure, after, step, true) ?? [];
+    return {
+      issue: 'fidelity',
+      candidate: {
+        regions: outlines,
+        changedPercent: Math.round((1 - scores.area) * 1000) / 10,
+        repairReport: {
+          widenedGaps: 0,
+          thickenedLines: 0,
+          removed,
+          outlinesBefore,
+          outlinesAfter: after.features.length,
+        },
+      },
+    };
+  }
   return { issue: 'fidelity' as const };
 }
