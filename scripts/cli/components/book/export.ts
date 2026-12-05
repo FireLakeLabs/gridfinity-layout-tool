@@ -46,7 +46,7 @@ export async function export3mf(
   }
   const binMeshes = new Map(bins.map(({ bin, mesh: part }) => [bin.id, part]));
   const files = [
-    ...buildBookPlateFiles(plan, parts, layout.shell, bed),
+    ...buildBookPlateFiles(plan, parts, layout.shell, bed, summary.inlays),
     ...buildBookBinPlateFiles(
       plan,
       layout,

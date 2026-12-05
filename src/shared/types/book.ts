@@ -17,7 +17,7 @@ export type BookShellRole = (typeof BOOK_SHELL_ROLES)[number];
 export const BOOK_TEXT_ROLES = ['title', 'author', 'spineText'] as const;
 export type BookTextRole = (typeof BOOK_TEXT_ROLES)[number];
 export type BookFixedRole = BookShellRole | BookTextRole;
-export type BookBodyRole = BookFixedRole | 'bands' | `jacket:${number}`;
+export type BookBodyRole = BookFixedRole | 'bands' | `jacket:${number}` | `outline:${number}`;
 
 export interface BookTextSetting extends BookLettering {
   readonly placement?: BookPlacement;
@@ -28,7 +28,7 @@ export function bookSpineLabel(book: BookStructure): string {
 }
 
 export const BOOK_TEXT_MAX_LENGTH = 80;
-export const BOOK_TEXT_CAP_RANGE = { min: 1, max: 24 } as const;
+export const BOOK_TEXT_CAP_RANGE = { min: 1, max: 48 } as const;
 
 /** A slot on the pocket grid, measured from the tail and spine edges. */
 export interface BookBin {

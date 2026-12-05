@@ -2,7 +2,15 @@ import { BOOK_HINGE_AXIS_Z_MM, BOOK_HINGE_KNUCKLE_RADIUS_MM } from '@/shared/con
 import { BOOK_LID_PANEL_DEPTH_MM } from '@/shared/constants/bookShell';
 import type { BookPlan } from './bookPlan';
 import type { BookPieceId, BookStructure, BookToolhead } from '@/shared/types/book';
-import { bookInkHost, listBookBodies } from './bookBodies';
+import type { BookInlay } from './bookInlays';
+import {
+  bookDecorationIndex,
+  bookDecorationRole,
+  bookInkHost,
+  bookInkToolhead,
+  isBookOutline,
+  listBookBodies,
+} from './bookBodies';
 
 function toolOrders(tools: readonly BookToolhead[]): BookToolhead[][] {
   if (!tools.length) return [[]];
@@ -11,23 +19,48 @@ function toolOrders(tools: readonly BookToolhead[]): BookToolhead[][] {
   );
 }
 
-export function bookFirstLayer(structure: BookStructure, pieces: readonly BookPieceId[]) {
+export function bookFirstLayer(
+  structure: BookStructure,
+  pieces: readonly BookPieceId[],
+  inlays: readonly BookInlay[] = []
+) {
   const bodies = listBookBodies(structure).filter((body) => pieces.includes(body.piece));
   return orderBookPlateTools(
-    bookFirstLayerEdges(structure, pieces),
+    bookFirstLayerEdges(structure, pieces, inlays),
     bodies.map(({ toolhead }) => toolhead)
   );
 }
 
-export function bookFirstLayerEdges(structure: BookStructure, pieces: readonly BookPieceId[]) {
-  return listBookBodies(structure)
+export function bookFirstLayerEdges(
+  structure: BookStructure,
+  pieces: readonly BookPieceId[],
+  inlays: readonly BookInlay[] = []
+) {
+  const edges = listBookBodies(structure)
     .filter(({ piece }) => pieces.includes(piece))
     .flatMap((body) => {
       const host = bookInkHost(body.role, structure);
       if (!host) return [];
       const hostTool = structure.toolheads[host];
-      return body.toolhead === hostTool ? [] : [{ ink: body.toolhead, host: hostTool }];
+      const index = bookDecorationIndex(body.role);
+      const outline =
+        index !== null && isBookOutline(body.role)
+          ? bookInkToolhead(structure, bookDecorationRole(index))
+          : null;
+      return [
+        { ink: body.toolhead, host: hostTool },
+        ...(outline !== null && outline !== hostTool
+          ? [{ ink: body.toolhead, host: outline }]
+          : []),
+      ];
     });
+  for (const { role, face, panelHost } of inlays) {
+    if (!panelHost || !pieces.includes(face === 'frontCover' ? 'lid' : 'base')) continue;
+    const ink = bookInkToolhead(structure, role);
+    const host = bookInkToolhead(structure, panelHost);
+    if (ink !== null && host !== null && ink !== host) edges.push({ ink, host });
+  }
+  return edges;
 }
 
 export function orderBookPlateTools(

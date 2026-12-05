@@ -10,6 +10,8 @@ Volumes are ordered by their places in the array. The series root is at the zero
 
 The importer also checks for repeated bin IDs, invalid polygon rings, more than 640 vertices in one decoration, and invalid series root references. A saved design can still contain a bin that needs moving or art that needs resizing before it can print. The editor shows these print checks.
 
+A panel on either cover uses millimetres for width, height, corner radius, and outline width. Its fill uses `toolhead` and its outline uses `outlineToolhead`. Place artwork or lettering completely inside the fill with a 0.6 mm clearance and a contrasting toolhead. The cutaways and all inks share one flush inlay depth.
+
 ## Formats
 
 <!-- schema:root:book-design.schema.json -->
@@ -201,11 +203,11 @@ _No fixed properties._
 
 <!-- generated:start -->
 
-| Field         | Type                                                                                                                                                                                            | Required | Default | Constraint  | Notes |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------- | ----------- | ----- |
-| `capHeightMm` | `number`                                                                                                                                                                                        | yes      |         | >= 1, <= 24 |       |
-| `font`        | `"atkinson"` \| `"atkinson-bold"` \| `"jetbrains-mono"` \| `"jetbrains-mono-bold"` \| `"barlow-condensed"` \| `"poppins"` \| `"allerta-stencil"` \| `"source-serif"` \| `"source-serif-italic"` |          |         |             |       |
-| `placement`   | [`BookPlacement`](#bookplacement)                                                                                                                                                               |          |         |             |       |
+| Field         | Type                                                                                                                                                                                                              | Required | Default | Constraint  | Notes |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------- | ----------- | ----- |
+| `capHeightMm` | `number`                                                                                                                                                                                                          | yes      |         | >= 1, <= 48 |       |
+| `font`        | `"atkinson"` \| `"atkinson-bold"` \| `"jetbrains-mono"` \| `"jetbrains-mono-bold"` \| `"barlow-condensed"` \| `"poppins"` \| `"allerta-stencil"` \| `"source-serif"` \| `"source-serif-italic"` \| `"lilita-one"` |          |         |             |       |
+| `placement`   | [`BookPlacement`](#bookplacement)                                                                                                                                                                                 |          |         |             |       |
 
 <!-- generated:end -->
 
@@ -217,12 +219,12 @@ _No fixed properties._
 
 <!-- generated:start -->
 
-| Field         | Type                                                                                                                                                                                            | Required | Default | Constraint   | Notes |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------- | ------------ | ----- |
-| `text`        | `string`                                                                                                                                                                                        | yes      |         | length <= 80 |       |
-| `capHeightMm` | `number`                                                                                                                                                                                        | yes      |         | >= 1, <= 24  |       |
-| `font`        | `"atkinson"` \| `"atkinson-bold"` \| `"jetbrains-mono"` \| `"jetbrains-mono-bold"` \| `"barlow-condensed"` \| `"poppins"` \| `"allerta-stencil"` \| `"source-serif"` \| `"source-serif-italic"` |          |         |              |       |
-| `placement`   | [`BookPlacement`](#bookplacement)                                                                                                                                                               |          |         |              |       |
+| Field         | Type                                                                                                                                                                                                              | Required | Default | Constraint   | Notes |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------- | ------------ | ----- |
+| `text`        | `string`                                                                                                                                                                                                          | yes      |         | length <= 80 |       |
+| `capHeightMm` | `number`                                                                                                                                                                                                          | yes      |         | >= 1, <= 48  |       |
+| `font`        | `"atkinson"` \| `"atkinson-bold"` \| `"jetbrains-mono"` \| `"jetbrains-mono-bold"` \| `"barlow-condensed"` \| `"poppins"` \| `"allerta-stencil"` \| `"source-serif"` \| `"source-serif-italic"` \| `"lilita-one"` |          |         |              |       |
+| `placement`   | [`BookPlacement`](#bookplacement)                                                                                                                                                                                 |          |         |              |       |
 
 <!-- generated:end -->
 
@@ -255,11 +257,11 @@ _No fixed properties._
 
 <!-- generated:start -->
 
-| Field         | Type                                                                                                                                      | Required | Default | Constraint  | Notes |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------- | ----------- | ----- |
-| `decorations` | [`BookTextDecoration`](#booktextdecoration) \| [`BookArtDecoration`](#bookartdecoration) \| [`BookMarkDecoration`](#bookmarkdecoration)[] | yes      |         | items <= 16 |       |
-| `bands`       | `1` \| `2` \| `3` \| `4` \| `null`                                                                                                        | yes      |         |             |       |
-| `pageTexture` | `boolean`                                                                                                                                 | yes      |         |             |       |
+| Field         | Type                                                                                                                                                                                       | Required | Default | Constraint  | Notes |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- | ------- | ----------- | ----- |
+| `decorations` | [`BookTextDecoration`](#booktextdecoration) \| [`BookArtDecoration`](#bookartdecoration) \| [`BookMarkDecoration`](#bookmarkdecoration) \| [`BookPanelDecoration`](#bookpaneldecoration)[] | yes      |         | items <= 16 |       |
+| `bands`       | `1` \| `2` \| `3` \| `4` \| `null`                                                                                                                                                         | yes      |         |             |       |
+| `pageTexture` | `boolean`                                                                                                                                                                                  | yes      |         |             |       |
 
 <!-- generated:end -->
 
@@ -314,7 +316,31 @@ _No fixed properties._
 
 <!-- generated:end -->
 
-## Frame, guards or rule
+## Icon panel
+
+<!-- schema:BookPanelDecoration -->
+
+<a id="bookpaneldecoration"></a>
+
+<!-- generated:start -->
+
+| Field             | Type                            | Required | Default | Constraint     | Notes |
+| ----------------- | ------------------------------- | -------- | ------- | -------------- | ----- |
+| `face`            | `"frontCover"` \| `"backCover"` | yes      |         |                |       |
+| `x`               | `number`                        | yes      |         | >= 0, <= 100   |       |
+| `y`               | `number`                        | yes      |         | >= 0, <= 100   |       |
+| `turn`            | `0` \| `90`                     | yes      |         |                |       |
+| `toolhead`        | `1` \| `2` \| `3` \| `4`        | yes      |         |                |       |
+| `kind`            | `"panel"`                       | yes      |         |                |       |
+| `outlineToolhead` | `1` \| `2` \| `3` \| `4`        | yes      |         |                |       |
+| `widthMm`         | `number`                        | yes      |         | >= 2, <= 300   |       |
+| `heightMm`        | `number`                        | yes      |         | >= 2, <= 300   |       |
+| `radiusMm`        | `number`                        | yes      |         | >= 0, <= 150   |       |
+| `outlineMm`       | `number`                        | yes      |         | >= 0.6, <= 150 |       |
+
+<!-- generated:end -->
+
+## Decorative marks
 
 <!-- schema:BookMarkDecoration -->
 
@@ -342,17 +368,17 @@ _No fixed properties._
 
 <!-- generated:start -->
 
-| Field         | Type                                                                                                                                                                                            | Required | Default | Constraint   | Notes |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------- | ------------ | ----- |
-| `face`        | `"backCover"` \| `"spine"` \| `"frontCover"`                                                                                                                                                    | yes      |         |              |       |
-| `x`           | `number`                                                                                                                                                                                        | yes      |         | >= 0, <= 100 |       |
-| `y`           | `number`                                                                                                                                                                                        | yes      |         | >= 0, <= 100 |       |
-| `turn`        | `0` \| `90`                                                                                                                                                                                     | yes      |         |              |       |
-| `toolhead`    | `1` \| `2` \| `3` \| `4`                                                                                                                                                                        | yes      |         |              |       |
-| `kind`        | `"text"`                                                                                                                                                                                        | yes      |         |              |       |
-| `text`        | `string`                                                                                                                                                                                        | yes      |         | length <= 80 |       |
-| `capHeightMm` | `number`                                                                                                                                                                                        | yes      |         | >= 1, <= 24  |       |
-| `font`        | `"atkinson"` \| `"atkinson-bold"` \| `"jetbrains-mono"` \| `"jetbrains-mono-bold"` \| `"barlow-condensed"` \| `"poppins"` \| `"allerta-stencil"` \| `"source-serif"` \| `"source-serif-italic"` |          |         |              |       |
+| Field         | Type                                                                                                                                                                                                              | Required | Default | Constraint   | Notes |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------- | ------------ | ----- |
+| `face`        | `"backCover"` \| `"spine"` \| `"frontCover"`                                                                                                                                                                      | yes      |         |              |       |
+| `x`           | `number`                                                                                                                                                                                                          | yes      |         | >= 0, <= 100 |       |
+| `y`           | `number`                                                                                                                                                                                                          | yes      |         | >= 0, <= 100 |       |
+| `turn`        | `0` \| `90`                                                                                                                                                                                                       | yes      |         |              |       |
+| `toolhead`    | `1` \| `2` \| `3` \| `4`                                                                                                                                                                                          | yes      |         |              |       |
+| `kind`        | `"text"`                                                                                                                                                                                                          | yes      |         |              |       |
+| `text`        | `string`                                                                                                                                                                                                          | yes      |         | length <= 80 |       |
+| `capHeightMm` | `number`                                                                                                                                                                                                          | yes      |         | >= 1, <= 48  |       |
+| `font`        | `"atkinson"` \| `"atkinson-bold"` \| `"jetbrains-mono"` \| `"jetbrains-mono-bold"` \| `"barlow-condensed"` \| `"poppins"` \| `"allerta-stencil"` \| `"source-serif"` \| `"source-serif-italic"` \| `"lilita-one"` |          |         |              |       |
 
 <!-- generated:end -->
 
@@ -364,34 +390,34 @@ _No fixed properties._
 
 <!-- generated:start -->
 
-| Field                   | Type                                                                                                                                      | Required | Default | Constraint       | Notes |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------- | ---------------- | ----- |
-| `decorations`           | [`BookTextDecoration`](#booktextdecoration) \| [`BookArtDecoration`](#bookartdecoration) \| [`BookMarkDecoration`](#bookmarkdecoration)[] |          |         | items <= 16      |       |
-| `bands`                 | `1` \| `2` \| `3` \| `4` \| `null`                                                                                                        |          |         |                  |       |
-| `pageTexture`           | `boolean`                                                                                                                                 |          |         |                  |       |
-| `fit.knuckleGapMm`      | `number`                                                                                                                                  |          |         | >= 0.1, <= 0.5   |       |
-| `fit.pinBoreExtraMm`    | `number`                                                                                                                                  |          |         | >= 0.05, <= 0.55 |       |
-| `fit.magnetBoreExtraMm` | `number`                                                                                                                                  |          |         | >= -0.1, <= 0.4  |       |
-| `fit.lidClearanceMm`    | `number`                                                                                                                                  |          |         | >= 0.1, <= 0.8   |       |
-| `fit.padGapMm`          | `number`                                                                                                                                  |          |         | >= 0.2, <= 1.5   |       |
-| `fit.latchClearanceMm`  | `number`                                                                                                                                  |          |         | >= 0.15, <= 0.5  |       |
-| `color.1`               | `string`                                                                                                                                  |          |         | `^#[0-9a-f]{6}$` |       |
-| `color.2`               | `string`                                                                                                                                  |          |         | `^#[0-9a-f]{6}$` |       |
-| `color.3`               | `string`                                                                                                                                  |          |         | `^#[0-9a-f]{6}$` |       |
-| `color.4`               | `string`                                                                                                                                  |          |         | `^#[0-9a-f]{6}$` |       |
-| `tool.backCover`        | `1` \| `2` \| `3` \| `4`                                                                                                                  |          |         |                  |       |
-| `tool.pageBlock`        | `1` \| `2` \| `3` \| `4`                                                                                                                  |          |         |                  |       |
-| `tool.frontCover`       | `1` \| `2` \| `3` \| `4`                                                                                                                  |          |         |                  |       |
-| `tool.lidPanel`         | `1` \| `2` \| `3` \| `4`                                                                                                                  |          |         |                  |       |
-| `tool.spine`            | `1` \| `2` \| `3` \| `4`                                                                                                                  |          |         |                  |       |
-| `tool.title`            | `1` \| `2` \| `3` \| `4`                                                                                                                  |          |         |                  |       |
-| `tool.author`           | `1` \| `2` \| `3` \| `4`                                                                                                                  |          |         |                  |       |
-| `tool.spineText`        | `1` \| `2` \| `3` \| `4`                                                                                                                  |          |         |                  |       |
-| `titleStyle`            | [`BookLetteringStyle`](#bookletteringstyle)                                                                                               |          |         |                  |       |
-| `author`                | [`BookTextSetting`](#booktextsetting)                                                                                                     |          |         |                  |       |
-| `spineStyle`            | [`BookLetteringStyle`](#bookletteringstyle)                                                                                               |          |         |                  |       |
-| `magnetId`              | `"4x3"` \| `"6x2"` \| `"6x3"`                                                                                                             |          |         |                  |       |
-| `closureMagnets`        | `boolean`                                                                                                                                 |          |         |                  |       |
-| `snapLatch`             | `boolean`                                                                                                                                 |          |         |                  |       |
+| Field                   | Type                                                                                                                                                                                       | Required | Default | Constraint       | Notes |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- | ------- | ---------------- | ----- |
+| `decorations`           | [`BookTextDecoration`](#booktextdecoration) \| [`BookArtDecoration`](#bookartdecoration) \| [`BookMarkDecoration`](#bookmarkdecoration) \| [`BookPanelDecoration`](#bookpaneldecoration)[] |          |         | items <= 16      |       |
+| `bands`                 | `1` \| `2` \| `3` \| `4` \| `null`                                                                                                                                                         |          |         |                  |       |
+| `pageTexture`           | `boolean`                                                                                                                                                                                  |          |         |                  |       |
+| `fit.knuckleGapMm`      | `number`                                                                                                                                                                                   |          |         | >= 0.1, <= 0.5   |       |
+| `fit.pinBoreExtraMm`    | `number`                                                                                                                                                                                   |          |         | >= 0.05, <= 0.55 |       |
+| `fit.magnetBoreExtraMm` | `number`                                                                                                                                                                                   |          |         | >= -0.1, <= 0.4  |       |
+| `fit.lidClearanceMm`    | `number`                                                                                                                                                                                   |          |         | >= 0.1, <= 0.8   |       |
+| `fit.padGapMm`          | `number`                                                                                                                                                                                   |          |         | >= 0.2, <= 1.5   |       |
+| `fit.latchClearanceMm`  | `number`                                                                                                                                                                                   |          |         | >= 0.15, <= 0.5  |       |
+| `color.1`               | `string`                                                                                                                                                                                   |          |         | `^#[0-9a-f]{6}$` |       |
+| `color.2`               | `string`                                                                                                                                                                                   |          |         | `^#[0-9a-f]{6}$` |       |
+| `color.3`               | `string`                                                                                                                                                                                   |          |         | `^#[0-9a-f]{6}$` |       |
+| `color.4`               | `string`                                                                                                                                                                                   |          |         | `^#[0-9a-f]{6}$` |       |
+| `tool.backCover`        | `1` \| `2` \| `3` \| `4`                                                                                                                                                                   |          |         |                  |       |
+| `tool.pageBlock`        | `1` \| `2` \| `3` \| `4`                                                                                                                                                                   |          |         |                  |       |
+| `tool.frontCover`       | `1` \| `2` \| `3` \| `4`                                                                                                                                                                   |          |         |                  |       |
+| `tool.lidPanel`         | `1` \| `2` \| `3` \| `4`                                                                                                                                                                   |          |         |                  |       |
+| `tool.spine`            | `1` \| `2` \| `3` \| `4`                                                                                                                                                                   |          |         |                  |       |
+| `tool.title`            | `1` \| `2` \| `3` \| `4`                                                                                                                                                                   |          |         |                  |       |
+| `tool.author`           | `1` \| `2` \| `3` \| `4`                                                                                                                                                                   |          |         |                  |       |
+| `tool.spineText`        | `1` \| `2` \| `3` \| `4`                                                                                                                                                                   |          |         |                  |       |
+| `titleStyle`            | [`BookLetteringStyle`](#bookletteringstyle)                                                                                                                                                |          |         |                  |       |
+| `author`                | [`BookTextSetting`](#booktextsetting)                                                                                                                                                      |          |         |                  |       |
+| `spineStyle`            | [`BookLetteringStyle`](#bookletteringstyle)                                                                                                                                                |          |         |                  |       |
+| `magnetId`              | `"4x3"` \| `"6x2"` \| `"6x3"`                                                                                                                                                              |          |         |                  |       |
+| `closureMagnets`        | `boolean`                                                                                                                                                                                  |          |         |                  |       |
+| `snapLatch`             | `boolean`                                                                                                                                                                                  |          |         |                  |       |
 
 <!-- generated:end -->

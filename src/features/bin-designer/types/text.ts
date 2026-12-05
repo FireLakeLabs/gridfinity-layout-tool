@@ -48,7 +48,8 @@ export type TextFontFamily =
   | 'poppins'
   | 'allerta-stencil'
   | 'source-serif'
-  | 'source-serif-italic';
+  | 'source-serif-italic'
+  | 'lilita-one';
 
 export const TEXT_FONT_FAMILIES: readonly TextFontFamily[] = [
   'atkinson',

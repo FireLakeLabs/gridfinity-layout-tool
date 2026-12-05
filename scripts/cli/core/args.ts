@@ -13,6 +13,7 @@ export interface Command {
   readonly help?: Readonly<Record<string, unknown>>;
   readonly positionals: number | readonly number[];
   readonly options?: ParseArgsConfig['options'];
+  readonly optionDescriptions?: Readonly<Record<string, string>>;
   readonly run: (args: readonly string[], options: CommandOptions) => Promise<unknown>;
 }
 
@@ -80,7 +81,7 @@ export async function dispatch(argv: readonly string[], registry: CommandRegistr
       options: Object.fromEntries(
         Object.entries(options).map(([key, option]) => [
           key,
-          { ...option, description: optionDescriptions[key] },
+          { ...option, description: command.optionDescriptions?.[key] ?? optionDescriptions[key] },
         ])
       ),
     };

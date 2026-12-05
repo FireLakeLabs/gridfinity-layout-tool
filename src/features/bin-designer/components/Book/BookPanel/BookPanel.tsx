@@ -105,7 +105,8 @@ export function BookPanel() {
     ({ placements }) =>
       bookFirstLayer(
         book,
-        placements.map((placement) => placement.piece)
+        placements.map((placement) => placement.piece),
+        lettering.inlays
       ).conflict
   );
 

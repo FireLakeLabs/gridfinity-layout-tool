@@ -138,7 +138,8 @@ function decorated(
     plan,
     host,
     inlays.filter((inlay) => inlay.face === face),
-    inks
+    inks,
+    new Set(inlays.map(({ role }) => role))
   );
   return [[face, solid], ...inks];
 }

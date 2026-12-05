@@ -1,6 +1,6 @@
 import type { useTranslation } from '@/i18n';
 import type { BookBodyRole, BookFixedRole, BookStructure } from '@/shared/types/book';
-import { bookDecorationIndex } from '@/shared/utils/bookBodies';
+import { bookDecorationIndex, isBookOutline } from '@/shared/utils/bookBodies';
 import type { BookInkRole, BookInlayIssue } from '@/shared/utils/bookInlays';
 import type { BookDecoration, BookFace } from '@/shared/types/bookJacket';
 
@@ -20,6 +20,7 @@ export const DECORATION_LABELS = {
   text: 'bookBox.jacket.text',
   art: 'bookBox.jacket.art',
   frame: 'bookBox.jacket.frame',
+  panel: 'bookBox.jacket.panel',
   guards: 'bookBox.jacket.guards',
   rule: 'bookBox.jacket.rule',
 } as const satisfies Record<BookDecoration['kind'], string>;
@@ -31,6 +32,7 @@ export const INLAY_MESSAGES = {
   stroke: 'bookBox.jacket.artThin',
   topology: 'bookBox.jacket.svgTopology',
   overlap: 'bookBox.jacket.overlap',
+  panelToolhead: 'bookBox.jacket.panelToolhead',
 } as const satisfies Record<Extract<BookInlayIssue, string>, string>;
 
 export const FACE_LABELS = {
@@ -42,6 +44,7 @@ export const FACE_LABELS = {
 export function bookRoleLabel(role: BookBodyRole, book: BookStructure) {
   const index = bookDecorationIndex(role);
   if (index === null) return BODY_LABELS[role as keyof typeof BODY_LABELS];
+  if (isBookOutline(role)) return 'bookBox.jacket.panelOutline';
   return DECORATION_LABELS[book.jacket.decorations[index].kind];
 }
 

@@ -1,7 +1,8 @@
 import { clone, compound, exportSTEP, mesh, unwrap, withScope } from 'brepjs';
 import { BOOK_U1_BED, matchingBookBin } from '@/shared/utils/bookBinParams';
 import { bookFirstLayerEdges, orderBookPlateTools } from '@/shared/utils/bookFirstLayer';
-import { bookInlayFonts } from '@/shared/utils/bookInlays';
+import { getTypeMeasurer } from '../textBuilder';
+import { bookInlayFonts, planBookInlays } from '@/shared/utils/bookInlays';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
 import type { BookToolhead } from '@/shared/types/book';
 import type { ExportBookBatchPlateMessage } from '../../../bridge/messages';
@@ -24,6 +25,9 @@ export async function exportBookBatchPlate({
   const active = [...new Set(placements.map(({ book }) => book))];
   const plans = new Map(active.map((index) => [index, resolveBookPlan(books[index].structure)]));
   await ensureFontsLoaded([...new Set(active.flatMap((i) => bookInlayFonts(books[i].structure)))]);
+  const inlays = new Map(
+    [...plans].map(([index, plan]) => [index, planBookInlays(plan, getTypeMeasurer()).inlays])
+  );
   const boxes = new Map<number, BookBox>();
   try {
     return await withScope((scope) => {
@@ -58,7 +62,9 @@ export async function exportBookBatchPlate({
           bodies: color
             ? piece.bodies
             : [{ name: piece.name, solid: scope.register(fuseBookPiece(piece)), toolhead: 1 }],
-          edges: color ? bookFirstLayerEdges(plan.structure, [placement.piece]) : [],
+          edges: color
+            ? bookFirstLayerEdges(plan.structure, [placement.piece], inlays.get(placement.book))
+            : [],
           placement,
         };
       });

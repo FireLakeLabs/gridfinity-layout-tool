@@ -8,6 +8,7 @@ const FONT_DIR = resolve(import.meta.dirname, 'assets');
 
 export const TEXT_FONT_FILES: Record<TextFontFamily, string> = {
   atkinson: 'AtkinsonHyperlegible-Regular.ttf',
+  'lilita-one': 'LilitaOne-Regular.ttf',
   'atkinson-bold': 'AtkinsonHyperlegible-Bold.ttf',
   'jetbrains-mono': 'JetBrainsMono-Regular.ttf',
   'jetbrains-mono-bold': 'JetBrainsMono-Bold.ttf',

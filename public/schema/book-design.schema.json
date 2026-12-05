@@ -361,7 +361,7 @@
         "capHeightMm": {
           "type": "number",
           "minimum": 1,
-          "maximum": 24,
+          "maximum": 48,
           "x-constant": {
             "minimum": "BOOK_TEXT_CAP_RANGE.min",
             "maximum": "BOOK_TEXT_CAP_RANGE.max"
@@ -378,7 +378,8 @@
             "poppins",
             "allerta-stencil",
             "source-serif",
-            "source-serif-italic"
+            "source-serif-italic",
+            "lilita-one"
           ]
         },
         "placement": {
@@ -437,6 +438,9 @@
               },
               {
                 "$ref": "#/$defs/BookMarkDecoration"
+              },
+              {
+                "$ref": "#/$defs/BookPanelDecoration"
               }
             ]
           },
@@ -515,7 +519,7 @@
         "capHeightMm": {
           "type": "number",
           "minimum": 1,
-          "maximum": 24,
+          "maximum": 48,
           "x-constant": {
             "minimum": "BOOK_TEXT_CAP_RANGE.min",
             "maximum": "BOOK_TEXT_CAP_RANGE.max"
@@ -532,7 +536,8 @@
             "poppins",
             "allerta-stencil",
             "source-serif",
-            "source-serif-italic"
+            "source-serif-italic",
+            "lilita-one"
           ]
         }
       },
@@ -695,6 +700,89 @@
       "required": ["face", "x", "y", "turn", "toolhead", "kind", "scale"],
       "additionalProperties": false
     },
+    "BookPanelDecoration": {
+      "type": "object",
+      "properties": {
+        "face": {
+          "type": "string",
+          "enum": ["frontCover", "backCover"]
+        },
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "turn": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 0
+            },
+            {
+              "type": "number",
+              "const": 90
+            }
+          ]
+        },
+        "toolhead": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        },
+        "kind": {
+          "type": "string",
+          "const": "panel"
+        },
+        "outlineToolhead": {
+          "type": "number",
+          "enum": [1, 2, 3, 4],
+          "x-constant": {
+            "enum": "BOOK_TOOLHEADS"
+          }
+        },
+        "widthMm": {
+          "type": "number",
+          "minimum": 2,
+          "maximum": 300
+        },
+        "heightMm": {
+          "type": "number",
+          "minimum": 2,
+          "maximum": 300
+        },
+        "radiusMm": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 150
+        },
+        "outlineMm": {
+          "type": "number",
+          "minimum": 0.6,
+          "maximum": 150
+        }
+      },
+      "required": [
+        "face",
+        "x",
+        "y",
+        "turn",
+        "toolhead",
+        "kind",
+        "outlineToolhead",
+        "widthMm",
+        "heightMm",
+        "radiusMm",
+        "outlineMm"
+      ],
+      "additionalProperties": false
+    },
     "BookBin": {
       "type": "object",
       "properties": {
@@ -818,6 +906,9 @@
               },
               {
                 "$ref": "#/$defs/BookMarkDecoration"
+              },
+              {
+                "$ref": "#/$defs/BookPanelDecoration"
               }
             ]
           },
@@ -996,7 +1087,7 @@
         "capHeightMm": {
           "type": "number",
           "minimum": 1,
-          "maximum": 24,
+          "maximum": 48,
           "x-constant": {
             "minimum": "BOOK_TEXT_CAP_RANGE.min",
             "maximum": "BOOK_TEXT_CAP_RANGE.max"
@@ -1013,7 +1104,8 @@
             "poppins",
             "allerta-stencil",
             "source-serif",
-            "source-serif-italic"
+            "source-serif-italic",
+            "lilita-one"
           ]
         },
         "placement": {

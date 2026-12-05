@@ -120,3 +120,27 @@ it('applies a template as a single update and retains the book title', () => {
     })
   );
 });
+
+it('adds an editable cover panel and offers it on both covers', () => {
+  function Editor() {
+    const [book, setBook] = useState(DEFAULT_BOOK_STRUCTURE);
+    const plan = resolveBookPlan(book);
+    return (
+      <BookJacketEditor
+        plan={plan}
+        updateBook={(changes) => setBook({ ...book, ...changes })}
+        onClose={() => {}}
+        measurer={null}
+        lettering={planBookInlays(plan, null)}
+      />
+    );
+  }
+  render(<Editor />);
+  fireEvent.click(screen.getByRole('button', { name: 'Back cover' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Icon panel' }));
+  expect(screen.getByLabelText('Panel width')).toBeInTheDocument();
+  expect(screen.getByLabelText('Outline width')).toBeInTheDocument();
+  expect(
+    screen.getByRole('img', { name: 'Unfolded book jacket' }).querySelectorAll('path')
+  ).toHaveLength(2);
+});

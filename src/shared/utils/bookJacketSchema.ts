@@ -68,6 +68,16 @@ export const bookMarkDecorationSchema = z.extend(item, {
   scale: z.number().check(z.gte(15), z.lte(100)),
 });
 
+export const bookPanelDecorationSchema = z.extend(item, {
+  kind: z.literal('panel'),
+  face: z.enum(['frontCover', 'backCover']),
+  outlineToolhead: bookToolheadSchema,
+  widthMm: z.number().check(z.gte(2), z.lte(BOOK_ART_MAX_MM)),
+  heightMm: z.number().check(z.gte(2), z.lte(BOOK_ART_MAX_MM)),
+  radiusMm: z.number().check(z.gte(0), z.lte(BOOK_ART_MAX_MM / 2)),
+  outlineMm: z.number().check(z.gte(0.6), z.lte(BOOK_ART_MAX_MM / 2)),
+});
+
 export const bookJacketSchema = z.strictObject({
   decorations: z
     .array(
@@ -75,6 +85,7 @@ export const bookJacketSchema = z.strictObject({
         bookTextDecorationSchema,
         bookArtDecorationSchema,
         bookMarkDecorationSchema,
+        bookPanelDecorationSchema,
       ])
     )
     .check(z.maxLength(BOOK_DECORATION_LIMIT)),

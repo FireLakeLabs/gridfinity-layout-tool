@@ -22,8 +22,11 @@ import allertaStencilUrl from './assets/AllertaStencil-Regular.ttf?url';
 import sourceSerifUrl from './assets/SourceSerif4-Semibold.ttf?url';
 import sourceSerifItalicUrl from './assets/SourceSerif4-SemiboldIt.ttf?url';
 
+import lilitaOneUrl from './assets/LilitaOne-Regular.ttf?url';
+
 export const TEXT_FONT_URLS: Record<TextFontFamily, string> = {
   atkinson: atkinsonUrl,
+  'lilita-one': lilitaOneUrl,
   'atkinson-bold': atkinsonBoldUrl,
   'jetbrains-mono': jetbrainsMonoUrl,
   'jetbrains-mono-bold': jetbrainsMonoBoldUrl,

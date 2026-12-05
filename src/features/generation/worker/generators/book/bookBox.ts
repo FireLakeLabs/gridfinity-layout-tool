@@ -52,8 +52,9 @@ export function buildBookBox(plan: BookPlan, monochrome = false): BookBox {
             scope,
             plan,
             host,
-            inlays.filter((inlay) => inlay.face === role && roles.has(inlay.role)),
-            inks
+            inlays.filter((inlay) => inlay.face === role),
+            inks,
+            roles
           );
     const solids: Partial<Record<BookBodyRole, Shape3D>> = {
       backCover: hostWithInlays('backCover', base.cover),

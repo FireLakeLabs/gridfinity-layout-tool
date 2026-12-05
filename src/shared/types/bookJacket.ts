@@ -2,7 +2,12 @@ import { TEXT_FONT_FAMILIES } from './bin';
 import type { TextFontFamily } from './bin';
 import type { BookToolhead } from './book';
 
-export const BOOK_FONTS = [...TEXT_FONT_FAMILIES, 'source-serif', 'source-serif-italic'] as const;
+export const BOOK_FONTS = [
+  ...TEXT_FONT_FAMILIES,
+  'source-serif',
+  'source-serif-italic',
+  'lilita-one',
+] as const;
 
 export const BOOK_FACES = ['backCover', 'spine', 'frontCover'] as const;
 export type BookFace = (typeof BOOK_FACES)[number];
@@ -38,8 +43,20 @@ export type BookMark = (typeof BOOK_MARKS)[number];
 export type BookDecoration = BookPlacement & { readonly toolhead: BookToolhead } & (
     | ({ readonly kind: 'text' } & BookLettering)
     | { readonly kind: 'art'; readonly sizeMm: number; readonly regions: BookArtRegion[] }
+    | BookPanelDecoration
     | { readonly kind: BookMark; readonly scale: number }
   );
+
+export interface BookPanelDecoration extends BookPlacement {
+  readonly kind: 'panel';
+  readonly face: Exclude<BookFace, 'spine'>;
+  readonly toolhead: BookToolhead;
+  readonly outlineToolhead: BookToolhead;
+  readonly widthMm: number;
+  readonly heightMm: number;
+  readonly radiusMm: number;
+  readonly outlineMm: number;
+}
 
 export interface BookJacket {
   readonly decorations: BookDecoration[];

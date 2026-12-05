@@ -57,8 +57,13 @@ const FACE_PIECES: Record<BookFace, BookPieceId> = {
 
 export const bookDecorationRole = (index: number): `jacket:${number}` => `jacket:${index}`;
 
+export const bookOutlineRole = (index: number): `outline:${number}` => `outline:${index}`;
+export const isBookOutline = (role: BookBodyRole) => role.startsWith('outline:');
+
 export function bookDecorationIndex(role: BookBodyRole): number | null {
-  return role.startsWith('jacket:') ? Number(role.slice(7)) : null;
+  return role.startsWith('jacket:') || isBookOutline(role)
+    ? Number(role.slice(role.indexOf(':') + 1))
+    : null;
 }
 
 export function bookInkHost(role: BookBodyRole, structure: BookStructure): BookFace | undefined {
@@ -71,18 +76,27 @@ export function bookInkHost(role: BookBodyRole, structure: BookStructure): BookF
     : undefined;
 }
 
+export function bookInkToolhead(structure: BookStructure, role: BookBodyRole) {
+  const index = bookDecorationIndex(role);
+  if (index === null)
+    return role === 'bands' ? structure.jacket.bands : structure.toolheads[role as BookFixedRole];
+  const item = structure.jacket.decorations[index];
+  return item.kind === 'panel' && isBookOutline(role) ? item.outlineToolhead : item.toolhead;
+}
+
 export function bookBodyName(role: BookBodyRole, structure: BookStructure): string {
   const index = bookDecorationIndex(role);
   if (index === null) return BOOK_BODY_NAMES[role as keyof typeof BOOK_BODY_NAMES];
   const item = structure.jacket.decorations[index];
   const labels = {
+    panel: 'Panel fill',
     art: 'Artwork',
     text: 'Lettering',
     frame: 'Frame',
     guards: 'Corner guards',
     rule: 'Rule',
   };
-  return `${labels[item.kind]} ${index + 1}`;
+  return `${isBookOutline(role) ? 'Panel outline' : labels[item.kind]} ${index + 1}`;
 }
 
 const SHELL: readonly (readonly [BookShellRole, BookPieceId])[] = [
@@ -118,7 +132,15 @@ export function listBookPaintBodies(structure: BookStructure): readonly BookBody
     ...structure.jacket.decorations.flatMap((item, index): BookBodyInfo[] => {
       if (item.kind === 'text' && !item.text.trim()) return [];
       const piece = FACE_PIECES[item.face];
-      return [{ role: bookDecorationRole(index), piece, group: piece, toolhead: item.toolhead }];
+      const fill = {
+        role: bookDecorationRole(index),
+        piece,
+        group: piece,
+        toolhead: item.toolhead,
+      };
+      return item.kind === 'panel'
+        ? [fill, { ...fill, role: bookOutlineRole(index), toolhead: item.outlineToolhead }]
+        : [fill];
     }),
     ...(structure.jacket.bands === null
       ? []
@@ -147,7 +169,14 @@ export function listBookShellBodies(structure: BookStructure) {
 export function listBookBodies(structure: BookStructure): readonly BookBodyInfo[] {
   return listBookPaintBodies(structure).filter(({ role, toolhead }) => {
     const host = bookInkHost(role, structure);
-    if (host) return structure.toolheads[host] !== toolhead;
+    if (host) {
+      const index = bookDecorationIndex(role);
+      const item = index === null ? undefined : structure.jacket.decorations[index];
+      return (
+        structure.toolheads[host] !== toolhead &&
+        !(isBookOutline(role) && item?.kind === 'panel' && item.toolhead === toolhead)
+      );
+    }
     const shell = SHELL.find(([key]) => key === role);
     return shell !== undefined && mergedBookShellRole(shell[0], structure) === role;
   });

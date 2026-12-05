@@ -27,6 +27,8 @@ import type { BookInkRole, planBookInlays } from '@/shared/utils/bookInlays';
 import { BOOK_FONTS } from '@/shared/types/bookJacket';
 import type { BookPlan } from '@/shared/utils/bookPlan';
 import { bookTemplate } from '@/shared/utils/bookTemplates';
+import { BOOK_DISPLAY_FONT, illustratedBookCover } from '@/shared/utils/bookIllustratedCover';
+import { useTypeMeasurer } from '@/shared/hooks/useTypeMeasurer';
 import type { TypeMeasurer } from '@/shared/utils/typePlan';
 import { StepperField } from '../../panel/shared';
 import type { BookSvgError } from './bookSvg';
@@ -59,6 +61,13 @@ interface EditorProps {
   readonly onClose: () => void;
 }
 
+const PANEL_FIELDS = [
+  ['widthMm', 'bookBox.jacket.panelWidth', 2],
+  ['heightMm', 'bookBox.jacket.panelHeight', 2],
+  ['radiusMm', 'bookBox.jacket.panelRadius', 0],
+  ['outlineMm', 'bookBox.jacket.panelOutlineWidth', BOOK_INLAY_MIN_LINE_MM],
+] as const;
+
 const defaultPosition = (face: BookFace): BookPlacement => ({ face, x: 50, y: 50, turn: 0 });
 
 export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClose }: EditorProps) {
@@ -69,6 +78,7 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
   const [selected, setSelected] = useState<BookInkRole | null>(null);
   const [svgError, setSvgError] = useState<string | null>(null);
   const [pendingArt, setPendingArt] = useState<BookArtRegion[] | null>(null);
+  const displayMeasurer = useTypeMeasurer(pendingArt ? [BOOK_DISPLAY_FONT] : []);
   const fileRequest = useRef(0);
   const svgInput = useRef<HTMLInputElement>(null);
   const textRole = BOOK_TEXT_ROLES.find((role) => role === selected);
@@ -104,8 +114,12 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
 
   const position = (changes: Partial<BookPlacement>) => {
     if (!placement) return;
-    if (item && index !== null) updateDecoration(index, { ...item, ...changes });
-    else updateLetter({ placement: { ...placement, ...changes } });
+    if (item && index !== null) {
+      if (item.kind === 'panel') {
+        if (changes.face === 'spine') return;
+        updateDecoration(index, { ...item, ...changes, face: changes.face ?? item.face });
+      } else updateDecoration(index, { ...item, ...changes });
+    } else updateLetter({ placement: { ...placement, ...changes } });
     if (changes.face) setActiveFace(changes.face);
   };
 
@@ -126,12 +140,12 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
     setPendingArt(null);
     setSvgError(null);
     try {
-      const { BOOK_SVG_MAX_BYTES, parseBookSvg } = await import('./bookSvg');
+      const { BOOK_SVG_MAX_BYTES, decodeBookSvg, parseBookSvg } = await import('./bookSvg');
       if (request !== fileRequest.current) return;
       const parsed =
         file.size > BOOK_SVG_MAX_BYTES
           ? { error: 'size' as const }
-          : parseBookSvg(await file.text());
+          : parseBookSvg(decodeBookSvg(new Uint8Array(await file.arrayBuffer())), true);
       if (request !== fileRequest.current) return;
       if ('error' in parsed) setSvgError(SVG_ERRORS[parsed.error]);
       else setPendingArt(parsed.regions);
@@ -241,6 +255,28 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
               >
                 {t('bookBox.jacket.text')}
               </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!canAdd || activeFace === 'spine'}
+                onClick={() => {
+                  if (activeFace === 'spine') return;
+                  const { width, height } = plan.jacket.faces[activeFace];
+                  add({
+                    ...defaultPosition(activeFace),
+                    face: activeFace,
+                    kind: 'panel',
+                    toolhead: 2,
+                    outlineToolhead: 3,
+                    widthMm: Math.floor(width * 0.8),
+                    heightMm: Math.floor(height * 0.5),
+                    radiusMm: 6,
+                    outlineMm: 2,
+                  });
+                }}
+              >
+                {t('bookBox.jacket.panel')}
+              </Button>
               {BOOK_MARKS.map((kind) => (
                 <Button
                   key={kind}
@@ -278,6 +314,29 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
                   if (file) void readSvg(file);
                 }}
               />
+              {pendingArt && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={!displayMeasurer}
+                  onClick={() => {
+                    if (!displayMeasurer) return;
+                    updateBook(
+                      illustratedBookCover(plan, displayMeasurer, {
+                        coverColor: book.colors[1],
+                        title: book.text.title.text,
+                        subtitle: book.text.author.text,
+                        regions: pendingArt,
+                      })
+                    );
+                    setPendingArt(null);
+                    setSelected(null);
+                    setActiveFace('frontCover');
+                  }}
+                >
+                  {t('bookBox.jacket.illustrated')}
+                </Button>
+              )}
               {pendingArt && (
                 <Button size="sm" variant="primary" disabled={!canAdd} onClick={importArt}>
                   {t('bookBox.jacket.placeSvg', { face: t(FACE_LABELS[activeFace]) })}
@@ -372,7 +431,9 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
                   size="sm"
                   value={placement.face}
                   aria-label={t('bookBox.jacket.face')}
-                  options={BOOK_FACES.map((face) => ({ id: face, name: t(FACE_LABELS[face]) }))}
+                  options={BOOK_FACES.filter(
+                    (face) => item?.kind !== 'panel' || face !== 'spine'
+                  ).map((face) => ({ id: face, name: t(FACE_LABELS[face]) }))}
                   onValueChange={(value) => {
                     const face = BOOK_FACES.find((candidate) => candidate === value);
                     if (face) position({ face });
@@ -425,7 +486,36 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
                     />
                   </>
                 )}
-                {item && item.kind !== 'text' && index !== null && (
+                {item?.kind === 'panel' &&
+                  index !== null &&
+                  PANEL_FIELDS.map(([key, label, min]) => {
+                    const max =
+                      key === 'radiusMm' || key === 'outlineMm'
+                        ? BOOK_ART_MAX_MM / 2
+                        : BOOK_ART_MAX_MM;
+                    const change = (value: number) =>
+                      updateDecoration(index, {
+                        ...item,
+                        [key]: Math.max(min, Math.min(max, value)),
+                      });
+                    return (
+                      <StepperField
+                        key={key}
+                        touchTarget
+                        size="sm"
+                        fullWidth
+                        unit="mm"
+                        label={t(label)}
+                        aria-label={t(label)}
+                        min={min}
+                        max={max}
+                        value={item[key]}
+                        onChange={change}
+                        onStep={(delta) => change(item[key] + delta)}
+                      />
+                    );
+                  })}
+                {item && item.kind !== 'text' && item.kind !== 'panel' && index !== null && (
                   <StepperField
                     touchTarget
                     size="sm"
