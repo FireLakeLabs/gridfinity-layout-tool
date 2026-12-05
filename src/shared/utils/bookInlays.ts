@@ -426,9 +426,8 @@ export function planBookInlays(plan: BookPlan, measurer: TypeMeasurer | null) {
           bookInkToolhead(plan.structure, ink.role) === bookInkToolhead(plan.structure, panel.role)
         ) {
           issues[ink.role] = 'panelToolhead';
-        } else {
-          decorations[i] = { ...ink, panelHost: panel.role };
         }
+        decorations[i] = { ...ink, panelHost: panel.role };
       } else {
         issues[ink.role] = issues[panel.role] = 'overlap';
       }

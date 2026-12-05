@@ -3203,6 +3203,15 @@ const en: Record<string, string> = {
   'bookBox.jacket.panelToolhead':
     'Panel artwork and lettering need a different toolhead from the fill.',
   'bookBox.jacket.illustrated': 'Illustrated cover',
+  'bookBox.jacket.makePrintable': 'Make SVG printable',
+  'bookBox.jacket.presetSize': 'Illustrated cover needs at least 2 columns and 3 rows.',
+  'bookBox.jacket.confirmPreset':
+    'Replace this jacket, its lettering, colors and toolhead assignments?',
+  'bookBox.jacket.repairChanged': 'Print cleanup changed {percent}% of the silhouette.',
+  'bookBox.jacket.repairFidelity':
+    'Cleanup could not retain 85% silhouette agreement at this size. Enlarge the artwork or simplify the source SVG.',
+  'bookBox.color.orderRepair':
+    'Reassign a listed toolhead or print the conflicting pieces on separate plates.',
   'binDesigner.type.font.lilita-one': 'Lilita One',
   'bookBox.jacket.guards': 'Corner guards',
   'bookBox.jacket.rule': 'Rule',

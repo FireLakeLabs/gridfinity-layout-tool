@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { loadTestFonts } from '@/test/loadTestFonts';
+import { getTypeMeasurer } from '@/features/generation/worker/generators/textBuilder';
 import { DEFAULT_BOOK_STRUCTURE } from '@/shared/types/book';
 import type { BookStructure } from '@/shared/types/book';
 import { bookFirstLayer, bookToolChangeHeight } from './bookFirstLayer';
+import { planBookInlays } from './bookInlays';
 import { resolveBookPlan } from './bookPlan';
 
 const defaults = DEFAULT_BOOK_STRUCTURE;
@@ -58,5 +61,73 @@ describe('book tool-change height', () => {
       jacket: { ...book.jacket, bands: 4 },
     });
     expect(bookToolChangeHeight(plan, ['spine'])).toBe(0);
+  });
+});
+
+describe('panel first-layer adjacency', () => {
+  beforeAll(() => loadTestFonts(['atkinson']));
+  const position = { face: 'frontCover', x: 50, y: 50, turn: 0 } as const;
+  function panelCase(art: 1 | 3, spine: 1 | 2 | 3, spineText: 1 | 2) {
+    const plan = resolveBookPlan({
+      ...lettered,
+      columns: 3,
+      rows: 4,
+      text: { ...lettered.text, title: { text: '', capHeightMm: 8 } },
+      toolheads: { ...defaults.toolheads, spine, spineText },
+      jacket: {
+        ...defaults.jacket,
+        decorations: [
+          {
+            ...position,
+            kind: 'panel',
+            toolhead: 2,
+            outlineToolhead: 3,
+            widthMm: 70,
+            heightMm: 80,
+            radiusMm: 8,
+            outlineMm: 3,
+          },
+          {
+            ...position,
+            kind: 'art',
+            toolhead: art,
+            sizeMm: 18,
+            regions: [
+              {
+                outer: [
+                  { x: 0, y: 0 },
+                  { x: 1, y: 0 },
+                  { x: 1, y: 1 },
+                  { x: 0, y: 1 },
+                ],
+                holes: [],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const { inlays, issues } = planBookInlays(plan, getTypeMeasurer());
+    expect(issues).toEqual({});
+    return bookFirstLayer(plan.structure, ['lid', 'spine'], inlays);
+  }
+
+  it('orders cover-colored artwork only against its fill', () => {
+    expect(panelCase(1, 1, 1)).toEqual({ order: [3, 1, 2], conflict: false });
+  });
+
+  it('does not make an enclosed fill precede cover material', () => {
+    expect(panelCase(3, 2, 1)).toEqual({ order: [3, 1, 2], conflict: false });
+  });
+
+  it('names the actual interfaces when shared inks create a cycle', () => {
+    const result = panelCase(3, 3, 2);
+    expect(result.conflict).toBe(true);
+    expect(result.conflicts).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ inkName: 'Artwork 2', hostName: 'Panel fill 1' }),
+        expect.objectContaining({ inkName: 'Spine text', hostName: 'Spine' }),
+      ])
+    );
   });
 });

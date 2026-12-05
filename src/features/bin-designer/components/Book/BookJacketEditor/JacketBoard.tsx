@@ -207,7 +207,9 @@ export function JacketBoard({
                   (index !== null &&
                     isBookOutline(ink.role) &&
                     selected === bookDecorationRole(index));
-                const isDragging = matches && offset !== null;
+                const isDragging =
+                  (matches || (ink.panelHost !== undefined && selected === ink.panelHost)) &&
+                  offset !== null;
                 const path =
                   ink.kind === 'shape'
                     ? {
@@ -235,7 +237,11 @@ export function JacketBoard({
                     <path
                       d={path.d}
                       transform={path.transform}
-                      fill={plan.structure.colors[bookInkToolhead(plan.structure, ink.role) ?? 4]}
+                      fill={
+                        issues[ink.role] === 'panelToolhead'
+                          ? 'none'
+                          : plan.structure.colors[bookInkToolhead(plan.structure, ink.role) ?? 4]
+                      }
                       fillRule={ink.kind === 'shape' ? 'evenodd' : 'nonzero'}
                       className={
                         issues[ink.role] ? 'stroke-warning' : matches ? 'stroke-white' : undefined

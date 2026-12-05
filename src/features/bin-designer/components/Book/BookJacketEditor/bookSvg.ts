@@ -1,5 +1,7 @@
 import polygonClipping from 'polygon-clipping';
 import type { MultiPolygon, Polygon } from 'polygon-clipping';
+import { paintPolygon } from '@/shared/scanTrace/colorSegment';
+import { findToolBlobs } from '@/shared/scanTrace/toolBlobs';
 import { SaxesParser } from 'saxes';
 import { SVGPathData, SVGPathDataTransformer } from 'svg-pathdata';
 import type { BookArtPoint, BookArtRegion } from '@/shared/types/bookJacket';
@@ -47,13 +49,13 @@ const ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   g: [],
   title: [],
   desc: [],
-  path: ['d'],
+  path: ['d', 'vector-effect'],
   rect: ['x', 'y', 'width', 'height', 'rx', 'ry'],
   polygon: ['points'],
   circle: ['cx', 'cy', 'r'],
   ellipse: ['cx', 'cy', 'rx', 'ry'],
 };
-const PAINT = ['fill', 'fill-rule', 'stroke'] as const;
+const PAINT = ['fill', 'fill-rule', 'stroke', 'stroke-width', 'stroke-linecap'] as const;
 
 export type BookSvgError =
   | 'size'
@@ -220,6 +222,34 @@ function isDark(fill: string): boolean | undefined {
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue < 128;
 }
 
+function rasterComposite(shapes: readonly { regions: BookArtRegion[]; fill: string }[]) {
+  const pitch = 1100;
+  const side = pitch + 16;
+  const ink = new Uint8Array(side * side);
+  const toPixels = (ring: BookArtPoint[]) =>
+    ring.map(({ x, y }) => ({ x: x * pitch + 8, y: y * pitch + 8 }));
+  for (const { regions, fill } of shapes) {
+    const dark = isDark(fill);
+    if (dark === undefined) return reject('colors');
+    const layer = new Uint8Array(ink.length);
+    for (const { outer, holes } of regions) {
+      paintPolygon(layer, toPixels(outer), side, side, 1);
+      for (const hole of holes) paintPolygon(layer, toPixels(hole), side, side, 0);
+    }
+    for (let i = 0; i < ink.length; i++) {
+      if (layer[i]) ink[i] = dark ? 1 : 0;
+    }
+  }
+  const toPoints = (ring: readonly BookArtPoint[]) =>
+    ring.map(({ x, y }) => ({ x: (x - 8) / pitch, y: (y - 8) / pitch }));
+  return findToolBlobs({ width: side, height: side, data: ink }, 4, 0.00008).map(
+    ({ contour, holes }) => ({
+      outer: toPoints(contour),
+      holes: holes.map(toPoints),
+    })
+  );
+}
+
 function composite(shapes: readonly { regions: BookArtRegion[]; fill: string }[]): BookArtRegion[] {
   let ink: MultiPolygon = [];
   for (const { regions, fill } of shapes) {
@@ -234,7 +264,7 @@ function composite(shapes: readonly { regions: BookArtRegion[]; fill: string }[]
       if (dark) ink = polygonClipping.union(ink, ...polygons);
       else if (ink.length) ink = polygonClipping.difference(ink, ...polygons);
     } catch {
-      return reject('topology');
+      return rasterComposite(shapes);
     }
   }
   return ink.map((polygon) => {
@@ -254,6 +284,7 @@ function parse(source: string, monochrome: boolean) {
     contours: NonNullable<ReturnType<typeof convertContour>>[];
     evenOdd: boolean;
     fill: string;
+    strokeWidth?: number;
   }[] = [];
   let color: string | undefined;
   let viewport: number[] | undefined;
@@ -308,13 +339,25 @@ function parse(source: string, monochrome: boolean) {
     stack.push({ group, paint, matrix });
     if (group || metadata) return;
 
-    const fill = paint.get('fill') ?? 'black';
+    const stroke = paint.get('stroke') ?? 'none';
+    const vectorEffect = (attributes as Attributes)['vector-effect'];
+    const strokeOnly = monochrome && paint.get('fill') === 'none' && stroke !== 'none';
+    const fill = strokeOnly ? stroke : (paint.get('fill') ?? 'black');
+    const strokeWidth = strokeOnly ? Number(paint.get('stroke-width') ?? 1) : undefined;
+    if (
+      (strokeOnly &&
+        (!(strokeWidth && strokeWidth > 0 && strokeWidth <= 1e6) ||
+          (paint.get('stroke-linecap') ?? 'butt') !== 'butt' ||
+          (vectorEffect !== undefined && vectorEffect !== 'non-scaling-stroke'))) ||
+      (!strokeOnly && vectorEffect !== undefined)
+    )
+      return reject('unsupported');
     const rule = paint.get('fill-rule') ?? 'nonzero';
     if (
       fill === 'none' ||
       fill === 'transparent' ||
       !/^(?:#[0-9a-f]{3}(?:[0-9a-f]{3})?|[a-z]+)$/.test(fill) ||
-      (paint.get('stroke') ?? 'none') !== 'none' ||
+      (!strokeOnly && stroke !== 'none') ||
       (rule !== 'evenodd' && rule !== 'nonzero')
     )
       return reject('unsupported');
@@ -337,6 +380,7 @@ function parse(source: string, monochrome: boolean) {
       return reject('unsupported');
     const parts = splitContours(data.commands);
     if (
+      !strokeOnly &&
       parts.some(
         (part) => part.findIndex(({ type }) => type === SVGPathData.CLOSE_PATH) !== part.length - 1
       )
@@ -347,12 +391,29 @@ function parse(source: string, monochrome: boolean) {
     const converted = splitContours(
       data.toAbs().normalizeST().transform(SVGPathDataTransformer.NORMALIZE_HVZ()).commands
     );
-    const contours = converted.map(
-      (part) =>
-        convertContour(part, matrix, { minX: 0, minY: 0, width: 0, height: 0 }) ??
-        reject('topology')
-    );
-    shapes.push({ contours, evenOdd: rule === 'evenodd', fill: ink });
+    const contours = converted.flatMap((part) => {
+      const contour = convertContour(part, matrix, { minX: 0, minY: 0, width: 0, height: 0 });
+      if (contour) return [contour];
+      if (monochrome) return [];
+      return reject('topology');
+    });
+    const uniformScale = Math.hypot(matrix[0], matrix[1]);
+    if (
+      strokeOnly &&
+      vectorEffect !== 'non-scaling-stroke' &&
+      (Math.abs(uniformScale - Math.hypot(matrix[2], matrix[3])) > 1e-6 ||
+        Math.abs(matrix[0] * matrix[2] + matrix[1] * matrix[3]) > 1e-6)
+    )
+      return reject('unsupported');
+    shapes.push({
+      contours,
+      evenOdd: rule === 'evenodd',
+      fill: ink,
+      strokeWidth:
+        strokeWidth === undefined
+          ? undefined
+          : strokeWidth * (vectorEffect === 'non-scaling-stroke' ? 1 : uniformScale),
+    });
   });
   parser.on('closetag', () => stack.pop());
   parser.write(source).close();
@@ -367,11 +428,14 @@ function parse(source: string, monochrome: boolean) {
   );
   const tolerance = Math.max(span.xMax - span.xMin, span.yMax - span.yMin) * 0.00016;
   let sourceVertices = 0;
-  const flattened = shapes.map(({ contours, evenOdd, fill }) => ({
+  const flattened = shapes.map(({ contours, evenOdd, fill, strokeWidth }) => ({
+    strokeWidth,
     evenOdd,
     fill,
     rings: contours.map(({ path }) => {
-      const ring = flattenPath(path ?? [], tolerance).map(({ x, y }) => ({ x, y: -y }));
+      const ring = flattenPath(path ?? [], tolerance, strokeWidth === undefined).map(
+        ({ x, y }) => ({ x, y: -y })
+      );
       sourceVertices += ring.length;
       if (sourceVertices > 32_000) reject('size');
       return ring;
@@ -388,23 +452,53 @@ function parse(source: string, monochrome: boolean) {
       yMax > viewport[1] + viewport[3] + tolerance)
   )
     return reject('unsupported');
-  const layers = flattened.map(({ rings, evenOdd, fill }) => ({
-    fill,
-    regions: nest(
-      rings.map((ring) => {
-        const points = ring.map(({ x, y }) => ({ x: (x - xMin) / size, y: (y - yMin) / size }));
-        if (!monochrome || validArtRing(points)) return points;
-        const indices = proxyIndices(points, 0.00004, Infinity);
-        return indices.length >= 3 ? indices.map((i) => points[i]) : points;
-      }),
-      evenOdd
-    ),
-  }));
+  const layers = flattened.map(({ rings, evenOdd, fill, strokeWidth }) => {
+    const normalized = rings.map((ring) =>
+      ring.map(({ x, y }) => ({ x: (x - xMin) / size, y: (y - yMin) / size }))
+    );
+    if (strokeWidth !== undefined) {
+      const half = strokeWidth / size / 2;
+      return {
+        fill,
+        regions: normalized.flatMap((ring) =>
+          ring.slice(1).flatMap((b, i) => {
+            const a = ring[i];
+            const length = Math.hypot(b.x - a.x, b.y - a.y);
+            if (length < 1e-8) return [];
+            const x = ((a.y - b.y) * half) / length;
+            const y = ((b.x - a.x) * half) / length;
+            return [
+              {
+                outer: [
+                  { x: a.x + x, y: a.y + y },
+                  { x: b.x + x, y: b.y + y },
+                  { x: b.x - x, y: b.y - y },
+                  { x: a.x - x, y: a.y - y },
+                ],
+                holes: [],
+              },
+            ];
+          })
+        ),
+      };
+    }
+    return {
+      fill,
+      regions: nest(
+        normalized.map((points) => {
+          if (!monochrome || validArtRing(points)) return points;
+          const indices = proxyIndices(points, 0.00004, Infinity);
+          return indices.length >= 3 ? indices.map((i) => points[i]) : points;
+        }),
+        evenOdd
+      ),
+    };
+  });
   const artwork = monochrome ? composite(layers) : layers.flatMap(({ regions }) => regions);
   if (!artwork.length) return reject('empty');
   if (artwork.length > BOOK_ART_REGION_LIMIT) return reject('size');
 
-  for (const error of [0, 0.0002, 0.00035, 0.0006, 0.0009, 0.0013, 0.0018]) {
+  for (const error of [0, 0.0002, 0.00035, 0.0006, 0.0009, 0.0013, 0.0018, 0.0024, 0.003]) {
     let vertices = 0;
     const simplify = (ring: BookArtPoint[]) => {
       const indices = error > 0 && ring.length > 3 ? proxyIndices(ring, error, Infinity) : [];
@@ -430,7 +524,7 @@ function parse(source: string, monochrome: boolean) {
         vertices,
       };
     }
-    if (vertices <= BOOK_ART_VERTEX_LIMIT && error === 0) return reject('topology');
+    if (!monochrome && vertices <= BOOK_ART_VERTEX_LIMIT && error === 0) return reject('topology');
   }
   return reject('size');
 }

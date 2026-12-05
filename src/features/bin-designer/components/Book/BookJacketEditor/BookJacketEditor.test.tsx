@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import { DEFAULT_BOOK_STRUCTURE } from '@/shared/types/book';
@@ -89,6 +89,7 @@ it('renders only a generated path when SVG geometry is placed', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Place SVG on Front cover' }));
 
   const board = screen.getByRole('img', { name: 'Unfolded book jacket' });
+  await waitFor(() => expect(board.querySelector('path')).toBeInTheDocument());
   const path = board.querySelector('path');
   expect(path?.getAttribute('d')).toMatch(/^M[\d.]+ [\d.]+(?:L[\d.]+ [\d.]+){3}Z$/);
   expect(path).toHaveAttribute('fill-rule', 'evenodd');

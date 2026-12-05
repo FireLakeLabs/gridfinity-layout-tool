@@ -7,7 +7,12 @@ import {
 import { exportBookDesignJSON } from '@/shared/items/book/serializeBookDesign';
 import { bookItemStructure } from '@/shared/items/book/descriptor';
 import { DEFAULT_BOOK_STRUCTURE, BOOK_TEXT_MAX_LENGTH } from '@/shared/types/book';
-import { BOOK_DISPLAY_FONT, illustratedBookCover } from '@/shared/utils/bookIllustratedCover';
+import {
+  BOOK_DISPLAY_FONT,
+  illustratedBookCover,
+  illustratedBookFitsSize,
+} from '@/shared/utils/bookIllustratedCover';
+import { printableBookArt } from '@/shared/utils/bookArtRepair';
 import { resolveBookPlan } from '@/shared/utils/bookPlan';
 import { BOOK_COLOR_PATTERN } from '@/shared/utils/bookSettings';
 import { prepareKernel } from '../core/kernel';
@@ -18,7 +23,7 @@ import { DEFAULT_BED } from '../core/component';
 
 export const command: Command = {
   usage:
-    'gridfinity preset illustrated <picture.svg> --title <title> --color <#rrggbb> --output <design.json> [--subtitle TEXT] [--size CxRxU] [--dark-title]',
+    'gridfinity preset illustrated <picture.svg> --title <title> --color <#rrggbb> --output <design.json> [--subtitle TEXT] [--size CxRxU] [--dark-title] [--no-repair]',
   summary:
     'Build a Book box design with heavy cover and spine lettering and an outlined icon panel.',
   positionals: 2,
@@ -29,6 +34,7 @@ export const command: Command = {
     size: { type: 'string' },
     output: { type: 'string' },
     'dark-title': { type: 'boolean' },
+    'no-repair': { type: 'boolean' },
   },
   optionDescriptions: {
     title: 'Cover and spine title.',
@@ -37,6 +43,7 @@ export const command: Command = {
     size: 'Columns x rows x height units. Default 3x4x4.',
     output: 'Path for a new Book box design JSON.',
     'dark-title': 'Use dark lettering for the cover and spine titles.',
+    'no-repair': 'Keep original outlines and reject undersized details.',
   },
   async run([preset, file], options) {
     if (preset !== 'illustrated') userError('Choose the illustrated preset', 'preset');
@@ -63,6 +70,8 @@ export const command: Command = {
     if ('error' in parsed) userError(`SVG import failed: ${parsed.error}`, file);
     const [, columns, rows, heightUnits] = dimensions.map(Number);
     const plan = resolveBookPlan({ ...DEFAULT_BOOK_STRUCTURE, columns, rows, heightUnits });
+    if (!illustratedBookFitsSize(plan.structure))
+      userError('Illustrated cover requires at least 2 columns and 3 rows', '--size');
     const measurer = await prepareKernel([BOOK_DISPLAY_FONT]);
     const style = illustratedBookCover(plan, measurer, {
       title,
@@ -71,7 +80,24 @@ export const command: Command = {
       regions: parsed.regions,
       darkTitle: options['dark-title'] === true,
     });
-    const structure = bookItemStructure({ ...plan.structure, ...style });
+    const art = style.jacket.decorations.find((item) => item.kind === 'art');
+    if (!art) throw new Error('Illustrated cover has no artwork');
+    const printable = printableBookArt(art.regions, art.sizeMm, options['no-repair'] !== true);
+    if (printable.issue) {
+      userError(
+        printable.issue === 'fidelity'
+          ? 'The SVG could not be made printable at this size while retaining at least 85% silhouette agreement. Enlarge the panel or simplify the source SVG.'
+          : 'SVG outlines or gaps cannot print at this size. Enlarge the panel, simplify the SVG or enable repair.',
+        file
+      );
+    }
+    const jacket = {
+      ...style.jacket,
+      decorations: style.jacket.decorations.map((item) =>
+        item === art ? { ...art, regions: printable.regions } : item
+      ),
+    };
+    const structure = bookItemStructure({ ...plan.structure, ...style, jacket });
     const { lettering, report } = await inspectBook(
       { name: title, structure, path: '/structure' },
       DEFAULT_BED
@@ -83,7 +109,13 @@ export const command: Command = {
     );
     return {
       file: output,
-      vertices: parsed.vertices,
+      vertices: printable.regions.reduce(
+        (n, { outer, holes }) =>
+          n + outer.length + holes.reduce((sum, ring) => sum + ring.length, 0),
+        0
+      ),
+      importedVertices: parsed.vertices,
+      changedPercent: printable.changedPercent,
       sourceVertices: parsed.sourceVertices,
       report,
     };

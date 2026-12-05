@@ -185,9 +185,13 @@ describe('book jacket solids', () => {
   }, 120_000);
 });
 
-it.each(['frontCover', 'backCover'] as const)(
-  'partitions the %s panel, icon and text at a shared inlay depth',
-  (face) => {
+it.each([
+  ['frontCover', 4],
+  ['backCover', 4],
+  ['frontCover', 1],
+] as const)(
+  'partitions the %s panel, icon on tool %s and text at a shared inlay depth',
+  (face, artworkTool) => {
     const panelPlan = resolveBookPlan({
       columns: 3,
       rows: 4,
@@ -211,7 +215,7 @@ it.each(['frontCover', 'backCover'] as const)(
             kind: 'art',
             face,
             y: 44,
-            toolhead: 4,
+            toolhead: artworkTool,
             sizeMm: 24,
             regions: [
               {
@@ -251,12 +255,13 @@ it.each(['frontCover', 'backCover'] as const)(
     const piece = face === 'frontCover' ? 'lid' : 'base';
     const { order, conflict } = bookFirstLayer(panelPlan.structure, [piece], inlays);
     expect(conflict).toBe(false);
-    expect(order?.slice(-2)).toEqual([2, 1]);
+    expect(order?.indexOf(3)).toBeLessThan(order?.indexOf(1) ?? -1);
+    expect(order?.indexOf(artworkTool)).toBeLessThan(order?.indexOf(2) ?? -1);
     const colored = buildBookBox(panelPlan);
     const plain = buildBookBox(panelPlan, true);
     try {
       const bodies = colored.pieces[piece].bodies;
-      expect(bodies).toHaveLength(6);
+      expect(bodies).toHaveLength(artworkTool === 1 ? 5 : 6);
       const volume = (items: typeof bodies) =>
         items.reduce((total, { solid }) => total + volumeMm3(solid), 0);
       expect(volume(bodies)).toBeCloseTo(volume(plain.pieces[piece].bodies), 3);

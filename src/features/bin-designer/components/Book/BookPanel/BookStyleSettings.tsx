@@ -29,6 +29,7 @@ interface BookStyleSettingsProps {
   readonly fontFailed: boolean;
   readonly openEditor: () => void;
   readonly orderConflict: boolean;
+  readonly orderDetails?: string;
 }
 
 export function BookStyleSettings({
@@ -38,6 +39,7 @@ export function BookStyleSettings({
   fontFailed,
   openEditor,
   orderConflict,
+  orderDetails,
 }: BookStyleSettingsProps) {
   const t = useTranslation();
   const id = useId();
@@ -176,7 +178,7 @@ export function BookStyleSettings({
           </div>
           {orderConflict && (
             <p role="alert" className="mt-2 text-label text-warning">
-              {t('bookBox.color.orderConflict')}
+              {t('bookBox.color.orderConflict')} {orderDetails} {t('bookBox.color.orderRepair')}
             </p>
           )}
         </PanelSection>

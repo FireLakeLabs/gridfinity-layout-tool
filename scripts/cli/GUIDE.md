@@ -108,7 +108,7 @@ pnpm gridfinity render atlas.json -o out --views closed:top,closed:left,plate
 pnpm gridfinity export atlas.json -o out --format 3mf
 ```
 
-The size is columns × rows × height units. Add `--dark-title` for black title, subtitle and spine title. The preset supplies a white panel and pages and a black outline, picture and header. Run slice-check on every path returned by export.
+Use columns × rows × height units, at least 2×3. Repair requires 85% silhouette agreement at print size. Use `--no-repair` to keep the imported outlines. `--dark-title` uses black lettering.
 
 ## Worked designs
 

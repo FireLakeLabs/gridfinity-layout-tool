@@ -50,7 +50,7 @@ function transform1d(
 }
 
 /** Squared distance, in pixels, from each pixel to the nearest one where `mask` is `target`. */
-function squaredDistance(mask: Uint8Array, width: number, height: number, target: number) {
+export function squaredDistance(mask: Uint8Array, width: number, height: number, target: number) {
   const big = (width + height) ** 2;
   const grid = new Float64Array(width * height);
   for (let i = 0; i < grid.length; i++) grid[i] = mask[i] === target ? 0 : big;

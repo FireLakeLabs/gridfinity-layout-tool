@@ -238,6 +238,8 @@ export async function describeBook() {
       command:
         'gridfinity preset illustrated picture.svg --title Atlas --subtitle "Field Kit" --color "#287787" --size 3x4x4 --output atlas.json',
       darkTitle: 'Use --dark-title for dark cover and spine titles on a light cover.',
+      repair:
+        'Repairs thin artwork at panel size and reports the silhouette change. Use --no-repair to keep the original outlines.',
     },
     printable: {
       minLetterCapHeightMm: BOOK_INLAY_MIN_CAP_HEIGHT_MM,

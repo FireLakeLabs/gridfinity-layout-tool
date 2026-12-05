@@ -139,6 +139,6 @@ it('simplifies a compound curved graphic to the bounded polygon budget', () => {
   const result = parseBookSvg(svg(circles.join('')));
   if ('error' in result) throw new Error(result.error);
   expect(result.regions).toHaveLength(25);
-  expect(result.sourceVertices).toBeGreaterThan(640);
-  expect(result.vertices).toBeLessThanOrEqual(640);
+  expect(result.sourceVertices).toBeGreaterThan(1000);
+  expect(result.vertices).toBeLessThanOrEqual(1000);
 });

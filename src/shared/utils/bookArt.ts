@@ -133,14 +133,15 @@ function hasThinSpan(ring: readonly BookArtPoint[], minimum: number): boolean {
   });
 }
 
-export function bookArtIssue(regions: readonly BookArtRegion[]): 'topology' | 'stroke' | undefined {
+export function bookArtIssue(
+  regions: readonly BookArtRegion[],
+  minimum = BOOK_INLAY_MIN_LINE_MM
+): 'topology' | 'stroke' | undefined {
   if (!regions.length || !validBookArtTopology(regions)) return 'topology';
-  const minimum = BOOK_INLAY_MIN_LINE_MM;
   for (const [index, region] of regions.entries()) {
-    const tooNarrow = rings(region).some((ring, i) => {
-      const limit = i === 0 ? minimum : 2 * minimum;
+    const tooNarrow = rings(region).some((ring) => {
       const { xMin, xMax, yMin, yMax } = artBounds(ring);
-      return Math.min(xMax - xMin, yMax - yMin) < limit - 1e-6 || hasThinSpan(ring, limit);
+      return Math.min(xMax - xMin, yMax - yMin) < minimum - 1e-6 || hasThinSpan(ring, minimum);
     });
     if (
       tooNarrow ||

@@ -8,7 +8,7 @@ A book uses 42 mm columns and rows, 7 mm height units, and 21 mm pockets when `h
 
 Volumes are ordered by their places in the array. The series root is at the zero-based `rootIndex`. Shared fields come from that book. Per-volume overrides claim individual shared fields, while the footprint, bin plan, title text, spine text and volume number remain local. An import creates fresh IDs for all volumes and restores their links together.
 
-The importer also checks for repeated bin IDs, invalid polygon rings, more than 640 vertices in one decoration, and invalid series root references. A saved design can still contain a bin that needs moving or art that needs resizing before it can print. The editor shows these print checks.
+The importer also checks for repeated bin IDs, invalid polygon rings, more than 1,000 vertices in one decoration, and invalid series root references. A saved design can still contain a bin that needs moving or art that needs resizing before it can print. The editor shows these print checks.
 
 A panel on either cover uses millimetres for width, height, corner radius, and outline width. Its fill uses `toolhead` and its outline uses `outlineToolhead`. Place artwork or lettering completely inside the fill with a 0.6 mm clearance and a contrasting toolhead. The cutaways and all inks share one flush inlay depth.
 
@@ -288,10 +288,10 @@ _No fixed properties._
 
 <!-- generated:start -->
 
-| Field   | Type                                | Required | Default | Constraint               | Notes |
-| ------- | ----------------------------------- | -------- | ------- | ------------------------ | ----- |
-| `outer` | [`BookArtPoint`](#bookartpoint)[]   | yes      |         | items >= 3, items <= 640 |       |
-| `holes` | [`BookArtPoint`](#bookartpoint)[][] | yes      |         | items <= 32              |       |
+| Field   | Type                                | Required | Default | Constraint                | Notes |
+| ------- | ----------------------------------- | -------- | ------- | ------------------------- | ----- |
+| `outer` | [`BookArtPoint`](#bookartpoint)[]   | yes      |         | items >= 3, items <= 1000 |       |
+| `holes` | [`BookArtPoint`](#bookartpoint)[][] | yes      |         | items <= 32               |       |
 
 <!-- generated:end -->
 

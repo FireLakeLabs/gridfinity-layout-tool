@@ -65,7 +65,7 @@ export interface BookJacket {
 }
 
 export const BOOK_DECORATION_LIMIT = 16;
-export const BOOK_ART_VERTEX_LIMIT = 640;
+export const BOOK_ART_VERTEX_LIMIT = 1000;
 export const BOOK_ART_REGION_LIMIT = 32;
 export const BOOK_ART_MAX_MM = 300;
 export const EMPTY_BOOK_JACKET: BookJacket = { decorations: [], bands: null, pageTexture: false };

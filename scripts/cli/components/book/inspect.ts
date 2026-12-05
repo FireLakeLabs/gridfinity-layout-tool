@@ -226,11 +226,11 @@ export async function inspectBook(book: ResolvedBookDesign, bed: BookBedSize) {
       ...lettering,
       ...shellPlates
         .filter(({ firstLayer }) => firstLayer.conflict)
-        .map(({ index }) => ({
+        .map(({ index, firstLayer }) => ({
           code: 'toolheadConflict',
           plate: index,
           path: `${book.path}/toolheads`,
-          message: 'First-layer toolhead order has a cycle',
+          message: `First-layer order has a cycle: ${firstLayer.conflicts?.map(({ inkName, hostName, ink, host }) => `${inkName} (T${ink}) before ${hostName} (T${host})`).join(', ')}. Reassign one of these toolheads or put the conflicting pieces on separate plates.`,
         })),
     ],
     notes: shellPlates

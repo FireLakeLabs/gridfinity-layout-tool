@@ -612,7 +612,7 @@
       "properties": {
         "outer": {
           "minItems": 3,
-          "maxItems": 640,
+          "maxItems": 1000,
           "type": "array",
           "items": {
             "$ref": "#/$defs/BookArtPoint"
@@ -623,7 +623,7 @@
           "type": "array",
           "items": {
             "minItems": 3,
-            "maxItems": 640,
+            "maxItems": 1000,
             "type": "array",
             "items": {
               "$ref": "#/$defs/BookArtPoint"

@@ -7,6 +7,8 @@ import type { BookPlan } from './bookPlan';
 import type { TypeMeasurer } from './typePlan';
 
 export const BOOK_DISPLAY_FONT = 'lilita-one';
+export const illustratedBookFitsSize = ({ columns, rows }: BookStructure) =>
+  columns >= 2 && rows >= 3;
 
 export function illustratedBookCover(
   plan: BookPlan,
@@ -53,8 +55,8 @@ export function illustratedBookCover(
     outlineToolhead: 3,
     widthMm: frontCover.width * 0.85,
     heightMm: frontCover.height * 0.53,
-    radiusMm: Math.min(frontCover.width * 0.08, 10),
-    outlineMm: 2,
+    radiusMm: Math.min(frontCover.width * 0.105, 14),
+    outlineMm: 3.2,
   };
   const { xMin, xMax, yMin, yMax } = artBounds(options.regions.flatMap(({ outer }) => outer));
   const artWidth = xMax - xMin;
@@ -83,7 +85,7 @@ export function illustratedBookCover(
       kind: 'text',
       toolhead: 3,
     },
-    { ...onSpine(100), ...letter(label, 6), kind: 'text', toolhead: 3 },
+    { ...onSpine(100), y: 13, ...letter(label, 6), kind: 'text', toolhead: 3 },
   ];
   return {
     colors: { ...structure.colors, 1: options.coverColor, 2: '#fffdf5', 3: '#161616' },
