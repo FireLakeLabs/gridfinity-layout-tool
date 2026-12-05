@@ -46,7 +46,7 @@ import type { TabSlot, PlannedTabRow, TabBuildDimensions } from '@/shared/utils/
 import { isLabelPlateIconId } from '@/shared/constants/labelPlates';
 import type { LabelPlateIconId } from '@/shared/constants/labelPlates';
 import { sketch } from './meshUtils';
-import { buildFilletProfile, filletProfileLeg } from './filletProfile';
+import { buildFilletProfile } from './filletProfile';
 import { buildTextSolid, fitTextSize } from './textBuilder';
 import type { LabelTextOverflow } from '../../bridge/types';
 export {
@@ -62,33 +62,12 @@ export { cutLabelSocket } from './labelSocketCutter';
  *  group size pass and the per-tab build — measuring different boxes would
  *  silently stop the uniform cap from applying. */
 
-function gussetDepthAtHeight(depth: number, height: number, z: number): number {
+export function gussetDepthAtHeight(depth: number, height: number, z: number): number {
   return depth * Math.min(1, Math.max(0, z / height));
 }
 
-function shelfFilletRadius(depth: number, height: number): number {
+export function shelfFilletRadius(depth: number, height: number): number {
   return Math.min(height, depth * 0.8);
-}
-
-/** Depth occupied by the shelf and its supports at a bin-interior Z plane. */
-export function labelShelfDepthAtZ(row: PlannedTabRow, slot: TabSlot, z: number): number {
-  const { params, dims } = row;
-  const { tabDepth, tabHeight, shelfTopZ, shelfT, socket } = dims;
-  const underside = shelfTopZ - shelfT;
-  if (z < underside) {
-    const gussetLeg = tabHeight - shelfT;
-    if (gussetLeg <= 0) return 0;
-    // The concave fillet lies inside the triangle between its endpoints.
-    const leg =
-      params.label.support === 'fillet'
-        ? filletProfileLeg(shelfFilletRadius(tabDepth, gussetLeg), gussetLeg)
-        : gussetLeg;
-    return gussetDepthAtHeight(tabDepth, leg, z - underside + leg);
-  }
-  const text = resolveTextStyle(params.textDefaults, params.label.textStyle);
-  const embossHeight = !socket && slot.text.trim() && text.mode === 'emboss' ? text.depth : 0;
-  const above = Math.max(COPLANAR_OVERLAP, labelLipReservationMm(params.label), embossHeight);
-  return z <= shelfTopZ + above ? tabDepth : 0;
 }
 
 /**

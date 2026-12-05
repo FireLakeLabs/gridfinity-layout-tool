@@ -1,16 +1,21 @@
 import type { BinParams } from '@/shared/types/bin';
+import { resolveTextStyle } from '@/shared/types/bin';
 import {
   LABEL_PLATE_HEIGHT_MM,
   LABEL_SOCKET_WALL_MM,
   defaultLabelShelfTopMm,
   effectiveLabelSocketClearance,
   labelPlateWidthMm,
+  labelLipReservationMm,
 } from '@/shared/constants/labelPlates';
 import { isPartialMask } from '@/shared/utils/cellMask';
 import { labelShelfCollarMm, planLabelTabLayout } from '@/shared/utils/labelTabPlan';
+import type { PlannedTabRow, TabSlot } from '@/shared/utils/labelTabPlan';
 import { labelShelfKeepoutMm } from '@/shared/utils/lidInteriorRelief';
 import { quantize, stableSerialize } from './cacheKeyUtils';
-import { labelShelfDepthAtZ, planLabelPlateSeats } from './labelTabBuilder';
+import { gussetDepthAtHeight, planLabelPlateSeats, shelfFilletRadius } from './labelTabBuilder';
+import { filletProfileLeg } from './filletProfile';
+import { COPLANAR_OVERLAP } from './generatorConstants';
 
 /** An axis-aligned box in the bin-interior frame, open upward from `z0`. */
 export interface LabelSocketKeepout {
@@ -73,6 +78,27 @@ function shelfBounds(
     y0: Math.min(slot.positionY, otherY),
     y1: Math.max(slot.positionY, otherY),
   };
+}
+
+/** Depth occupied by the shelf and its supports at a bin-interior Z plane. */
+function labelShelfDepthAtZ(row: PlannedTabRow, slot: TabSlot, z: number): number {
+  const { params, dims } = row;
+  const { tabDepth, tabHeight, shelfTopZ, shelfT, socket } = dims;
+  const underside = shelfTopZ - shelfT;
+  if (z < underside) {
+    const gussetLeg = tabHeight - shelfT;
+    if (gussetLeg <= 0) return 0;
+    // The concave fillet lies inside the triangle between its endpoints.
+    const leg =
+      params.label.support === 'fillet'
+        ? filletProfileLeg(shelfFilletRadius(tabDepth, gussetLeg), gussetLeg)
+        : gussetLeg;
+    return gussetDepthAtHeight(tabDepth, leg, z - underside + leg);
+  }
+  const text = resolveTextStyle(params.textDefaults, params.label.textStyle);
+  const embossHeight = !socket && slot.text.trim() && text.mode === 'emboss' ? text.depth : 0;
+  const above = Math.max(COPLANAR_OVERLAP, labelLipReservationMm(params.label), embossHeight);
+  return z <= shelfTopZ + above ? tabDepth : 0;
 }
 
 /** Includes the full support so a block using the shelf footprint clears every gusset. */
