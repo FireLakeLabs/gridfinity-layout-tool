@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { profileMismatches } from './profiles';
+import { profileMismatches, profileSelectionIssue } from './profiles';
 
 const machine = {
   name: 'Vendor U1',
@@ -51,4 +51,42 @@ it.each([
       profiles
     )
   ).toEqual([expect.stringContaining(field + ': expected')]);
+});
+
+it('rejects incompatible nozzle presets with the matching option path', () => {
+  const compatible_printers = ['Vendor U1 (0.2 nozzle)'];
+  expect(
+    profileSelectionIssue(
+      {
+        profiles: [machine, process, { name: 'PLA 0.2', compatible_printers }],
+        sources: [],
+      },
+      [1]
+    )
+  ).toMatchObject({ path: '--filaments', message: expect.stringContaining('PLA 0.2') });
+  expect(
+    profileSelectionIssue(
+      {
+        profiles: [machine, { ...process, compatible_printers }],
+        sources: [],
+      },
+      [1]
+    )
+  ).toMatchObject({ path: '--process' });
+});
+
+it('distinguishes single-toolhead machines from multi-material printers', () => {
+  const single = { ...machine, nozzle_diameter: ['0.4'] };
+  expect(profileSelectionIssue({ profiles: [single, process], sources: [] }, [1, 2])).toMatchObject(
+    { path: 'input', message: expect.stringContaining('multi-toolhead or multi-material printer') }
+  );
+  expect(
+    profileSelectionIssue(
+      {
+        profiles: [{ ...single, single_extruder_multi_material: '1' }, process],
+        sources: [],
+      },
+      [1, 2]
+    )
+  ).toBeUndefined();
 });

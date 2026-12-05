@@ -14,6 +14,7 @@ import {
   effectiveConfig,
   PresetSelectionError,
   profileMismatches,
+  profileSelectionIssue,
   resolveProfiles,
 } from './profiles';
 import type { Slicer, ResolvedProfiles } from './profiles';
@@ -151,6 +152,12 @@ export async function sliceCheck(inputPath: string, options: SliceOptions): Prom
   } catch (error) {
     return userFailure(error instanceof Error ? error.message : String(error), 'input');
   }
+  const selectionIssue = profileSelectionIssue(resolved, plate.toolheads);
+  if (selectionIssue)
+    return userFailure(
+      selectionIssue.message,
+      !options.printer && selectionIssue.path === '--process' ? '--profiles' : selectionIssue.path
+    );
   const missing = plate.toolheads.filter((tool) => tool > resolved.profiles.length - 2);
   if (missing.length)
     return userFailure(
@@ -261,26 +268,46 @@ export async function sliceCheck(inputPath: string, options: SliceOptions): Prom
     } catch (error) {
       if (codeOf(error) !== 'ENOENT') throw error;
     }
-    if (report?.returnCode) {
-      return {
-        ...failure(
-          [report.message ?? 'Slicer reported a failure.', diagnostics.trim()]
-            .filter(Boolean)
-            .join('\n'),
-          report
-        ),
-        ...(report.message &&
-        /outside (?:the )?(?:print|build|plate)|does not fit|empty plate/i.test(report.message)
-          ? { userInput: true }
-          : {}),
-      };
-    }
-    if (commandError) {
-      const error = commandError as Error & { stderr?: string; killed?: boolean };
-      const message = error.killed
-        ? 'Slicer stopped before completion (time or output limit).'
-        : diagnostics || error.message;
-      return failure(message, report, codeOf(error));
+    const tower = /(?:prime|wipe)\s*tower/i;
+    const towerAdvice =
+      'Move the purge tower clear of the parts in the desktop slicer, or use local --profiles with a process preset that positions it in a free area, then slice again.';
+    if (report?.returnCode || commandError) {
+      const error = commandError as (Error & { killed?: boolean }) | undefined;
+      const message = [report?.message, diagnostics].filter(Boolean).join('\n').trim();
+      const details = [message, ...(report?.warnings ?? [])].join('\n');
+      const failed = failure(
+        message ||
+          (error?.killed
+            ? 'Slicer stopped before completion (time or output limit).'
+            : (error?.message ?? 'Slicer reported a failure.')),
+        report,
+        codeOf(error)
+      );
+      if (tower.test(details) && /conflict|colli|too close/i.test(details)) {
+        const confirmed =
+          /conflicts? found between[^\n]*(?:prime|wipe)\s*tower|(?:prime|wipe)\s*tower[^\n]*(?:collid|too close)/i.test(
+            details
+          );
+        return {
+          ...failed,
+          message: `${confirmed ? 'The slicer reported a purge tower collision or insufficient clearance.' : 'The slicer reported a toolpath collision. Check whether the purge tower overlaps a part.'} ${towerAdvice}\n${failed.message}`,
+          userInput: true,
+          path: 'input',
+        };
+      }
+      if (
+        /printer is not compatible with the process preset|process (?:preset )?not compatible with printer/i.test(
+          details
+        )
+      )
+        return { ...failed, userInput: true, path: options.printer ? '--process' : '--profiles' };
+      if (
+        /outside (?:the )?(?:print|build|plate)|does not fit|empty plate|plate has nothing to slice/i.test(
+          details
+        )
+      )
+        return { ...failed, userInput: true };
+      return failed;
     }
 
     const gcodeFiles = (await readdir(directory)).filter((file) => file.endsWith('.gcode'));
@@ -358,7 +385,12 @@ export async function sliceCheck(inputPath: string, options: SliceOptions): Prom
       gcodePath,
       elapsedMs,
       verifiedProfiles: resolved.sources,
-      warnings: report?.warnings ?? [],
+      warnings: [
+        ...(report?.warnings ?? []),
+        ...(tower.test(diagnostics) && /tower[^\n]*too close/i.test(diagnostics)
+          ? [towerAdvice]
+          : []),
+      ],
       ...facts,
     };
   } catch (error) {

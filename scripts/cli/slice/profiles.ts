@@ -125,6 +125,39 @@ function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.map(String) : [];
 }
 
+export function profileSelectionIssue(
+  { profiles: [machine, process, ...filaments] }: ResolvedProfiles,
+  toolheads: readonly number[]
+) {
+  const nozzles = strings(machine.nozzle_diameter).length;
+  const multiMaterial = ['1', 'true'].includes(String(machine.single_extruder_multi_material));
+  if (nozzles > 0 && !multiMaterial && toolheads.some((tool) => tool > nozzles)) {
+    return {
+      path: 'input',
+      message: `The plate uses toolheads ${toolheads.join(', ')}, but "${String(machine.name)}" supports ${nozzles}. Choose a multi-toolhead or multi-material printer with enough slots, or re-export the design using the available toolheads.`,
+    };
+  }
+
+  const compatible = (preset: Preset) => {
+    const printers = strings(preset.compatible_printers);
+    return !printers.length || printers.includes(String(machine.name));
+  };
+  if (!compatible(process))
+    return {
+      path: '--process',
+      message: `Process preset "${String(process.name)}" is incompatible with "${String(machine.name)}". Choose a process preset for that printer and nozzle.`,
+    };
+  const wrong = filaments.flatMap((filament, index) =>
+    compatible(filament) ? [] : [`toolhead ${index + 1} ("${String(filament.name)}")`]
+  );
+  if (wrong.length)
+    return {
+      path: '--filaments',
+      message: `Filament presets for ${wrong.join(', ')} are incompatible with "${String(machine.name)}". Choose presets for that printer and nozzle.`,
+    };
+  return undefined;
+}
+
 export async function resolveProfiles(
   slicer: Slicer,
   directory: string,

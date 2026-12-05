@@ -226,3 +226,51 @@ it('withholds estimates when the slicer drops a toolhead or uses the wrong plate
     ],
   });
 });
+
+it.each([
+  [
+    'The plate has nothing to slice: it is empty, or no object is fully inside the print volume.',
+    '',
+    undefined,
+    /nothing to slice/,
+  ],
+  [
+    'The selected printer is not compatible with the process preset in the 3mf.',
+    '',
+    '--profiles',
+    /compatible with the process/,
+  ],
+  [
+    'G-code conflicts detected after slicing.',
+    'gcode path conflicts found between WipeTower and Book spine',
+    'input',
+    /purge tower collision.*--profiles/,
+  ],
+])('classifies slicer failure %s as a user error', async (message, diagnostic, path, advice) => {
+  await writeTestProfiles(directory);
+  const input = join(directory, 'book.3mf');
+  await writeFile(
+    input,
+    zipSync({
+      '3D/3dmodel.model': strToU8('<model><build><item objectid="1"/></build></model>'),
+    })
+  );
+  const fakeSlicer = join(directory, 'slicer.cjs');
+  await writeFile(
+    fakeSlicer,
+    `
+    require('node:fs').writeFileSync('result.json', JSON.stringify({
+      return_code: -101, error_string: ${JSON.stringify(message)}
+    }));
+    process.stderr.write(${JSON.stringify(diagnostic)});
+    process.exitCode = 1;`
+  );
+  const result = await sliceCheck(input, {
+    slicer: 'orca',
+    command: [process.execPath, fakeSlicer],
+    profileDirectory: directory,
+    outputDirectory: directory,
+  });
+  expect(result).toMatchObject({ status: 'error', userInput: true, message: advice });
+  if (path) expect(result).toHaveProperty('path', path);
+});

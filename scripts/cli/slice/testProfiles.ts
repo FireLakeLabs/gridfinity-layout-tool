@@ -13,6 +13,7 @@ export async function writeTestProfiles(directory: string): Promise<void> {
       printable_area: ['0x0', '270x0', '270x270', '0x270'],
       printable_height: '270',
       nozzle_diameter: ['0.4'],
+      single_extruder_multi_material: '1',
       gcode_flavor: 'marlin2',
       layer_change_gcode: 'G92 E0',
     },
