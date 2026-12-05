@@ -130,6 +130,32 @@ it('reports dropped shelf captions and the real divided cavity in the guide desi
     const raised = getFit(shallow, 1);
     expect(getFit(roomy, 1).height - raised.height).toBeCloseTo(raisedFloor - floorZ, 2);
     expect(raised.shelf).toMatchObject({ heightUnder: 0, reachesFloor: true });
+    const [raisedBack, raisedFront] = rayHits(
+      raisedMesh,
+      [20, 0, raisedFloor + 0.01],
+      [0, 1, 0],
+      [0, -1, 0]
+    );
+    expect(raised.floor?.depth).toBeCloseTo(raisedBack.y - raisedFront.y, 1);
+
+    await writeFile(
+      path,
+      JSON.stringify({
+        ...example,
+        params: { ...example.params, interiorFilletMm: 2 },
+      })
+    );
+    const [filleted] = (await validate([path], {})).bins;
+    const filletedMesh = await exportedMesh(path, dir);
+    const [filletedBack, filletedFront] = rayHits(
+      filletedMesh,
+      [20, 0, raisedFloor + 0.01],
+      [0, 1, 0],
+      [0, -1, 0]
+    );
+    const measuredDepth = filletedBack.y - filletedFront.y;
+    expect(getFit(filleted, 1).floor?.depth).toBeLessThanOrEqual(measuredDepth);
+    expect(getFit(filleted, 1).floor?.depth).toBeCloseTo(measuredDepth, 0);
 
     const compact = (await componentNamed('bin').describe()) as { examples: { labelled: unknown } };
     await expect(componentNamed('bin').load(compact.examples.labelled)).resolves.toHaveProperty(
@@ -231,6 +257,10 @@ it('measures the rim and floor of a generated Book box bin', async () => {
     expect(printed.insideMm.floor?.width).toBeCloseTo(floorRight.x - floorLeft.x, 2);
     expect(printed.insideMm.opening?.width).toBeCloseTo(rimRight.x - rimLeft.x, 2);
     expect(printed.insideMm.opening?.width).toBeLessThan(floorRight.x - floorLeft.x);
+    const [floorBack, floorFront] = rayHits(mesh, [0, 0, floorZ + 0.05], [0, 1, 0], [0, -1, 0]);
+    const [rimBack, rimFront] = rayHits(mesh, [0, 0, 27.4], [0, 1, 0], [0, -1, 0]);
+    expect(printed.insideMm.floor?.depth).toBeCloseTo(floorBack.y - floorFront.y, 2);
+    expect(printed.insideMm.opening?.depth).toBeCloseTo(rimBack.y - rimFront.y, 2);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

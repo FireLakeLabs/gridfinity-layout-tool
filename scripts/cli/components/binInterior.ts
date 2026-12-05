@@ -1,11 +1,16 @@
 import type { BinParams } from '@/shared/types/bin';
 import { buildOverrideLookup, hasDividerLean, isNestingBase } from '@/shared/types/bin';
 import { isPartialMask } from '@/shared/utils/cellMask';
+import { interiorFilletRadiusMm } from '@/shared/utils/interiorFillet';
 import { lipInnerReachMm } from '@/shared/utils/lipNotchPlan';
 import { overhangExpansion } from '@/shared/utils/overhang';
 import { resolveSlant } from '@/shared/utils/slantPlan';
 import { cavityCorners } from '@/features/generation/worker/generators/compartmentCavities';
 import { compartmentsAreRectangular } from '@/features/generation/worker/generators/compartmentBuilder';
+import {
+  interiorFilletApplies,
+  planBinInteriorFillets,
+} from '@/features/generation/worker/generators/interiorFilletBuilder';
 import { planLabelShelfEnvelopes } from '@/features/generation/worker/generators/labelSocketKeepouts';
 import { resolveFloorRaises } from '@/features/generation/worker/generators/floorRaisePlan';
 import { deriveDimensions } from '@/features/generation/worker/generators/pipeline/context';
@@ -36,6 +41,18 @@ function spans(rect: Rect | null) {
   );
 }
 
+function clearDepth(rect: Rect, shelves: readonly { y0: number; y1: number }[]): number {
+  // Even a narrow shelf can block a rectangular object spanning the reported width.
+  let edge = rect.minY;
+  let depth = 0;
+  for (const shelf of [...shelves].sort((a, b) => a.y0 - b.y0)) {
+    if (shelf.y1 <= edge || shelf.y0 >= rect.maxY) continue;
+    depth = Math.max(depth, shelf.y0 - edge);
+    edge = Math.max(edge, shelf.y1);
+  }
+  return Math.max(depth, rect.maxY - edge);
+}
+
 function planInterior(params: BinParams, dim: Dimensions) {
   const body = rectangle(dim.innerW, dim.innerD);
   const expansion = overhangExpansion(dim.overhang);
@@ -56,6 +73,10 @@ function planInterior(params: BinParams, dim: Dimensions) {
   const shelves = simple
     ? planLabelShelfEnvelopes(params, dim.innerW, dim.innerD, dim.interiorHeight)
     : [];
+  const floorFillets =
+    shelves.length && interiorFilletApplies(params, dim)
+      ? planBinInteriorFillets({ params, dimensions: dim, radius: interiorFilletRadiusMm(params) })
+      : [];
   const features = [
     ...(params.scoop.enabled ? ['scoop'] : []),
     ...(params.slide.enabled || params.lid.enabled ? ['slide or lid hardware'] : []),
@@ -65,7 +86,7 @@ function planInterior(params: BinParams, dim: Dimensions) {
     ...(slant ? ['slanted rim'] : []),
   ];
 
-  function fit(rect: Rect | null, floorZ: number, divided = false) {
+  function fit(rect: Rect | null, floorZ: number, divided = false, id?: number) {
     const opening = rect && intersect(rect, lip);
     const taperedFloor =
       taper && taperedInnerBounds(outerW, outerD, wallTop, params.wallThickness, taper, floorZ);
@@ -85,25 +106,36 @@ function planInterior(params: BinParams, dim: Dimensions) {
         )
       : shelves;
 
-    let clearDepth = spans(drop)?.depth ?? null;
-    if (drop && overlaps.length) {
-      // Project shelves through the insertion path. Even a narrow shelf can
-      // block a rectangular object spanning the reported width.
-      let edge = drop.minY;
-      clearDepth = 0;
-      for (const shelf of [...overlaps].sort((a, b) => a.y0 - b.y0)) {
-        if (shelf.y1 <= edge || shelf.y0 >= drop.maxY) continue;
-        clearDepth = Math.max(clearDepth, shelf.y0 - edge);
-        edge = Math.max(edge, shelf.y1);
-      }
-      clearDepth = Math.max(clearDepth, drop.maxY - edge);
-    }
+    const shelfClearDepth = drop && clearDepth(drop, overlaps);
+    const shelfSections = overlaps.flatMap((shelf) => {
+      const section = shelf.atZ(floorZ);
+      return section &&
+        (!floor ||
+          (section.x0 < floor.maxX &&
+            section.x1 > floor.minX &&
+            section.y0 < floor.maxY &&
+            section.y1 > floor.minY))
+        ? [section]
+        : [];
+    });
 
+    const fillet = shelfSections.length
+      ? (floorFillets.find((plan) => plan.id === id && plan.zFloor === floorZ)?.radius ?? 0)
+      : 0;
+    const clearFloor = floor && {
+      minX: floor.minX + fillet,
+      maxX: floor.maxX - fillet,
+      minY: floor.minY + fillet,
+      maxY: floor.maxY - fillet,
+    };
     const height = floorExists ? Math.max(0, top - floorZ) : null;
     const supportBottom = Math.min(...overlaps.map(({ bottomZ }) => bottomZ));
     return {
       opening: spans(opening),
-      floor: floorExists ? spans(floor) : null,
+      floor:
+        floorExists && clearFloor
+          ? { ...spans(clearFloor), depth: clearDepth(clearFloor, shelfSections) }
+          : null,
       height,
       belowLip:
         height !== null && lipReach > params.wallThickness
@@ -111,15 +143,15 @@ function planInterior(params: BinParams, dim: Dimensions) {
           : null,
       shelf: overlaps.length
         ? {
-            clearDepth,
+            clearDepth: shelfClearDepth,
             heightUnder:
               height === null ? null : Math.max(0, Math.min(height, supportBottom - floorZ)),
-            reachesFloor: floorExists && supportBottom <= floorZ,
+            reachesFloor: floorExists && shelfSections.length > 0,
           }
         : null,
       dropIn:
         drop && floorExists && !divided && !features.length
-          ? { width: Math.max(0, drop.maxX - drop.minX), depth: clearDepth }
+          ? { width: Math.max(0, drop.maxX - drop.minX), depth: shelfClearDepth }
           : null,
       obstructions: [
         ...(rect ? ['rounded corners'] : ['non-rectangular or height-dependent cavity']),
@@ -138,7 +170,13 @@ function planInterior(params: BinParams, dim: Dimensions) {
 export function binCavityMm(params: BinParams, dim = deriveDimensions(params, true)) {
   if (dim.solid || dim.isTile || dim.isSpacer) return null;
   const { fit, simple, body } = planInterior(params, dim);
-  return fit(simple ? body : null, dim.floorThickness, new Set(params.compartments.cells).size > 1);
+  const divided = new Set(params.compartments.cells).size > 1;
+  return fit(
+    simple ? body : null,
+    dim.floorThickness,
+    divided,
+    divided ? undefined : params.compartments.cells[0]
+  );
 }
 
 export function binInterior(params: BinParams, dim: Dimensions) {
@@ -146,7 +184,13 @@ export function binInterior(params: BinParams, dim: Dimensions) {
   const { fit, simple, body } = planInterior(params, dim);
   const { cells, dividerOverrides } = params.compartments;
   const ids = [...new Set(cells)].sort((a, b) => a - b);
-  const insideMm = fit(simple ? body : null, dim.floorThickness, ids.length > 1);
+  const divided = ids.length > 1;
+  const insideMm = fit(
+    simple ? body : null,
+    dim.floorThickness,
+    divided,
+    divided ? undefined : ids[0]
+  );
   if (!simple) return { insideMm, compartments: [] };
 
   const overrides = buildOverrideLookup(dividerOverrides);
@@ -168,7 +212,9 @@ export function binInterior(params: BinParams, dim: Dimensions) {
           minY: Math.max(corners.bl[1], corners.br[1]),
           maxY: Math.min(corners.tl[1], corners.tr[1]),
         },
-        dim.floorThickness + (raises.get(id) ?? 0)
+        dim.floorThickness + (raises.get(id) ?? 0),
+        false,
+        id
       ),
     };
   });

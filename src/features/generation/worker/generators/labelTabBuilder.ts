@@ -46,7 +46,7 @@ import type { TabSlot, PlannedTabRow, TabBuildDimensions } from '@/shared/utils/
 import { isLabelPlateIconId } from '@/shared/constants/labelPlates';
 import type { LabelPlateIconId } from '@/shared/constants/labelPlates';
 import { sketch } from './meshUtils';
-import { buildFilletProfile } from './filletProfile';
+import { buildFilletProfile, filletProfileLeg } from './filletProfile';
 import { buildTextSolid, fitTextSize } from './textBuilder';
 import type { LabelTextOverflow } from '../../bridge/types';
 export {
@@ -62,6 +62,35 @@ export { cutLabelSocket } from './labelSocketCutter';
  *  group size pass and the per-tab build — measuring different boxes would
  *  silently stop the uniform cap from applying. */
 
+function gussetDepthAtHeight(depth: number, height: number, z: number): number {
+  return depth * Math.min(1, Math.max(0, z / height));
+}
+
+function shelfFilletRadius(depth: number, height: number): number {
+  return Math.min(height, depth * 0.8);
+}
+
+/** Depth occupied by the shelf and its supports at a bin-interior Z plane. */
+export function labelShelfDepthAtZ(row: PlannedTabRow, slot: TabSlot, z: number): number {
+  const { params, dims } = row;
+  const { tabDepth, tabHeight, shelfTopZ, shelfT, socket } = dims;
+  const underside = shelfTopZ - shelfT;
+  if (z < underside) {
+    const gussetLeg = tabHeight - shelfT;
+    if (gussetLeg <= 0) return 0;
+    // The concave fillet lies inside the triangle between its endpoints.
+    const leg =
+      params.label.support === 'fillet'
+        ? filletProfileLeg(shelfFilletRadius(tabDepth, gussetLeg), gussetLeg)
+        : gussetLeg;
+    return gussetDepthAtHeight(tabDepth, leg, z - underside + leg);
+  }
+  const text = resolveTextStyle(params.textDefaults, params.label.textStyle);
+  const embossHeight = !socket && slot.text.trim() && text.mode === 'emboss' ? text.depth : 0;
+  const above = Math.max(COPLANAR_OVERLAP, labelLipReservationMm(params.label), embossHeight);
+  return z <= shelfTopZ + above ? tabDepth : 0;
+}
+
 /**
  * Build a right-triangle profile for label tab gusset supports.
  * The triangle has its right angle at (0, height); the depth leg runs
@@ -74,7 +103,7 @@ export { cutLabelSocket } from './labelSocketCutter';
  */
 function buildGussetProfile(depth: number, height: number, depthSign: 1 | -1 = -1): Drawing {
   return draw([0, height])
-    .lineTo([depthSign * depth, height])
+    .lineTo([depthSign * gussetDepthAtHeight(depth, height, height), height])
     .lineTo([0, 0])
     .close();
 }
@@ -509,7 +538,7 @@ function buildTabsAtRow(
         // Fillet style: continuous concave prism under the shelf.
         // The fillet profile spans from Z=0 downward, so we translate it up
         // by gussetLeg to align the top edge with the shelf underside.
-        const filletR = Math.min(gussetLeg, tabDepth * 0.8);
+        const filletR = shelfFilletRadius(tabDepth, gussetLeg);
         const filletProfile = buildFilletProfile(filletR, gussetLeg, tabDepth, depthSign);
         const filletExtrude = scope.register(sketch(filletProfile, 'YZ', 0).extrude(tabWidth));
         const filletSupport = scope.register(translate(filletExtrude, [0, 0, gussetLeg]));

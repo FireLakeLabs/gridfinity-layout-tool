@@ -10,7 +10,7 @@ import { isPartialMask } from '@/shared/utils/cellMask';
 import { labelShelfCollarMm, planLabelTabLayout } from '@/shared/utils/labelTabPlan';
 import { labelShelfKeepoutMm } from '@/shared/utils/lidInteriorRelief';
 import { quantize, stableSerialize } from './cacheKeyUtils';
-import { planLabelPlateSeats } from './labelTabBuilder';
+import { labelShelfDepthAtZ, planLabelPlateSeats } from './labelTabBuilder';
 
 /** An axis-aligned box in the bin-interior frame, open upward from `z0`. */
 export interface LabelSocketKeepout {
@@ -63,9 +63,10 @@ type LabelTabLayout = NonNullable<ReturnType<typeof planLabelTabLayout>>;
 
 function shelfBounds(
   { dims, anchor }: LabelTabLayout['plannedRows'][number],
-  slot: LabelTabLayout['plannedRows'][number]['slots'][number]
+  slot: LabelTabLayout['plannedRows'][number]['slots'][number],
+  depth = dims.tabDepth
 ) {
-  const otherY = slot.positionY + (anchor === 'back' ? -dims.tabDepth : dims.tabDepth);
+  const otherY = slot.positionY + (anchor === 'back' ? -depth : depth);
   return {
     x0: slot.tabXStart,
     x1: slot.tabXStart + slot.tabWidth,
@@ -86,7 +87,14 @@ export function planLabelShelfEnvelopes(
   if (!layout) return [];
   const { shelfTopZ, tabHeight } = layout.dims;
   return layout.plannedRows.flatMap((row) =>
-    row.slots.map((slot) => ({ ...shelfBounds(row, slot), bottomZ: shelfTopZ - tabHeight }))
+    row.slots.map((slot) => ({
+      ...shelfBounds(row, slot),
+      bottomZ: shelfTopZ - tabHeight,
+      atZ(z: number) {
+        const depth = labelShelfDepthAtZ(row, slot, z);
+        return depth > 0 ? shelfBounds(row, slot, depth) : null;
+      },
+    }))
   );
 }
 

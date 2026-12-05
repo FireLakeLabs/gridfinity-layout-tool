@@ -224,7 +224,8 @@ matching bin in contents.bins. All values are in mm.
 
 - **opening** is the width and depth through the narrowest part of the rim,
   including the stacking lip. **floor** reports spans at the compartment
-  floor after wall taper and floor raises. The two can have different centres.
+  floor after wall taper and floor raises. Shelf supports that reach the
+  floor reduce the span, including any floor fillet at that junction.
 - **height** runs from the floor to the usable ceiling. **belowLip** gives
   the height before the lip support starts narrowing the walls.
 - **shelf.clearDepth** gives the straight-in depth beside all label shelves
