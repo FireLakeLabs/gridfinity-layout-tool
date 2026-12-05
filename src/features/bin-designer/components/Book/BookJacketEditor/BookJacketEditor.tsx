@@ -178,6 +178,27 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
     setSvgError(null);
   };
 
+  const applyIllustratedCover = () => {
+    if (!pendingArt || !displayMeasurer) return;
+    const style = illustratedBookCover(plan, displayMeasurer, {
+      coverColor: book.colors[1],
+      title: book.text.title.text,
+      subtitle: book.text.author.text,
+      regions: pendingArt,
+    });
+    const icon = style.jacket.decorations.find((decoration) => decoration.kind === 'art');
+    const problem = icon && bookArtIssue(placeBookArt(icon, plan.jacket.faces.frontCover).regions);
+    if (problem) {
+      setSvgError(INLAY_MESSAGES[problem]);
+      return;
+    }
+    updateBook(style);
+    setPendingArt(null);
+    setSvgError(null);
+    setSelected(null);
+    setActiveFace('frontCover');
+  };
+
   const move = (role: BookInkRole, face: BookFace, x: number, y: number) => {
     const at = bookDecorationIndex(role);
     const original = at === null ? undefined : decorations[at];
@@ -319,20 +340,7 @@ export function BookJacketEditor({ plan, updateBook, lettering, measurer, onClos
                   size="sm"
                   variant="secondary"
                   disabled={!displayMeasurer}
-                  onClick={() => {
-                    if (!displayMeasurer) return;
-                    updateBook(
-                      illustratedBookCover(plan, displayMeasurer, {
-                        coverColor: book.colors[1],
-                        title: book.text.title.text,
-                        subtitle: book.text.author.text,
-                        regions: pendingArt,
-                      })
-                    );
-                    setPendingArt(null);
-                    setSelected(null);
-                    setActiveFace('frontCover');
-                  }}
+                  onClick={applyIllustratedCover}
                 >
                   {t('bookBox.jacket.illustrated')}
                 </Button>

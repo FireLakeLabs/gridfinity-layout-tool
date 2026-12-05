@@ -1,4 +1,4 @@
-import { BOOK_INLAY_MIN_CAP_HEIGHT_MM } from '@/shared/constants/bookFit';
+import { BOOK_INLAY_MIN_CAP_HEIGHT_MM, BOOK_INLAY_MIN_LINE_MM } from '@/shared/constants/bookFit';
 import { BOOK_TEXT_CAP_RANGE, bookSpineLabel } from '@/shared/types/book';
 import type { BookStructure, BookToolhead } from '@/shared/types/book';
 import type { BookArtRegion, BookDecoration, BookPanelDecoration } from '@/shared/types/bookJacket';
@@ -68,7 +68,12 @@ export function illustratedBookCover(
   const panelCenterY = panel.heightMm / 2 + ((frontCover.height - panel.heightMm) * panel.y) / 100;
   const artworkHeight = artSize * artHeight;
   const artworkY = (100 * (panelCenterY - artworkHeight / 2)) / (frontCover.height - artworkHeight);
-  const coverWidth = frontCover.width * 0.92;
+  const keepoutInset = frontCover.keepouts.reduce(
+    (inset, { xMin }) => Math.max(inset, frontCover.width - xMin + BOOK_INLAY_MIN_LINE_MM),
+    0
+  );
+  const coverWidth = Math.min(frontCover.width * 0.92, frontCover.width - 2 * keepoutInset - 1);
+
   const decorations: BookDecoration[] = [
     panel,
     { ...onCover(artworkY), kind: 'art', toolhead: 3, sizeMm: artSize, regions: options.regions },

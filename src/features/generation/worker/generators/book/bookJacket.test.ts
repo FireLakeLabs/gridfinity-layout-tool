@@ -5,6 +5,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { buildBookPlateFiles } from '@/features/generation/export/bookExport';
 import { bookItemStructure } from '@/shared/items/book/descriptor';
 import { bookFirstLayer } from '@/shared/utils/bookFirstLayer';
+import { illustratedBookCover } from '@/shared/utils/bookIllustratedCover';
 import { planBookInlays } from '@/shared/utils/bookInlays';
 import { getTypeMeasurer } from '../textBuilder';
 import { DEFAULT_BOOK_STRUCTURE } from '@/shared/types/book';
@@ -277,4 +278,38 @@ it.each(['frontCover', 'backCover'] as const)(
     }
   },
   45_000
+);
+
+it.each([
+  [2, 3, 4],
+  [3, 4, 4],
+  [3, 5, 6],
+  [3, 4, 9],
+])(
+  'fits the illustrated title, both headers and artwork on a %sx%s %sU book',
+  (columns, rows, heightUnits) => {
+    const base = resolveBookPlan({ columns, rows, heightUnits });
+    const measurer = getTypeMeasurer();
+    const style = illustratedBookCover(base, measurer, {
+      coverColor: '#286e74',
+      title: 'Atlas',
+      subtitle: 'Field Kit',
+      regions: [
+        {
+          outer: [
+            { x: 0.5, y: 0 },
+            { x: 1, y: 0.5 },
+            { x: 0.5, y: 1 },
+            { x: 0, y: 0.5 },
+          ],
+          holes: [],
+        },
+      ],
+    });
+    const plan = resolveBookPlan({ ...base.structure, ...style });
+    const { issues, inlays } = planBookInlays(plan, measurer);
+    expect(issues).toEqual({});
+    expect(inlays.filter(({ face }) => face === 'spine')).toHaveLength(2);
+    expect(inlays.find(({ role }) => role === 'jacket:1')?.panelHost).toBe('jacket:0');
+  }
 );
