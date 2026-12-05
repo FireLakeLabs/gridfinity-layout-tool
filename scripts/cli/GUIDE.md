@@ -7,10 +7,11 @@ cap height at least 6 mm and art lines and gaps at least 0.6 mm.
 
 ## Design loop
 
-Run from the checkout root with dependencies installed. The mise command
-below selects both Node 26.14.0 and pnpm 11.28.8. Selecting Node alone can
-leave the wrong pnpm active or leave pnpm unavailable. From another directory,
-call Node 26 with the absolute path to the launcher.
+Run from the checkout root with dependencies installed and Node 26.14.0 and
+pnpm 11.28.8 on PATH. If you use mise, enter that environment with
+`mise exec node@26.14.0 pnpm@11.28.8 -- bash`, then run the loop below.
+Select pnpm alongside Node so the shell can find the intended pnpm version.
+From another directory, call Node 26 with the absolute path to the launcher.
 Save one example below as design.json. Set PRINTER to the exact name in
 `gridfinity slice-check --list-printers`. Set PROFILES to use separate local
 presets instead. The loop checks the first plate. Repeat with each export path.
@@ -20,7 +21,7 @@ set -e
 DESIGN=${DESIGN:-design.json}
 OUT=${OUT:-out}
 mkdir -p "$OUT"
-gridfinity() { mise exec node@26.14.0 pnpm@11.28.8 -- pnpm run --silent gridfinity -- "$@"; }
+gridfinity() { pnpm run --silent gridfinity -- "$@"; }
 gridfinity describe "${KIND:-book}" > "$OUT/describe.json"
 gridfinity validate "$DESIGN" > "$OUT/validate.json"
 gridfinity render "$DESIGN" -o "$OUT" > "$OUT/render.json"

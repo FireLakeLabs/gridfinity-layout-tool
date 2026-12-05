@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { inflateSync } from 'node:zlib';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -144,6 +144,7 @@ it.each(examples)(
       cwd: root,
       env: {
         ...process.env,
+        PATH: [dirname(process.execPath), process.env.PATH].filter(Boolean).join(delimiter),
         DESIGN: design,
         KIND: kind,
         OUT: output,
