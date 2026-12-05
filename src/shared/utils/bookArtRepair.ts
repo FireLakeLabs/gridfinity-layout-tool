@@ -20,13 +20,15 @@ export interface BookArtRepairReport {
   readonly outlinesAfter: number;
 }
 
+interface PrintableBookArtwork {
+  regions: BookArtRegion[];
+  changedPercent: number;
+  repairReport: BookArtRepairReport;
+  issue?: undefined;
+}
+
 type BookArtRepairResult =
-  | {
-      regions: BookArtRegion[];
-      changedPercent: number;
-      repairReport: BookArtRepairReport;
-      issue?: undefined;
-    }
+  | PrintableBookArtwork
   | { issue: 'stroke' | 'topology' | 'fidelity'; regions?: undefined };
 
 export function printableBookArt(
@@ -125,6 +127,7 @@ export function printableBookArt(
         score: number;
       }
     | undefined;
+  let fallbackWithLoss: PrintableBookArtwork | undefined;
   const checkCandidate = (candidate: BookArtRegion[]) => {
     if (bookArtIssue(scaled(candidate))) return undefined;
     const raster = rasterize(candidate);
@@ -158,7 +161,7 @@ export function printableBookArt(
     const zones = changes.map(
       (data) => findToolBlobs({ width, height, data }, Math.ceil(0.025 / step ** 2), 0).length
     );
-    return {
+    const result: PrintableBookArtwork = {
       regions: candidate,
       changedPercent: Math.round((1 - retained) * 1000) / 10,
       repairReport: {
@@ -169,6 +172,18 @@ export function printableBookArt(
         outlinesAfter: candidate.reduce((count, { holes }) => count + 1 + holes.length, 0),
       } satisfies BookArtRepairReport,
     };
+    if (!removed.length) return result;
+    // A candidate that drops details is a fallback. Try every remaining
+    // repair before offering it and prefer the fewest losses.
+    const priorLosses = fallbackWithLoss?.repairReport.removed.length ?? Infinity;
+    if (
+      removed.length < priorLosses ||
+      (removed.length === priorLosses &&
+        result.changedPercent < (fallbackWithLoss?.changedPercent ?? Infinity))
+    ) {
+      fallbackWithLoss = result;
+    }
+    return undefined;
   };
   for (const outlines of widenBookArt(regions, sizeMm)) {
     const printable = checkCandidate(outlines);
@@ -275,6 +290,7 @@ export function printableBookArt(
       if (candidate) return candidate;
     }
   }
+  if (fallbackWithLoss) return fallbackWithLoss;
   if (bestRejected) onRejected?.(bestRejected.outlines, bestRejected.scores);
   return { issue: 'fidelity' as const };
 }
