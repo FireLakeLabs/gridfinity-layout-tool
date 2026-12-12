@@ -17,18 +17,3 @@ const PROVIDERS: Record<AuthProvider, OAuthProvider> = {
 export function getProvider(name: AuthProvider): OAuthProvider {
   return PROVIDERS[name];
 }
-
-/**
- * Generate a CSRF-grade random state string for the OAuth round-trip.
- * 16 bytes (32 hex chars) = 128 bits of entropy, plenty for an
- * unguessable nonce. The caller stashes this in an HttpOnly cookie
- * and the callback compares it byte-for-byte against the `state`
- * query param the provider returns.
- */
-export function createOAuthState(): string {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes)
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}

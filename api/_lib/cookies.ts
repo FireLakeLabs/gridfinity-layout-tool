@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import type { AuthProvider } from './userId.js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
 /**
@@ -9,7 +10,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
  *      Holds the opaque session token; verified by KV lookup, not signature.
  *   2. OAuth state     — `__Host-gflt_oauth_state` (prod) / `gflt_oauth_state`
  *      (dev). Short-lived (10 min). CSRF token for the OAuth round-trip;
- *      holds only the SHA-256 digest of the provider state for callback verification.
+ *      holds a browser nonce. Only its provider-specific challenge leaves the site.
  *   3. PKCE verifier   — `__Host-gflt_oauth_verifier` (prod) /
  *      `gflt_oauth_verifier` (dev). Short-lived (10 min). Only set for
  *      providers that use PKCE (Google). GitHub doesn't use PKCE.
@@ -99,17 +100,25 @@ export function clearSessionCookie(res: VercelResponse): void {
   appendSetCookie(res, buildClearCookie(getSessionCookieName()));
 }
 
-export function oauthStateDigest(state: string): string {
-  return createHash('sha256').update(state).digest('hex');
+// The provider sees only the challenge. A callback must match both the
+// initiating browser and the provider selected at the start of sign-in.
+function loginChallenge(provider: AuthProvider, nonce: string): string {
+  return createHash('sha256').update(`login:${provider}:${nonce}`).digest('hex');
 }
 
-export function setOAuthStateCookie(res: VercelResponse, state: string): void {
+export function beginLogin(res: VercelResponse, provider: AuthProvider): string {
+  const nonce = randomBytes(32).toString('hex');
   appendSetCookie(
     res,
-    buildCookie(getStateCookieName(), oauthStateDigest(state), {
-      maxAgeSeconds: TEMP_COOKIE_TTL_SECONDS,
-    })
+    buildCookie(getStateCookieName(), nonce, { maxAgeSeconds: TEMP_COOKIE_TTL_SECONDS })
   );
+  return loginChallenge(provider, nonce);
+}
+
+export function matchesLogin(req: VercelRequest, provider: AuthProvider, state: string): boolean {
+  const nonce = readOAuthStateCookie(req);
+  if (!nonce || !/^[a-f0-9]{64}$/.test(nonce) || !/^[a-f0-9]{64}$/.test(state)) return false;
+  return timingSafeEqual(Buffer.from(loginChallenge(provider, nonce)), Buffer.from(state));
 }
 
 export function setOAuthVerifierCookie(res: VercelResponse, verifier: string): void {

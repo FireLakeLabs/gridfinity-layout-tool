@@ -3,8 +3,8 @@ import { requireMethod } from '../../_lib/method.js';
 import { rateLimited, ErrorCode, sendError } from '../../_lib/shared.js';
 import { logger } from '../../_lib/logger.js';
 import { checkRateLimit, getClientIP } from '../../_lib/rateLimit.js';
-import { setOAuthStateCookie, setOAuthVerifierCookie } from '../../_lib/cookies.js';
-import { createOAuthState, getProvider, isSupportedProvider } from '../_providers/index.js';
+import { beginLogin, setOAuthVerifierCookie } from '../../_lib/cookies.js';
+import { getProvider, isSupportedProvider } from '../_providers/index.js';
 
 /**
  * GET /api/auth/login/{google|github}
@@ -32,8 +32,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   }
 
   try {
-    const state = createOAuthState();
-    setOAuthStateCookie(res, state);
+    const state = beginLogin(res, provider);
 
     const { url, codeVerifier } = getProvider(provider).buildAuthorizationUrl(state);
     if (codeVerifier) setOAuthVerifierCookie(res, codeVerifier);

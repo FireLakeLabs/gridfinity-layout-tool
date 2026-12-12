@@ -12,10 +12,6 @@ import type { OAuthProvider, ProviderProfile } from './_providers/index';
 import type * as ProvidersModule from './_providers/index';
 import { createHash } from 'node:crypto';
 
-function stateCookie(state: string): string {
-  return '__Host-gflt_oauth_state=' + createHash('sha256').update(state).digest('hex');
-}
-
 const mockGoogleProvider = {
   buildAuthorizationUrl: vi.fn(),
   exchangeCode: vi.fn(),
@@ -31,7 +27,6 @@ vi.mock('./_providers/index', async (importOriginal) => {
   return {
     ...actual,
     getProvider: (name: string) => (name === 'google' ? mockGoogleProvider : mockGitHubProvider),
-    createOAuthState: () => 'state-fixed',
   };
 });
 
@@ -199,6 +194,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+async function startLogin(provider: 'google' | 'github') {
+  const { default: login } = await import('./login/[provider]');
+  const res = makeRes();
+  await login(makeReq({ query: { provider } }), res as unknown as VercelResponse);
+  const mock = provider === 'google' ? mockGoogleProvider : mockGitHubProvider;
+  const state = mock.buildAuthorizationUrl.mock.lastCall?.[0] as string;
+  const cookie = setCookies(res)
+    .map((value) => value.split(';')[0])
+    .join('; ');
+  expect(state).toMatch(/^[a-f0-9]{64}$/);
+  expect(cookie).not.toContain(state);
+  return { state, cookie };
+}
+
 describe('login/[provider]', () => {
   it('returns 400 for an unsupported provider', async () => {
     const { default: handler } = await import('./login/[provider]');
@@ -213,9 +222,8 @@ describe('login/[provider]', () => {
     await handler(makeReq({ query: { provider: 'google' } }), res as unknown as VercelResponse);
     expect(res._redirect?.status).toBe(302);
     expect(res._redirect?.url).toContain('accounts.google.com');
-    expect(mockGoogleProvider.buildAuthorizationUrl).toHaveBeenCalledWith('state-fixed');
     const arr = setCookies(res);
-    expect(arr.some((c) => c.startsWith(stateCookie('state-fixed')))).toBe(true);
+    expect(arr.some((c) => c.startsWith('__Host-gflt_oauth_state='))).toBe(true);
     expect(arr.some((c) => c.startsWith('__Host-gflt_oauth_verifier=verifier-fixed'))).toBe(true);
   });
 
@@ -225,7 +233,7 @@ describe('login/[provider]', () => {
     await handler(makeReq({ query: { provider: 'github' } }), res as unknown as VercelResponse);
     expect(res._redirect?.url).toContain('github.com');
     const arr = setCookies(res);
-    expect(arr.some((c) => c.includes(stateCookie('state-fixed')))).toBe(true);
+    expect(arr.some((c) => c.startsWith('__Host-gflt_oauth_state='))).toBe(true);
     expect(arr.some((c) => c.includes('__Host-gflt_oauth_verifier='))).toBe(false);
   });
 
@@ -282,6 +290,25 @@ describe('callback/[provider]', () => {
     };
   }
 
+  it('rejects a state returned to another provider or another browser', async () => {
+    const { default: handler } = await import('./callback/[provider]');
+    const { state, cookie } = await startLogin('google');
+    const other = await startLogin('google');
+    for (const [provider, header] of [
+      ['github', cookie],
+      ['google', other.cookie],
+    ]) {
+      const res = makeRes();
+      await handler(
+        makeReq({ query: { provider, code: 'c', state }, cookie: header }),
+        res as unknown as VercelResponse
+      );
+      expect(res._status).toBe(400);
+    }
+    expect(mockGoogleProvider.exchangeCode).not.toHaveBeenCalled();
+    expect(mockGitHubProvider.exchangeCode).not.toHaveBeenCalled();
+  });
+
   it('rejects when state cookie is missing', async () => {
     const { default: handler } = await import('./callback/[provider]');
     const res = makeRes();
@@ -311,17 +338,18 @@ describe('callback/[provider]', () => {
     mockGoogleProvider.exchangeCode.mockResolvedValueOnce(googleProfile());
     const { default: handler } = await import('./callback/[provider]');
     const res = makeRes();
+    const { state, cookie } = await startLogin('google');
     await handler(
       makeReq({
-        query: { provider: 'google', code: 'authcode', state: 'S' },
-        cookie: stateCookie('S') + '; __Host-gflt_oauth_verifier=V',
+        query: { provider: 'google', code: 'authcode', state },
+        cookie,
       }),
       res as unknown as VercelResponse
     );
     expect(res._redirect?.url).toBe('/');
     expect(mockGoogleProvider.exchangeCode).toHaveBeenCalledWith({
       code: 'authcode',
-      codeVerifier: 'V',
+      codeVerifier: 'verifier-fixed',
     });
 
     // Profile + session were written to KV.
@@ -350,10 +378,11 @@ describe('callback/[provider]', () => {
     mockGitHubProvider.exchangeCode.mockResolvedValueOnce(githubProfile());
     const { default: handler } = await import('./callback/[provider]');
     const res = makeRes();
+    const { state, cookie } = await startLogin('github');
     await handler(
       makeReq({
-        query: { provider: 'github', code: 'authcode', state: 'S' },
-        cookie: stateCookie('S'),
+        query: { provider: 'github', code: 'authcode', state },
+        cookie,
       }),
       res as unknown as VercelResponse
     );
@@ -380,10 +409,11 @@ describe('callback/[provider]', () => {
       mockGitHubProvider.exchangeCode.mockResolvedValueOnce(githubProfile());
       const { default: handler } = await import('./callback/[provider]');
       const res = makeRes();
+      const { state, cookie } = await startLogin('github');
       await handler(
         makeReq({
-          query: { provider: 'github', code: 'authcode', state: 'S' },
-          cookie: stateCookie('S'),
+          query: { provider: 'github', code: 'authcode', state },
+          cookie,
         }),
         res as unknown as VercelResponse
       );
@@ -441,10 +471,11 @@ describe('callback/[provider]', () => {
     );
     const { default: handler } = await import('./callback/[provider]');
     const res = makeRes();
+    const { state, cookie } = await startLogin('google');
     await handler(
       makeReq({
-        query: { provider: 'google', code: 'c', state: 'S' },
-        cookie: stateCookie('S') + '; __Host-gflt_oauth_verifier=V',
+        query: { provider: 'google', code: 'c', state },
+        cookie,
       }),
       res as unknown as VercelResponse
     );

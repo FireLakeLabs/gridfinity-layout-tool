@@ -7,7 +7,7 @@ import {
   readOAuthStateCookie,
   readOAuthVerifierCookie,
   readSessionCookie,
-  setOAuthStateCookie,
+  beginLogin,
   setOAuthVerifierCookie,
   setSessionCookie,
 } from './cookies';
@@ -106,7 +106,7 @@ describe('cookies — set/clear/read roundtrip', () => {
   // formality, letting an attacker sign a victim into the attacker's account.
   it('carries the __Host- prefix on the OAuth cookies, not just the session', () => {
     const res = createMockRes();
-    setOAuthStateCookie(res as unknown as VercelResponse, 'ST');
+    beginLogin(res as unknown as VercelResponse, 'google');
     setOAuthVerifierCookie(res as unknown as VercelResponse, 'VR');
 
     for (const cookie of setCookies(res)) {
@@ -125,12 +125,12 @@ describe('cookies — set/clear/read roundtrip', () => {
 
   it('accumulates multiple Set-Cookie headers (state + verifier together)', () => {
     const res = createMockRes();
-    setOAuthStateCookie(res as unknown as VercelResponse, 'ST');
+    const challenge = beginLogin(res as unknown as VercelResponse, 'google');
     setOAuthVerifierCookie(res as unknown as VercelResponse, 'VR');
     const cookies = setCookies(res);
     expect(cookies).toHaveLength(2);
     expect(cookies[0]).toMatch(/^__Host-gflt_oauth_state=[a-f0-9]{64};/);
-    expect(cookies[0]).not.toContain('=ST;');
+    expect(cookies[0]).not.toContain(challenge);
     expect(cookies[1]).toContain('gflt_oauth_verifier=VR');
   });
 
@@ -144,7 +144,7 @@ describe('cookies — set/clear/read roundtrip', () => {
 
   it('sets short Max-Age (10 min) on OAuth temp cookies', () => {
     const res = createMockRes();
-    setOAuthStateCookie(res as unknown as VercelResponse, 'ST');
+    beginLogin(res as unknown as VercelResponse, 'google');
     expect(setCookies(res)[0]).toContain('Max-Age=600');
   });
 });
