@@ -29,11 +29,13 @@ import { manifestScreenshotEntries } from './scripts/manifestScreenshots';
  * Build the artwork worker in the app's module graph so its SVG parser and
  * polygon utilities can share chunks with the other importers.
  */
-function bookArtworkWorker(): PluginOption {
-  const entry = new URL(
+const BOOK_ARTWORK_ENTRY = fileURLToPath(
+  new URL(
     './src/features/bin-designer/components/Book/BookJacketEditor/bookArtwork.worker.ts',
     import.meta.url
-  );
+  )
+);
+function bookArtworkWorker(): PluginOption {
   return {
     name: 'book-artwork-worker',
     apply: 'build',
@@ -42,7 +44,7 @@ function bookArtworkWorker(): PluginOption {
       if (!id.endsWith('/BookJacketEditor/bookArtworkWorkerUrl.ts')) return;
       const reference = this.emitFile({
         type: 'chunk',
-        id: fileURLToPath(entry),
+        id: BOOK_ARTWORK_ENTRY,
         name: 'book-artwork',
       });
       return `export const bookArtworkWorkerUrl = import.meta.ROLLUP_FILE_URL_${reference};`;
@@ -668,6 +670,15 @@ export default defineConfig({
               name: (id: string, ctx: Rolldown.ChunkingContext) =>
                 startupModules(ctx, APP_ENTRY).has(id) ? 'startup' : null,
               priority: 80,
+            },
+            // The artwork worker runs without a DOM. Keep its polygon and SVG
+            // helpers separate from the designer UI even when both use them.
+            {
+              name: (id: string, ctx: Rolldown.ChunkingContext) =>
+                id !== BOOK_ARTWORK_ENTRY && startupModules(ctx, BOOK_ARTWORK_ENTRY).has(id)
+                  ? 'artwork-helpers'
+                  : null,
+              priority: 78,
             },
             // The designer's shared modules (see designerChunks). The priorities
             // keep a module in the first of the three files that takes it.

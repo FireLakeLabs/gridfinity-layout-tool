@@ -101,7 +101,7 @@
     "files": 8
   },
   "requestBudget": {
-    "jsFiles": 220,
+    "jsFiles": 230,
     "lazyLoadFiles": 30,
     "precacheFiles": 50
   },
@@ -127,7 +127,7 @@
         "!dist/assets/zh-CN-*.js"
       ],
       "gzip": true,
-      "limit": "2960 kB"
+      "limit": "2980 kB"
     },
     {
       "name": "Fetched JSON assets (gzip)",
