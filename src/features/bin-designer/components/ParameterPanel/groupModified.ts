@@ -1,19 +1,16 @@
 /**
- * Which single-scroll panel groups hold something changed from the defaults.
+ * Which panel groups hold something changed from the defaults.
  *
- * Drives the dot on a StickyGroupHeader, so a collapsed group still says where
- * the edits are. The sibling `modifiedCategories` answers the same question for
- * the rail's task categories; this one is keyed to the scroll panel's
- * anatomical groups (shape/lid/interior/base/finishing), which read down the
- * part the way the object is built.
+ * Drives the dot on a scroll view's group header and on a rail item, so a
+ * collapsed group or a closed page still says where the edits are.
  */
 
 import { DEFAULT_BIN_PARAMS } from '@/features/bin-designer/constants';
-import type { BinParams } from '@/features/bin-designer/types';
+import type { BinParams, DesignerCategory } from '@/features/bin-designer/types';
 
-import { paramFieldModified } from './paramFieldModified';
+import { fieldModified, paramFieldModified } from './paramFieldModified';
 
-export type PanelGroup = 'shape' | 'lid' | 'interior' | 'base' | 'finishing';
+export type PanelGroup = Exclude<DesignerCategory, 'selection'>;
 
 /**
  * Where a param is edited. Anything unlisted belongs to Shape, which is what
@@ -23,9 +20,9 @@ export type PanelGroup = 'shape' | 'lid' | 'interior' | 'base' | 'finishing';
  * custom footprint, drawer fit, and split fields by that fallback.
  */
 const GROUP_OF: Partial<Record<keyof BinParams, PanelGroup>> = {
-  lid: 'lid',
-  handles: 'lid',
-  pullTab: 'lid',
+  lid: 'top',
+  handles: 'shape',
+  pullTab: 'shape',
   base: 'base',
   style: 'interior',
   compartments: 'interior',
@@ -42,8 +39,9 @@ const GROUP_OF: Partial<Record<keyof BinParams, PanelGroup>> = {
   meshAssets: 'interior',
   knifeRest: 'interior',
   slide: 'interior',
+  wallLabelSlots: 'interior',
+  floorPattern: 'base',
   wallPattern: 'finishing',
-  floorPattern: 'finishing',
   featureColors: 'finishing',
   gridUnitMm: 'finishing',
   gridUnitMmY: 'finishing',
@@ -54,7 +52,7 @@ const GROUP_OF: Partial<Record<keyof BinParams, PanelGroup>> = {
 /**
  * Params edited from more than one group, deliberately left out.
  *
- * `surfaceText` holds wall text (Finishing) and lid text (Lid) in one map, and
+ * `surfaceText` holds wall text (Finishing) and lid text (Top) in one map, and
  * `textDefaults` styles text on both label tabs (Interior) and the lid.
  * Attributing either to a single group would light the wrong dot, a worse
  * failure than not lighting one, because a dot that is sometimes wrong cannot be
@@ -62,10 +60,23 @@ const GROUP_OF: Partial<Record<keyof BinParams, PanelGroup>> = {
  */
 const SPANS_GROUPS: ReadonlySet<string> = new Set(['surfaceText', 'textDefaults']);
 
+/** The Top rim fields live in `base` but are edited in Top. */
+const TOP_RIM_FIELDS: ReadonlySet<string> = new Set([
+  'stackingLip',
+  'lipTip',
+  'lipNotches',
+  'rimFillet',
+  'rimFilletRadius',
+]);
+
+function bothKeys(a: object, b: object): Set<string> {
+  return new Set([...Object.keys(a), ...Object.keys(b)]);
+}
+
 export function modifiedGroups(params: BinParams): Record<PanelGroup, boolean> {
   const modified: Record<PanelGroup, boolean> = {
     shape: false,
-    lid: false,
+    top: false,
     interior: false,
     base: false,
     finishing: false,
@@ -73,10 +84,19 @@ export function modifiedGroups(params: BinParams): Record<PanelGroup, boolean> {
 
   // Both sides, so an optional field the defaults omit (`cellMask`) still
   // counts once a design carries it.
-  const keys = new Set([...Object.keys(DEFAULT_BIN_PARAMS), ...Object.keys(params)]);
-
-  for (const key of keys) {
+  for (const key of bothKeys(DEFAULT_BIN_PARAMS, params)) {
     if (SPANS_GROUPS.has(key)) continue;
+    if (key === 'base') {
+      if (!paramFieldModified(params, key)) continue;
+      const current = params.base as unknown as Record<string, unknown>;
+      const defaults = DEFAULT_BIN_PARAMS.base as unknown as Record<string, unknown>;
+      for (const field of bothKeys(defaults, current)) {
+        if (fieldModified(current, defaults, field)) {
+          modified[TOP_RIM_FIELDS.has(field) ? 'top' : 'base'] = true;
+        }
+      }
+      continue;
+    }
     if (paramFieldModified(params, key)) {
       modified[GROUP_OF[key as keyof BinParams] ?? 'shape'] = true;
     }

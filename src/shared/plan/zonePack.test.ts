@@ -139,16 +139,23 @@ describe('zones across generated plans', () => {
         expect(uneven.has(bin.id), bin.label).toBe(false);
         expect(stack.bins.get(bin.id)?.stackTop).toBeLessThanOrEqual(layout.drawer.height);
       }
-      // A bin above layer 1 is "no-room" only when no spot takes it, support aside.
+      // Support aside: "no-support" has a spot, "stack-too-tall" has one only in a
+      // drawer with no top, and "no-room" has none.
       const staged = layout.bins.filter((bin) => bin.layerId === STAGING_ID);
       for (const [i, entry] of stashed.entries()) {
         if (entry.layer === 1 || entry.reason === 'too-tall') continue;
         const { width, depth, height } = staged[i];
         const on = layout.layers[entry.layer - 1].id;
-        const spot = findFirstFit(layout, on, width, depth, heightUnits(height), {
-          step: half ? 0.5 : 1,
-        });
-        expect(spot === null, `${entry.label}: ${entry.reason}`).toBe(entry.reason === 'no-room');
+        const spotIn = (drawer: typeof layout) =>
+          findFirstFit(drawer, on, width, depth, heightUnits(height), { step: half ? 0.5 : 1 });
+        const open = { ...layout.drawer, height: heightUnits(Number.MAX_SAFE_INTEGER) };
+        const expected =
+          spotIn(layout) !== null
+            ? 'no-support'
+            : spotIn({ ...layout, drawer: open }) !== null
+              ? 'stack-too-tall'
+              : 'no-room';
+        expect(entry.reason, entry.label).toBe(expected);
       }
     }
   });
@@ -583,6 +590,81 @@ function withAndWithoutBudget(input: PlanInput): [string, string] {
     JSON.stringify(placePlanBins(empty, input.bins, half, 'zones', Infinity)),
   ];
 }
+
+describe('a bin that the plan may not turn', () => {
+  const ARRANGEMENTS: readonly PlanArrangement[] = ['zones', 'zones-v3', 'largest-first'];
+  const drawer = (
+    grid: { width: number; depth: number },
+    sizes: readonly (readonly [number, number])[],
+    turn?: boolean
+  ): PlanInput =>
+    planInput.parse({
+      grid,
+      bins: sizes.map(([width, depth], i) => ({
+        label: `Bin ${i + 1}`,
+        width,
+        depth,
+        height: 3,
+        ...(turn === undefined ? {} : { turn }),
+      })),
+    });
+  const sizes = (result: PlanResult): string[] => result.placed.map((b) => `${b.width}x${b.depth}`);
+  const CUTLERY = [
+    [2, 8],
+    [2, 8],
+    [2, 8],
+    [2, 6],
+  ] as const;
+
+  it('keeps cutlery front to back, where the zones would turn it', () => {
+    expect(sizes(build(drawer({ width: 19, depth: 11 }, CUTLERY)))).toContain('8x2');
+    for (const arrangement of ARRANGEMENTS) {
+      const kept = build(drawer({ width: 19, depth: 11 }, CUTLERY, false), arrangement);
+      expect(kept.stashed, arrangement).toEqual([]);
+      expect(sizes(kept), arrangement).toEqual(['2x8', '2x8', '2x8', '2x6']);
+    }
+  });
+
+  it('searches again for a twin that may turn after a fixed bin of its size found no place', () => {
+    const input = planInput.parse({
+      grid: { width: 10, depth: 14 },
+      bins: [
+        { label: 'Fixed', width: 12, depth: 3, height: 3, turn: false },
+        { label: 'Free', width: 12, depth: 3, height: 3 },
+      ],
+    });
+    const result = build(input, 'largest-first');
+    expect(result.placed.map((b) => [b.label, b.width, b.depth])).toEqual([['Free', 3, 12]]);
+    expect(result.stashed).toEqual([{ label: 'Fixed', layer: 1, reason: 'no-room' }]);
+  });
+
+  it('names the stash reason of a fixed bin and of its twin that may turn apart', () => {
+    const base = { label: 'Base', width: 1, depth: 1, height: 3 };
+    const fixed = { label: 'Fixed', width: 12, depth: 3, height: 3, layer: 2, turn: false };
+    const free = { label: 'Free', width: 12, depth: 3, height: 3, layer: 2 };
+    const plan = (bins: readonly object[]): PlanInput =>
+      planInput.parse({ grid: { width: 10, depth: 14, height: 12 }, bins });
+    for (const arrangement of ['zones', 'largest-first'] as const) {
+      const alone = (bin: object) => build(plan([base, bin]), arrangement).stashed;
+      const [fixedAlone, freeAlone] = [alone(fixed), alone(free)];
+      expect(fixedAlone[0].reason, arrangement).not.toBe(freeAlone[0].reason);
+      expect(build(plan([base, fixed, free]), arrangement).stashed, arrangement).toEqual([
+        ...fixedAlone,
+        ...freeAlone,
+      ]);
+    }
+  });
+
+  it('stashes a bin that fits only turned, and places it turned without the field', () => {
+    for (const arrangement of ARRANGEMENTS) {
+      const turned = build(drawer({ width: 10, depth: 14 }, [[12, 3]]), arrangement);
+      expect(sizes(turned), arrangement).toEqual(['3x12']);
+      const kept = build(drawer({ width: 10, depth: 14 }, [[12, 3]], false), arrangement);
+      expect(kept.placed, arrangement).toEqual([]);
+      expect(kept.stashed, arrangement).toEqual([{ label: 'Bin 1', layer: 1, reason: 'no-room' }]);
+    }
+  });
+});
 
 describe('the work budget', () => {
   // A smoke check on time. The work budget is the real bound.

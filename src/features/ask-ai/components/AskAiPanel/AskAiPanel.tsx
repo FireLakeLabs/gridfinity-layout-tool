@@ -1,23 +1,29 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { useShallow } from 'zustand/react/shallow';
+import type { Conversation } from '@/agent/client/history';
 import type { ShowMe } from '@/agent/client/render';
-import { CHECK_LIMITS } from '@/agent/contract';
 import type { AskCommand } from '@/agent/contract';
 import { isLive } from '@/agent/client/session';
 import type { PlanView } from '@/agent/contract';
 import { useInteractionStore } from '@/core/store';
 import { useSelectionStore } from '@/core/store/selection';
+import { useSettingsStore } from '@/core/store/settings';
 import { Button, cn } from '@/design-system';
 import { useTranslation } from '@/i18n';
-import { CheckUnavailable } from '../../adapter';
 import type { AskAiAdapter } from '../../adapter';
 import { useAskAiChat, useChatBridge } from '../../hooks/useAskAiChat';
+import type { OpenTool } from '../../hooks/useAskAiChat';
+import { useAttachedPhoto } from '../../hooks/useAttachedPhoto';
 import { useChangePreview } from '../../hooks/useChangePreview';
+import { useChatHistory } from '../../hooks/useChatHistory';
+import { useChatScroll } from '../../hooks/useChatScroll';
 import { useOpenPlan } from '../../hooks/useOpenPlan';
+import { useRest } from '../../hooks/useRest';
+import { useSituation } from '../../hooks/useSituation';
 import { useAskAiPhoto } from '../../store/askAiPhoto';
 import { useAskAiPrefs } from '../../store/askAiPrefs';
 import { useAskAiStore } from '../../store/askAiStore';
-import { chatSession, liveExchange } from '../../utils/askAiChat';
+import { chatSession, liveExchange, rateExchange } from '../../utils/askAiChat';
+import { checkErrorKey, freshCheck } from '../../utils/askCheck';
 import { modeOf, pageFor } from '../../utils/askAiMode';
 import type { AskAiMode } from '../../utils/askAiMode';
 import { AskAiAnswer } from '../AskAiAnswer';
@@ -25,15 +31,14 @@ import { AskAiComposer } from '../AskAiComposer';
 import { AskAiEmpty } from '../AskAiEmpty';
 import { AskAiHeader } from '../AskAiHeader';
 import { AskAiHelpCard } from '../AskAiHelpCard';
+import { AskAiHistoryMenu } from '../AskAiHistoryMenu';
 import { AskAiPhotoConsent } from '../AskAiPhotoConsent';
+import { AskAiRest } from '../AskAiRest';
 import { ASK_AI_COMMANDS, menuCommands, parseCommand } from '../../commands/commands';
 
 export interface AskAiPanelProps {
-  /**
-   * docked: a column beside the tool. side: a non-modal sheet over the right of
-   * the work area, which stays usable. overlay and sheet are modal.
-   */
-  readonly variant: 'docked' | 'side' | 'overlay' | 'sheet';
+  /** docked: a column beside the tool, as wide as its frame. overlay and sheet are modal. */
+  readonly variant: 'docked' | 'overlay' | 'sheet';
   /** The tool on screen: each question names it, and the starters fit it. */
   readonly mode: AskAiMode;
   readonly onClose: () => void;
@@ -46,16 +51,11 @@ export interface AskAiPanelProps {
   readonly onLeave?: (to: 'control' | 'plan') => void;
   /** The tool's own part: where in it the reader is, and its data for reads. */
   readonly adapter?: AskAiAdapter | null;
+  /** Puts another tool on screen, for a change that shows and applies only there. */
+  readonly openTool?: OpenTool;
 }
 
 type PlanMap = Record<string, PlanView>;
-
-// Near the end, the panel follows a streaming answer; further up, it offers to jump there.
-const NEAR_END_PX = 160;
-
-const reduceMotion = (): boolean =>
-  typeof window.matchMedia === 'function' &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // The small arrow after a Show me label: markup of the app's own, never of an answer.
 const SHOW_ME_ICON =
@@ -74,14 +74,18 @@ export function AskAiPanel({
   findControl,
   onLeave,
   adapter = null,
+  openTool,
 }: AskAiPanelProps) {
   const t = useTranslation();
-  useChatBridge(adapter);
+  useChatBridge(adapter, mode, openTool);
+  const situation = useSituation(adapter);
+  // A thumb goes to the developer only with this setting on.
+  const canRate = useSettingsStore((state) => state.settings.analyticsEnabled);
   const chat = useAskAiChat();
   useChangePreview(chat.exchanges, adapter, mode);
   const openPlan = useOpenPlan();
   const binSelected = useSelectionStore((s) => s.selectedBinIds.length > 0);
-  const resting = useAskAiStore((s) => s.resting) || chat.resting;
+  const { resting, rest } = useRest(chat.resting, chat.rest);
   // Read when the reader asks: a designer section can change with no render of the panel.
   const placeNow = (): string => adapter?.place() ?? pageFor(mode, binSelected);
   const draft = useAskAiStore((s) => s.draft);
@@ -96,7 +100,6 @@ export function AskAiPanel({
       tokens.current++;
     };
   }, [mode]);
-  const scroller = useRef<HTMLDivElement>(null);
   // Stop also ends a compaction, which holds the chat until it ends.
   const working = chat.exchanges.some(isLive) || chat.compacting;
   const last = chat.exchanges.at(-1);
@@ -114,26 +117,12 @@ export function AskAiPanel({
     if (focusTick > 0) input.current?.focus();
   }, [focusTick]);
 
-  // Follow a streaming answer while the reader is near the bottom.
-  const progress = chat.exchanges
-    .map((e) => `${e.text.length}:${e.steps.length}:${e.request?.state ?? ''}`)
-    .join();
-  const [atEnd, setAtEnd] = useState(true);
-  const nearEnd = (el: HTMLElement): boolean =>
-    el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END_PX;
-  useEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
-    if (nearEnd(el)) el.scrollTop = el.scrollHeight;
-    setAtEnd(nearEnd(el));
-  }, [progress]);
-
-  function jumpToLatest(): void {
-    scroller.current?.scrollTo({
-      top: scroller.current.scrollHeight,
-      behavior: reduceMotion() ? 'auto' : 'smooth',
-    });
-  }
+  // Two lines of one chat have the same chat id, so each chat that the panel shows counts too.
+  const [shows, setShows] = useState(0);
+  const { scroller, atEnd, onScroll, jumpToLatest } = useChatScroll(
+    chat.exchanges,
+    `${chatSession().chatId()}:${shows}`
+  );
 
   // A later answer can show a plan from a condensed answer by its handle.
   const earlierPlans = useMemo(
@@ -164,9 +153,7 @@ export function AskAiPanel({
 
   const [helpOpen, setHelpOpen] = useState(false);
   const [commandError, setCommandError] = useState<string | null>(null);
-  const attached = useAskAiPhoto(
-    useShallow((s) => ({ photo: s.photo, preparing: s.preparing, problem: s.problem }))
-  );
+  const attached = useAttachedPhoto();
   // The text of a question that waits for the reader's first yes to photos on this device.
   const [held, setHeld] = useState<string | null>(null);
   // A tool switch ends the card, as it ends a /check that waits.
@@ -176,14 +163,25 @@ export function AskAiPanel({
     setHeld(null);
   }
 
-  function newChat(): void {
+  function showChat(saved?: Conversation): void {
     setHeld(null);
+    setCommandError(null);
     checkToken.current++;
     setHelpOpen(false);
     setShowEarlier(false);
+    setShows((count) => count + 1);
     useAskAiPrefs.getState().newChat();
-    chatSession().newChat();
+    if (saved) chatSession().open(saved);
+    else chatSession().newChat();
   }
+  const newChat = (): void => showChat();
+  const titleButton = useRef<HTMLButtonElement>(null);
+  const history = useChatHistory({
+    show: showChat,
+    working,
+    // On a phone, focus would raise the keyboard over half of the sheet.
+    afterClose: () => variant !== 'sheet' && input.current?.focus(),
+  });
 
   // A tap owns no part of the composer, so the replies wait while it holds the reader's own words or photo.
   const composerFree =
@@ -227,6 +225,15 @@ export function AskAiPanel({
       });
   }
 
+  async function condense(focus?: string, typed?: string): Promise<void> {
+    setCommandError(null);
+    const cleared = useAskAiStore.getState().draftWrites;
+    if ((await chatSession().compact(focus)) !== 'failed') return;
+    setCommandError(t('askAi.command.compactFailed'));
+    // The typed command goes back unless the reader typed or picked since.
+    if (typed !== undefined && useAskAiStore.getState().draftWrites === cleared) setDraft(typed);
+  }
+
   function submit(question: string = draft, allowPhotos = false): void {
     if (!question.trim() || chatSession().busy()) return;
     // A photo that is still being made ready would miss its question, which a menu pick took from the field.
@@ -260,37 +267,45 @@ export function AskAiPanel({
         setDraft('');
         setHelpOpen(true);
       },
+      showHistory: () => {
+        if (!history.showMenu()) return false;
+        setDraft('');
+        return true;
+      },
       compact: (focus) => {
         if (!chatSession().canCompact()) return false;
         setDraft('');
-        void chatSession().compact(focus || undefined);
+        void condense(focus || undefined, question.trim());
         return true;
       },
       ask,
       check: (typed) => {
         setDraft('');
         const token = ++checkToken.current;
-        void (async () => {
-          try {
-            const findings = (await adapter?.check?.()) ?? [];
-            if (token !== checkToken.current) return;
-            ask(typed, { name: 'check', mode, findings: findings.slice(0, CHECK_LIMITS.FINDINGS) });
-          } catch (error) {
-            if (token !== checkToken.current) return;
-            // A failed check asks nothing: no findings would read as a clean result.
-            setDraft(typed);
-            setCommandError(
-              t(
-                error instanceof CheckUnavailable
-                  ? 'askAi.command.checkNothing'
-                  : 'askAi.command.checkFailed'
-              )
-            );
-          }
-        })();
+        void freshCheck(adapter, mode, () => token === checkToken.current).then((checked) => {
+          if (checked.ok) return ask(typed, checked.value);
+          if (checked.error === 'passed') return;
+          // A failed check asks nothing: no findings would read as a clean result.
+          setDraft(typed);
+          setCommandError(t(checkErrorKey(checked.error)));
+        });
       },
     });
     if (failed !== null) setCommandError(t(failed));
+  }
+
+  // A check asked again runs again: the tool can change after its first answer.
+  function retry(): void {
+    setCommandError(null);
+    const token = ++checkToken.current;
+    const refresh = async (command: AskCommand): Promise<AskCommand | null> => {
+      if (command.name !== 'check') return command;
+      const checked = await freshCheck(adapter, mode, () => token === checkToken.current);
+      if (checked.ok) return checked.value;
+      if (checked.error !== 'passed') setCommandError(t(checkErrorKey(checked.error)));
+      return null;
+    };
+    void chatSession().retry(placeNow(), refresh);
   }
 
   const menu = menuCommands(draft, mode).map((command) => ({
@@ -328,47 +343,67 @@ export function AskAiPanel({
               ? t('askAi.announce.done')
               : '';
 
-  // The side sheet leaves the work usable beside it, so it is a landmark, not a dialog.
-  const Landmark = variant === 'side' ? 'aside' : 'section';
   // The app's one live region reads these, so a card that asks never takes the focus.
   useEffect(() => {
     if (announcement) useInteractionStore.getState().announceToScreenReader(announcement);
   }, [announcement]);
 
   return (
-    // Escape closes the side sheet only from inside it; a menu or a popover takes its own first.
-    <Landmark
+    <section
       id="ask-ai-panel"
       aria-label={t('askAi.title')}
       className={cn(
         'flex h-full min-h-0 flex-col bg-surface-secondary text-content',
-        (variant === 'docked' || variant === 'side') &&
-          'w-[392px] flex-none animate-fade-in border-l border-stroke-subtle',
+        variant === 'docked' && 'w-full min-w-0 animate-fade-in border-l border-stroke-subtle',
         variant === 'overlay' && 'w-[400px] max-w-full border-l border-stroke-subtle shadow-xl'
       )}
-      onKeyDown={(event) => {
-        if (variant !== 'side' || event.key !== 'Escape' || event.defaultPrevented) return;
-        if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
-        onClose();
-      }}
     >
       <AskAiHeader
-        title={(chat.earlier.at(0) ?? chat.exchanges.at(0))?.question.trim() || t('askAi.newChat')}
+        title={
+          history.title() ??
+          ((chat.earlier.at(0) ?? chat.exchanges.at(0))?.question.trim() || t('askAi.newChat'))
+        }
         onNewChat={started ? newChat : undefined}
         newChatDisabled={working}
         onClose={onClose}
         touch={variant === 'sheet'}
-      />
+        onTitle={
+          history.chats.length === 0
+            ? undefined
+            : () => (history.menuOpen ? history.closeMenu() : history.showMenu())
+        }
+        titleOpen={history.menuOpen}
+        titleDisabled={working}
+        titleRef={titleButton}
+      >
+        {history.menuOpen && (
+          <AskAiHistoryMenu
+            chats={history.chats}
+            currentId={history.currentId()}
+            anchor={titleButton}
+            onOpen={(id) => void history.open(id)}
+            onDelete={history.remove}
+            onClose={history.closeMenu}
+            touch={variant === 'sheet'}
+          />
+        )}
+      </AskAiHeader>
 
       <div className="relative min-h-0 flex-1">
         <div
           ref={scroller}
           data-keep-scroll
           className="h-full overflow-y-auto overscroll-contain px-4 py-4"
-          onScroll={(event) => setAtEnd(nearEnd(event.currentTarget))}
+          onScroll={onScroll}
         >
-          {!started && (
-            <AskAiEmpty mode={mode} disabled={resting} onStart={(question) => submit(question)} />
+          {/* The help card says what the start text says, so it takes its place. */}
+          {!started && !helpOpen && (
+            <AskAiEmpty
+              mode={mode}
+              situation={situation}
+              disabled={resting}
+              onStart={(question) => submit(question)}
+            />
           )}
           {chat.earlier.length > 0 && (
             <>
@@ -381,15 +416,13 @@ export function AskAiPanel({
                       showMode={mixedModes}
                       toolMode={mode}
                       last={false}
+                      touch={variant === 'sheet'}
                       plans={plans}
                       showMe={showMe}
                       onShowMe={showControl}
                       onAnswer={() => undefined}
-                      onRetry={() => undefined}
-                      onFeedback={(value) => {
-                        const live = liveExchange(exchange.id);
-                        if (live) chatSession().sendFeedback(live, value);
-                      }}
+                      canRate={canRate}
+                      onFeedback={(value, detail) => rateExchange(exchange.id, value, detail)}
                       onOpenPlan={(plan) => void open(plan)}
                     />
                   ))}
@@ -423,6 +456,7 @@ export function AskAiPanel({
               showMode={mixedModes}
               toolMode={mode}
               last={i === chat.exchanges.length - 1}
+              touch={variant === 'sheet'}
               onReply={composerFree && !resting ? reply : undefined}
               replyDisabled={working}
               plans={plans}
@@ -432,11 +466,9 @@ export function AskAiPanel({
                 const live = liveExchange(exchange.id);
                 if (live) void chatSession().answerRequest(live, answer);
               }}
-              onRetry={() => void chatSession().retry(placeNow())}
-              onFeedback={(value) => {
-                const live = liveExchange(exchange.id);
-                if (live) chatSession().sendFeedback(live, value);
-              }}
+              onRetry={resting ? undefined : retry}
+              canRate={canRate}
+              onFeedback={(value, detail) => rateExchange(exchange.id, value, detail)}
               onOpenPlan={(plan) => void open(plan)}
             />
           ))}
@@ -451,7 +483,13 @@ export function AskAiPanel({
               }}
             />
           )}
-          {helpOpen && <AskAiHelpCard mode={mode} onClose={() => setHelpOpen(false)} />}
+          {helpOpen && (
+            <AskAiHelpCard
+              mode={mode}
+              touch={variant === 'sheet'}
+              onClose={() => setHelpOpen(false)}
+            />
+          )}
         </div>
         {!atEnd && started && (
           <Button
@@ -481,7 +519,7 @@ export function AskAiPanel({
 
       <footer className="flex-none border-t border-stroke-subtle pb-[env(safe-area-inset-bottom)]">
         {resting ? (
-          <p className="px-4 py-3 text-sm text-content-secondary">{t('askAi.resting')}</p>
+          <AskAiRest rest={rest} />
         ) : (
           <AskAiComposer
             ref={input}
@@ -511,10 +549,10 @@ export function AskAiPanel({
             touch={variant === 'sheet'}
             placeholder={t(PLACEHOLDERS[mode])}
             fill={chat.fill}
-            onCompact={chatSession().canCompact() ? () => void chatSession().compact() : undefined}
+            onCompact={chatSession().canCompact() ? () => void condense() : undefined}
           />
         )}
       </footer>
-    </Landmark>
+    </section>
   );
 }

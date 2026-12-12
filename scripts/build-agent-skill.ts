@@ -8,12 +8,12 @@
  */
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
+import { Client } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/server';
+import type { Tool } from '@modelcontextprotocol/server';
 import { zipSync } from 'fflate';
 import type { Zippable } from 'fflate';
-import { createMcpServer } from '../api/lib/mcp/server.js';
+import { createMcpServer } from '../api/_lib/mcp/server.js';
 import { formatWithRepoConfig } from './lib/formatWithRepoConfig.js';
 
 // fflate writes zip times from local clock fields, so the zip bytes would
@@ -33,6 +33,7 @@ interface SchemaNode {
   readonly properties?: Readonly<Record<string, SchemaNode>>;
   readonly required?: readonly string[];
   readonly items?: SchemaNode;
+  readonly anyOf?: readonly SchemaNode[];
   readonly enum?: readonly unknown[];
   readonly minimum?: number;
   readonly maximum?: number;
@@ -46,7 +47,9 @@ interface SchemaNode {
 function typeName(node: SchemaNode): string {
   if (node.type === 'array') return `${node.items ? typeName(node.items) : 'value'} list`;
   if (Array.isArray(node.type)) return node.type.join(' or ');
-  return typeof node.type === 'string' ? node.type : 'value';
+  if (typeof node.type === 'string') return node.type;
+  const kinds = new Set((node.anyOf ?? []).map(typeName));
+  return kinds.size === 1 ? [...kinds][0] : 'value';
 }
 
 function limits(node: SchemaNode): string[] {
@@ -102,14 +105,37 @@ export function renderToolReference(tools: readonly Tool[]): string {
     '',
     '# Tool reference',
     '',
-    'Every tool of the Gridfinity Layout Tool MCP server, with its inputs. All the tools only compute from their input: they read and change nothing.',
+    'Every tool of the Gridfinity Layout Tool MCP server, with its inputs. The calculator tools only compute from their input. The docs tools read the public docs. No tool reads or changes the data of a person.',
     '',
     ...sections.flatMap((section) => [section, '']),
   ].join('\n');
 }
 
+// The Skill describes the server as production runs it, with the photo scan
+// switches on. The trace address and secret only let the server list
+// start_photo_upload: listing tools never calls the trace service.
+const PRODUCTION_SWITCHES: Readonly<Record<string, string>> = {
+  MCP_PHOTO_TRACE_ENABLED: 'true',
+  TRACE_SERVER_ENABLED: 'true',
+  TRACE_SERVER_URL: 'https://trace.invalid',
+  TRACE_TOKEN_SECRET: 'skill-build',
+};
+
+function productionServer(): ReturnType<typeof createMcpServer> {
+  const saved = Object.keys(PRODUCTION_SWITCHES).map((key) => [key, process.env[key]] as const);
+  Object.assign(process.env, PRODUCTION_SWITCHES);
+  try {
+    return createMcpServer('https://gridfinitylayouttool.com', 'skill');
+  } finally {
+    for (const [key, value] of saved) {
+      if (value === undefined) Reflect.deleteProperty(process.env, key);
+      else process.env[key] = value;
+    }
+  }
+}
+
 export async function listServerTools(): Promise<Tool[]> {
-  const server = createMcpServer('https://gridfinitylayouttool.com', 'skill');
+  const server = productionServer();
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await server.connect(serverSide);
   const client = new Client({ name: 'build-agent-skill', version: '1' });

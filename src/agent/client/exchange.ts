@@ -1,7 +1,9 @@
 import { askCommand } from '@/agent/contract/commands';
 import type { AskCommand } from '@/agent/contract/commands';
+import { feedbackDetail, type FeedbackDetail } from '@/agent/contract/feedback';
 import { answerText, appliedChanges, changeCalls, sharedData } from './history';
 import type { Conversation, StoredTurn } from './history';
+import { restOf } from './rest';
 import type {
   BrowserCall,
   CallResult,
@@ -9,6 +11,7 @@ import type {
   Exchange,
   NoticeCode,
   PreparedCall,
+  ReaderRequest,
   RequestAnswer,
   SessionState,
   Step,
@@ -23,12 +26,21 @@ export function isLive(exchange: Exchange): boolean {
 export const STREAM_NOTICES: ReadonlySet<string> = new Set([
   'refusal',
   'truncated',
+  'unfinished',
   'resting',
   'tooLong',
 ]);
 
+export function noteRest(state: Pick<SessionState, 'resting' | 'rest'>, body: unknown): void {
+  const rest = restOf(body);
+  if (rest === null) return;
+  state.resting = true;
+  state.rest = rest;
+}
+
 export function errorNotice(status: number, code: unknown): NoticeCode {
   if (code === 'RESTING') return 'resting';
+  if (code === 'DAILY_LIMIT') return 'dailyLimit';
   if (status === 429) return 'rateLimited';
   if (status === 413) return 'tooLong';
   if (code === 'busy') return 'busy';
@@ -43,14 +55,28 @@ export function dropRequest(target: Exchange): void {
   );
 }
 
+/**
+ * Ends each request that waits for the reader, for a new question. It gives
+ * the last one, whose envelope the question carries for the server to close.
+ */
+export function passRequests(exchanges: readonly Exchange[]): PassedRequest | null {
+  let passed: PassedRequest | null = null;
+  for (const earlier of exchanges) {
+    if (earlier.status !== 'asking') continue;
+    if (earlier.request) passed = { target: earlier, request: earlier.request };
+    dropRequest(earlier);
+  }
+  return passed;
+}
+
 export async function failed(
-  state: Pick<SessionState, 'resting'>,
+  state: Pick<SessionState, 'resting' | 'rest'>,
   target: Exchange,
   response: Response,
   expired: boolean
 ): Promise<void> {
   const body = (await response.json().catch(() => null)) as { code?: unknown } | null;
-  if (body?.code === 'RESTING') state.resting = true;
+  noteRest(state, body);
   target.status = 'error';
   target.notice =
     expired && response.status === 410 ? 'expired' : errorNotice(response.status, body?.code);
@@ -69,6 +95,14 @@ export function isCall(value: unknown): value is BrowserCall {
   );
 }
 
+export const unavailableCall = (call: BrowserCall): PreparedCall => ({
+  id: call.id,
+  title: '',
+  preview: null,
+  data: null,
+  unavailable: true,
+});
+
 /** The turn that a done event signed. The server's compact copy, when it sends one, is what it signed. */
 export function signedTurn(
   turn: Record<string, unknown>,
@@ -86,6 +120,32 @@ export function signedTurn(
     ...(turn.compact === true ? { compact: true as const } : {}),
     ...(typeof turn.tokens === 'number' ? { tokens: turn.tokens } : {}),
   };
+}
+
+/**
+ * A signed turn with what this page keeps beside it. The turn goes back
+ * whole, as the server signed it, so a field that a newer server adds
+ * survives a page that an older deploy loaded.
+ */
+export function keptTurn(
+  target: Exchange,
+  turn: Record<string, unknown>,
+  signature: string,
+  streamed: readonly unknown[]
+): StoredTurn {
+  return {
+    ...turn,
+    ...signedTurn(turn, signature, streamed),
+    ...(target.personal ? { personal: true as const } : {}),
+    ...(target.traceId ? { traceId: target.traceId } : {}),
+    ...(Object.keys(target.plans).length > 0 ? { plans: { ...target.plans } } : {}),
+  };
+}
+
+/** A request that the reader passed with a new question, which carries its envelope. */
+export interface PassedRequest {
+  readonly target: Exchange;
+  readonly request: ReaderRequest;
 }
 
 export const sendable = (turns: readonly StoredTurn[]): unknown[] =>
@@ -119,6 +179,29 @@ export function exchange(
   };
 }
 
+/**
+ * What a feedback call sends: a new vote, or the reason and the note of the
+ * thumbs down that the answer holds. A reason alone is never a vote. Null: nothing.
+ */
+/** Whether the server took a request. */
+export const arrived = (request: Promise<Response>): Promise<boolean> =>
+  request.then(
+    (response) => response.ok,
+    () => false
+  );
+
+export function feedbackToSend(
+  target: Exchange,
+  value: 1 | -1,
+  detail?: FeedbackDetail
+): { readonly traceId: string; readonly why?: FeedbackDetail } | null {
+  const { traceId } = target;
+  if (!traceId) return null;
+  if (!detail) return target.feedback === value ? null : { traceId };
+  const why = feedbackDetail(detail);
+  return why && value === -1 && target.feedback === -1 ? { traceId, why } : null;
+}
+
 export function settleSteps(current: Exchange): void {
   current.steps = current.steps.map((step) =>
     step.state === 'running' ? { ...step, state: 'error' } : step
@@ -149,11 +232,12 @@ export function restoredExchanges(
     ...exchange(nextId(), turn.question, turn.page, storedCommand(turn.command)),
     ...(turn.photo === undefined ? {} : { photoGone: true as const }),
     text: answerText(turn),
-    steps: changeCalls(turn).map(({ id, summary }) => ({
+    steps: changeCalls(turn).map(({ id, summary, decided }) => ({
       id,
       kind: 'change' as const,
       state: 'done' as const,
       label: summary,
+      ...(decided === undefined ? {} : { decided }),
     })),
     plans: { ...turn.plans },
     personal: (shared ||= sharedData(turn)),

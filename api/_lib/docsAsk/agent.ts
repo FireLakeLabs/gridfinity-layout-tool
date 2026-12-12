@@ -1,0 +1,496 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { CLIENT_TOOLS, OVER_LIMIT_CONTENT, overClientLimit } from './clientTools.js';
+import type { ClientTools } from './clientTools.js';
+import type { AskCorpus } from './corpus.js';
+import { LAST_ROUND_NOTE, MAX_ROUNDS, SYSTEM_PROMPT, feedsLastRound } from './prompt.js';
+import { estimateTokens, requestTokens } from './size.js';
+import { backAt, costUsd, refusedBeforeStart, unfinishedCostUsd } from './spend.js';
+import { PLACEHOLDER_LABELS, STEP_KINDS, placeholderText, toolResult } from './tools.js';
+import type { StepKind, ToolName, ToolRunner } from './tools.js';
+import type { Generation, ToolCall } from './traces.js';
+import type { PlanView } from '../agent/index.js';
+
+type MessageParam = Anthropic.Beta.BetaMessageParam;
+type ToolUnion = Anthropic.Beta.BetaToolUnion;
+type ContentBlock = Anthropic.Beta.BetaContentBlock;
+export type Effort = NonNullable<Anthropic.Beta.BetaOutputConfig['effort']>;
+
+export const MODEL = 'claude-sonnet-5-5';
+export const EFFORT: Effort = 'medium';
+
+/**
+ * The app door decides changes, so it thinks harder. Each request of a door
+ * keeps one level: a new level starts a new messages cache, so a resume at
+ * another level than its ask writes the whole chat again.
+ */
+export const doorEffort = (door: 'app' | 'docs'): Effort => (door === 'app' ? 'high' : EFFORT);
+
+/**
+ * How much of a round's text waits before it streams: text that a tool call
+ * follows is the model's narration, which the reader never sees, and it is
+ * seldom longer than a sentence or two.
+ */
+const HELD_CHARS = 280;
+const MAX_TOKENS = 16_000;
+const MAX_RETRIES = 2;
+const BETAS: Anthropic.Beta.AnthropicBeta[] = [
+  'thinking-binding-controls-2026-08-01',
+  'server-side-fallback-2026-07-01',
+];
+
+export type AgentEvent =
+  | {
+      type: 'step';
+      id: string;
+      kind: StepKind;
+      /** waiting: a browser call that the reader has yet to allow. */
+      state: 'running' | 'waiting' | 'done' | 'error';
+      label: string;
+      /** The label as a key and values, for a panel that translates it. */
+      key?: string;
+      vars?: Readonly<Record<string, string>>;
+    }
+  | { type: 'thinking'; text: string }
+  | { type: 'text'; text: string }
+  /** One assistant message as the API returned it, for the panel to send back next turn. */
+  | { type: 'message'; content: ContentBlock[] }
+  | {
+      type: 'notice';
+      code: 'refusal' | 'truncated' | 'resting' | 'tooLong' | 'unfinished';
+      backAt?: string;
+    }
+  /** A plan for the panel to draw where the answer writes its handle. */
+  | { type: 'plan'; plan: PlanView };
+type StepEvent = Extract<AgentEvent, { type: 'step' }>;
+
+export interface AgentOptions {
+  readonly client: Anthropic;
+  readonly corpus: AskCorpus;
+  readonly tools: ToolUnion[];
+  readonly messages: MessageParam[];
+  readonly locale: string;
+  readonly run: ToolRunner;
+  readonly send: (event: AgentEvent) => void;
+  readonly budget: RoundBudget;
+  /** Filled as rounds finish, so a failed answer still reports what it spent. */
+  readonly progress: AgentProgress;
+  readonly signal: AbortSignal;
+  /** The eval compares models and effort levels; production uses MODEL and doorEffort. */
+  readonly model?: string;
+  readonly effort?: Effort;
+  /** Tools that the reader's browser runs. A call to one ends the request until the reader answers. */
+  readonly clientTools?: ClientTools;
+  /** Rounds that the turn used before a resume; the cap counts across resumes. */
+  readonly firstRound?: number;
+  /** Browser results that the turn already holds, for its read limit. */
+  readonly clientResults?: number;
+  /**
+   * The input tokens that one round may send. One turn can add many reads
+   * after the check before its first round, so each round checks again.
+   */
+  readonly sizeBudget?: number;
+  /** The size that the handler counted for the request, which the first round cannot be under. */
+  readonly sizeFloor?: number;
+}
+
+/**
+ * The daily cap, held round by round. reserve() sets money aside before a
+ * round, scaled by the round's estimated input tokens, and answers false at
+ * the cap, so concurrent questions cannot all start paid rounds on one
+ * reading of the spend. charge() takes each model call's cost, and release()
+ * returns the reservation when the round ends.
+ */
+export interface RoundBudget {
+  reserve(inputTokens?: number): Promise<boolean>;
+  charge(usd: number): Promise<void>;
+  release(): Promise<void>;
+}
+
+export interface AgentProgress {
+  readonly generations: Generation[];
+  readonly steps: string[];
+  readonly links: string[];
+}
+
+export interface BrowserCall {
+  readonly id: string;
+  readonly name: string;
+  readonly input: unknown;
+}
+
+export interface AgentResult {
+  readonly answer: string;
+  readonly steps: readonly string[];
+  readonly links: readonly string[];
+  readonly generations: readonly Generation[];
+  readonly stopReason: string | null;
+  /** The browser calls that the turn waits for, and the rounds it used, or null when it ended. */
+  readonly pending: { readonly calls: readonly BrowserCall[]; readonly rounds: number } | null;
+}
+
+interface RoundResult {
+  readonly message: Anthropic.Beta.BetaMessage;
+  readonly costUsd: number;
+  readonly firstTokenSeconds: number | null;
+  readonly latencySeconds: number;
+}
+
+function kindOf(name: string): StepKind {
+  return Object.hasOwn(STEP_KINDS, name) ? STEP_KINDS[name as ToolName] : 'read';
+}
+
+function placeholderStep(
+  call: { readonly id: string; readonly name: string },
+  state: StepEvent['state'],
+  clientTools: ClientTools = CLIENT_TOOLS
+): StepEvent {
+  const kind = clientTools.get(call.name)?.kind ?? kindOf(call.name);
+  return {
+    type: 'step',
+    id: call.id,
+    kind,
+    state,
+    label: PLACEHOLDER_LABELS[kind],
+    ...placeholderText(kind),
+  };
+}
+
+function textOf(content: readonly ContentBlock[]): string {
+  return content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('');
+}
+
+/** The text before a round's last tool call is narration, never the answer. */
+function answerOf(content: readonly ContentBlock[]): string {
+  return textOf(content.slice(content.map((block) => block.type).lastIndexOf('tool_use') + 1));
+}
+
+export function requestParams(
+  corpus: AskCorpus,
+  tools: ToolUnion[],
+  messages: MessageParam[],
+  lastRound: boolean,
+  model: string = MODEL,
+  effort: Effort = EFFORT
+): Anthropic.Beta.MessageCreateParamsStreaming {
+  return {
+    model,
+    max_tokens: MAX_TOKENS,
+    stream: true,
+    betas: BETAS,
+    fallbacks: 'default',
+    thinking: {
+      type: 'adaptive',
+      display: 'summarized',
+      // A deploy changes the system prompt under an open chat; its old
+      // thinking then drops instead of failing the request.
+      block_binding: { prefix_mismatch_behavior: 'drop_block' },
+    },
+    output_config: { effort },
+    cache_control: { type: 'ephemeral' },
+    system: [
+      { type: 'text', text: SYSTEM_PROMPT },
+      // Every reader shares this block, and questions often come more than
+      // 5 minutes apart, so it outlives the default lifetime.
+      { type: 'text', text: corpus.map, cache_control: { type: 'ephemeral', ttl: '1h' } },
+    ],
+    tools,
+    ...(lastRound ? { tool_choice: { type: 'none' as const } } : {}),
+    messages,
+  };
+}
+
+export type PartialUsage = Anthropic.Beta.BetaUsage & { model: string };
+
+// A delta's counts are running totals, input and cache included.
+export function withDelta(
+  partial: PartialUsage | null,
+  delta: Anthropic.Beta.BetaMessageDeltaUsage
+): PartialUsage | null {
+  if (!partial) return null;
+  return {
+    ...partial,
+    input_tokens: delta.input_tokens ?? partial.input_tokens,
+    cache_read_input_tokens: delta.cache_read_input_tokens ?? partial.cache_read_input_tokens,
+    cache_creation_input_tokens:
+      delta.cache_creation_input_tokens ?? partial.cache_creation_input_tokens,
+  };
+}
+
+async function streamRound(
+  options: AgentOptions,
+  messages: MessageParam[],
+  lastRound: boolean,
+  shown: { visible: boolean },
+  inputTokens: number
+): Promise<RoundResult> {
+  const started = performance.now();
+  let firstToken: number | null = null;
+  // A round that fails or that the reader stops is billed too, so the spend
+  // counter takes at least the round's estimate.
+  let partial: PartialUsage | null = null;
+  let outputTokens = 0;
+  let charged = false;
+  const send = (event: AgentEvent): void => {
+    shown.visible = true;
+    options.send(event);
+  };
+  const hold = { text: '', flowing: false };
+  const release = (): void => {
+    if (hold.text !== '') send({ type: 'text', text: hold.text });
+    hold.text = '';
+    hold.flowing = true;
+  };
+  const stream = options.client.beta.messages.stream(
+    requestParams(
+      options.corpus,
+      options.tools,
+      messages,
+      lastRound,
+      options.model,
+      options.effort
+    ),
+    { signal: options.signal }
+  );
+  try {
+    for await (const event of stream) {
+      if (event.type === 'message_start') {
+        partial = { ...event.message.usage, model: event.message.model };
+      } else if (event.type === 'message_delta') {
+        outputTokens = event.usage.output_tokens;
+        partial = withDelta(partial, event.usage);
+      } else if (event.type === 'content_block_start' && event.content_block.type === 'tool_use') {
+        // What the round said before its call is narration: it never shows.
+        if (!hold.flowing) hold.text = '';
+        send(placeholderStep(event.content_block, 'running', options.clientTools));
+      } else if (event.type === 'content_block_delta') {
+        if (event.delta.type === 'thinking_delta') {
+          send({ type: 'thinking', text: event.delta.thinking });
+        } else if (event.delta.type === 'text_delta') {
+          firstToken ??= performance.now();
+          if (hold.flowing) send({ type: 'text', text: event.delta.text });
+          else {
+            hold.text += event.delta.text;
+            if (hold.text.length >= HELD_CHARS) release();
+          }
+        }
+      }
+    }
+    release();
+    const message = await stream.finalMessage();
+    const cost = costUsd(message.model, message.usage);
+    charged = true;
+    await options.budget.charge(cost);
+    return {
+      message,
+      costUsd: cost,
+      firstTokenSeconds: firstToken === null ? null : (firstToken - started) / 1000,
+      latencySeconds: (performance.now() - started) / 1000,
+    };
+  } catch (error) {
+    if (!charged && !refusedBeforeStart(error, partial !== null)) {
+      const counted = partial && {
+        ...partial,
+        output_tokens: Math.max(outputTokens, partial.output_tokens),
+      };
+      const model = partial?.model ?? options.model ?? MODEL;
+      const usd = unfinishedCostUsd(model, inputTokens, MAX_TOKENS, counted);
+      await options.budget.charge(usd).catch(() => undefined);
+    }
+    throw error;
+  }
+}
+
+/**
+ * One round, tried again after a dropped stream. Each try can be billed, so
+ * each holds its own reservation; null when the cap refuses one.
+ */
+async function roundWithRetries(
+  options: AgentOptions,
+  messages: MessageParam[],
+  lastRound: boolean,
+  inputTokens: number
+): Promise<RoundResult | null> {
+  const shown = { visible: false };
+  for (let attempt = 0; ; attempt++) {
+    if (!(await options.budget.reserve(inputTokens))) return null;
+    try {
+      return await streamRound(options, messages, lastRound, shown, inputTokens);
+    } catch (error) {
+      // A failed stream is worth another try only while the reader has seen
+      // nothing of the round, or the retry would repeat what they saw. An API
+      // error or the reader's own abort is not worth one.
+      if (
+        error instanceof Anthropic.APIError ||
+        options.signal.aborted ||
+        shown.visible ||
+        attempt >= MAX_RETRIES
+      )
+        throw error;
+    } finally {
+      await options.budget.release();
+    }
+  }
+}
+
+// After a mid-output fallback, the API takes back no thinking or tool call
+// from before the last fallback block, so neither goes back, and a call that
+// does not go back gets no result.
+function echoContent(content: readonly ContentBlock[]): ContentBlock[] {
+  const boundary = content.map((block) => block.type).lastIndexOf('fallback');
+  if (boundary < 0) return [...content];
+  return content.filter(
+    (block, i) =>
+      i >= boundary ||
+      !(
+        block.type === 'thinking' ||
+        block.type === 'redacted_thinking' ||
+        block.type === 'tool_use' ||
+        block.type === 'server_tool_use'
+      )
+  );
+}
+
+export async function runAgent(options: AgentOptions): Promise<AgentResult> {
+  const messages = [...options.messages];
+  const { generations, steps, links } = options.progress;
+  const clientTools = options.clientTools ?? CLIENT_TOOLS;
+  let answer = '';
+  let stopReason: string | null = null;
+
+  // What the API reported for the last round, plus the results sent after it:
+  // the estimate alone can count a chat lower than the API does.
+  let floor = options.sizeFloor ?? 0;
+  for (let round = options.firstRound ?? 0; round < MAX_ROUNDS; round++) {
+    const size = Math.max(floor, requestTokens(options.corpus, options.tools, messages));
+    if (options.sizeBudget !== undefined && size > options.sizeBudget) {
+      options.send({ type: 'notice', code: 'tooLong' });
+      break;
+    }
+    const lastRound = round === MAX_ROUNDS - 1;
+    const result = await roundWithRetries(options, messages, lastRound, size);
+    if (result === null) {
+      options.send({ type: 'notice', code: 'resting', backAt: backAt() });
+      break;
+    }
+    const { message } = result;
+    const content = echoContent(message.content);
+    const calls = content.filter(
+      (block): block is Anthropic.Beta.BetaToolUseBlock => block.type === 'tool_use'
+    );
+    // A call dropped at a fallback never runs, but its step already showed.
+    const kept = new Set(calls.map((call) => call.id));
+    for (const block of message.content) {
+      if (block.type === 'tool_use' && !kept.has(block.id)) {
+        options.send(placeholderStep(block, 'error', options.clientTools));
+      }
+    }
+    answer = answerOf(message.content);
+    stopReason = message.stop_reason;
+    const traced: ToolCall[] = calls.map((call) => ({ name: call.name, input: call.input }));
+    generations.push({
+      spanId: message.id,
+      model: message.model,
+      inputTokens: message.usage.input_tokens,
+      outputTokens: message.usage.output_tokens,
+      cacheReadTokens: message.usage.cache_read_input_tokens ?? 0,
+      cacheWriteTokens: message.usage.cache_creation_input_tokens ?? 0,
+      costUsd: result.costUsd,
+      latencySeconds: result.latencySeconds,
+      firstTokenSeconds: result.firstTokenSeconds,
+      stopReason,
+      text: textOf(message.content),
+      toolCalls: traced,
+    });
+    options.send({ type: 'message', content: message.content });
+
+    if (message.stop_reason === 'refusal') {
+      options.send({ type: 'notice', code: 'refusal' });
+      break;
+    }
+    // A tool input cut off at max_tokens can still parse; never run it.
+    if (message.stop_reason === 'max_tokens') {
+      options.send({ type: 'notice', code: 'truncated' });
+      break;
+    }
+    if (message.stop_reason !== 'tool_use' || calls.length === 0) break;
+
+    // Server calls run first. A resume runs them again from the signed
+    // messages, so their results need not wait with the browser calls.
+    const results = calls.map((call, index) => {
+      if (clientTools.has(call.name)) return null;
+      const run = options.run(call.name, call.input, options.locale);
+      traced[index].result = { content: run.content, isError: run.isError };
+      steps.push(run.label);
+      if (run.link) links.push(run.link);
+      options.send({
+        type: 'step',
+        id: call.id,
+        kind: kindOf(call.name),
+        state: run.isError ? 'error' : 'done',
+        label: run.label,
+        ...run.step,
+      });
+      if (run.plan) options.send({ type: 'plan', plan: run.plan });
+      return toolResult(call.id, run);
+    });
+    const browser = calls.filter((call) => clientTools.has(call.name));
+    const overLimit =
+      browser.length > 0 && overClientLimit(options.clientResults ?? 0, browser.length);
+    if (overLimit) {
+      for (const call of browser) {
+        const tool = clientTools.get(call.name);
+        const label = tool?.label(call.input) ?? call.name;
+        steps.push(label);
+        options.send({
+          type: 'step',
+          id: call.id,
+          kind: tool?.kind ?? kindOf(call.name),
+          state: 'error',
+          label,
+          ...tool?.step,
+        });
+        results[calls.indexOf(call)] = toolResult(call.id, {
+          isError: true,
+          label,
+          content: OVER_LIMIT_CONTENT,
+        });
+      }
+    } else if (browser.length > 0) {
+      for (const call of browser) {
+        const tool = clientTools.get(call.name);
+        if (tool === undefined) continue;
+        const label = tool.label(call.input);
+        steps.push(label);
+        options.send({
+          type: 'step',
+          id: call.id,
+          kind: tool.kind,
+          state: 'waiting',
+          label,
+          ...tool.step,
+        });
+      }
+      const pending = {
+        calls: browser.map((call) => ({ id: call.id, name: call.name, input: call.input })),
+        rounds: round + 1,
+      };
+      return { answer, steps, links, generations, stopReason, pending };
+    }
+    messages.push({ role: 'assistant', content });
+    const answered = results.filter((result) => result !== null);
+    messages.push({ role: 'user', content: answered });
+    if (feedsLastRound(round)) messages.push({ role: 'system', content: LAST_ROUND_NOTE });
+    const used = message.usage;
+    floor =
+      used.input_tokens +
+      (used.cache_read_input_tokens ?? 0) +
+      (used.cache_creation_input_tokens ?? 0) +
+      used.output_tokens +
+      estimateTokens(answered);
+  }
+  // A round that ends on thinking alone writes no answer, and no other notice explains it.
+  if (stopReason === 'end_turn' && answer.trim() === '') {
+    options.send({ type: 'notice', code: 'unfinished' });
+  }
+  return { answer, steps, links, generations, stopReason, pending: null };
+}

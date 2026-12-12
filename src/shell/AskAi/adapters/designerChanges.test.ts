@@ -3,6 +3,7 @@ import { renderHook } from '@testing-library/react';
 import { useSyncPhysicalUnits } from '@/features/bin-designer/hooks/useSyncPhysicalUnits';
 import { cutoutWallHeightMm, maxCutoutTopOffsetMm } from '@/features/bin-designer/utils/cutoutFill';
 import type { BrowserCall, PreparedCall } from '@/agent/client/session';
+import { formatProposeDesignChanges } from '@/agent/contract';
 import { useHistoryStore } from '@/core/cqrs/undo/historyStore';
 import { isOk } from '@/core/result';
 import { useLayoutStore } from '@/core/store';
@@ -121,6 +122,38 @@ describe('prepareDesignCall', () => {
     expect(JSON.stringify(card.settled)).toContain('variant');
   });
 
+  it('leans a wall at a draft angle, with the flare the designer derives', async () => {
+    const card = await prepared(
+      call([
+        {
+          path: 'overhang',
+          value: {
+            enabled: true,
+            left: 0,
+            right: 0,
+            front: 0,
+            back: 0,
+            taper: {
+              enabled: true,
+              profile: 'draft',
+              bandHeight: 0,
+              left: 0,
+              right: 0,
+              front: 0,
+              back: 0,
+              angleDeg: { left: 0, right: 3, front: 0, back: 0 },
+            },
+          },
+        },
+      ])
+    );
+    expect(card.settled).toBeUndefined();
+    const change = (card.data as DesignCallData).changes.find((c) => c.path === 'overhang');
+    const to = change?.to as { right?: number; taper?: { right?: number } } | undefined;
+    expect(to?.taper?.right).toBeGreaterThan(0);
+    expect(to?.right).toBe(to?.taper?.right);
+  });
+
   it('answers at once when the design already has the values', async () => {
     expect((await prepared(call([{ path: 'width', value: 1 }]))).settled).toMatchObject({
       outcome: 'refused',
@@ -190,14 +223,21 @@ describe('applyDesignCall', () => {
       call([{ path: 'width', value: 3 }], { target: 'new', name: 'Spice tray' })
     );
     expect(card.data).toMatchObject({ target: 'new', name: 'Spice tray', plan: null });
-    expect(await applyDesignCall(card, createCqrsMutations(commandBus))).toEqual({
+    const made = await applyDesignCall(card, createCqrsMutations(commandBus));
+    const opened = new URLSearchParams(window.location.search).get('id');
+    expect(window.location.pathname).toBe('/designer');
+    expect(opened).toBeTruthy();
+    // The answer names the new design, so a layout change can link bins to it.
+    expect(made).toEqual({
       outcome: 'applied',
       created: true,
+      designId: opened,
       resized: 0,
       unlinked: 0,
     });
-    expect(window.location.pathname).toBe('/designer');
-    expect(new URLSearchParams(window.location.search).get('id')).toBeTruthy();
+    expect(formatProposeDesignChanges(made, 'Spice tray')).toContain(
+      `with the id ${JSON.stringify(opened)}`
+    );
   });
 });
 

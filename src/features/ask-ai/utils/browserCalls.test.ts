@@ -9,7 +9,14 @@ import { createTestLayout, resetAllStores } from '@/test/testUtils';
 import { registerDesignStorePort, resetDesignStorePort } from '@/core/storage/designStorePort';
 import type { DesignStorePort } from '@/core/storage/designStorePort';
 import { designId } from '@/core/types';
-import { applyChange, prepareCalls } from './browserCalls';
+import type { Exchange } from '@/agent/client/session';
+import type { ReadPhotoOutlinesData } from '@/agent/contract';
+import { applyChange, newestPhoto, prepareCalls, toolToOpen } from './browserCalls';
+import type { ChangeCallData } from './browserCalls';
+import { registerLinkedSlantResolver } from '@/shared/utils/placedSlant';
+import { readPhotoOutlines } from './photoTrace';
+
+vi.mock('./photoTrace', () => ({ readPhotoOutlines: vi.fn() }));
 
 const t = (key: string, vars?: Record<string, unknown>): string =>
   vars ? `${key} ${JSON.stringify(vars)}` : key;
@@ -112,8 +119,11 @@ describe('prepareCalls', () => {
     expect(calls[1]?.settled).toBeUndefined();
   });
 
-  it('reads no layout of the reader while the editor shows a preview', async () => {
-    useLayoutStore.setState({ activeLayoutId: SHARED_PREVIEW_ID });
+  it('reads the preview that the editor shows as a preview, and lists none as open', async () => {
+    useLayoutStore.setState({
+      layout: createTestLayout({ name: 'Cutlery plan', bins: [pliers] }),
+      activeLayoutId: SHARED_PREVIEW_ID,
+    });
     const [read, list] = await prepareCalls(
       [
         { id: 'r', name: 'read_my_layout', input: {} },
@@ -121,7 +131,10 @@ describe('prepareCalls', () => {
       ],
       t
     );
-    expect(read).toMatchObject({ data: { layout: null }, title: 'askAi.read.noLayout' });
+    expect(read).toMatchObject({
+      data: { layout: { name: 'Cutlery plan' }, preview: true },
+      title: 'askAi.read.preview {"name":"Cutlery plan"}',
+    });
     expect(list?.data).toMatchObject({ layouts: [{ id: 'desk', active: false }] });
   });
 });
@@ -368,5 +381,185 @@ describe('the design and baseplate reads', () => {
       title: 'askAi.read.noDesign',
       data: { design: null, missing: 'notOpen' },
     });
+  });
+});
+
+describe('the read of the tools in a photo', () => {
+  const photo = { data: '/9j/', width: 640, height: 480 };
+  const traced: ReadPhotoOutlinesData = {
+    photo: {
+      widthPx: 640,
+      heightPx: 480,
+      scale: { kind: 'paper' },
+      tools: [
+        {
+          id: 't1',
+          longPx: 400,
+          shortPx: 100,
+          longMm: 160,
+          shortMm: 52,
+          box: [10, 40, 50, 60],
+          holes: 0,
+        },
+      ],
+      found: 3,
+    },
+  };
+  const gone = new AbortController().signal;
+  const read = (input: unknown, sent: typeof photo | null = photo) =>
+    prepareCalls(
+      [{ id: 'p', name: 'read_photo_outlines', input }],
+      t,
+      undefined,
+      undefined,
+      () => sent,
+      (left) => (left === photo ? gone : new AbortController().signal)
+    ).then(([call]) => call);
+
+  beforeEach(() => {
+    vi.mocked(readPhotoOutlines).mockReset().mockResolvedValue(traced);
+  });
+
+  it('traces the photo of the chat, and sends the trace with no question to the reader', async () => {
+    const call = await read({});
+
+    expect(readPhotoOutlines).toHaveBeenCalledWith(photo, gone);
+    expect(call).toEqual({
+      id: 'p',
+      title: '',
+      preview: null,
+      data: traced,
+      unavailable: false,
+      settled: traced,
+    });
+  });
+
+  it('says so when the page holds no photo, also with no source of one', async () => {
+    vi.mocked(readPhotoOutlines).mockResolvedValue({ photo: null, missing: 'noPhoto' });
+
+    const call = await read({}, null);
+
+    expect(readPhotoOutlines).toHaveBeenCalledWith(null, undefined);
+    expect(call).toMatchObject({ settled: { photo: null, missing: 'noPhoto' } });
+    vi.mocked(readPhotoOutlines).mockClear();
+    await prepareCalls([{ id: 'p', name: 'read_photo_outlines', input: {} }], t);
+    expect(readPhotoOutlines).toHaveBeenCalledWith(null, undefined);
+  });
+
+  it('is unavailable for an input that the read does not take, and for a tracer that throws', async () => {
+    expect(await read({ photo: 'other' })).toMatchObject({ unavailable: true, data: null });
+    expect(readPhotoOutlines).not.toHaveBeenCalled();
+
+    vi.mocked(readPhotoOutlines).mockRejectedValue(new Error('no tracer'));
+    const thrown = await read({});
+
+    expect(thrown).toMatchObject({ unavailable: true, data: null });
+    expect(thrown).not.toHaveProperty('settled');
+  });
+
+  it('takes the newest photo of the chat, also from a question behind the divider', () => {
+    const asked = (sent?: typeof photo): Exchange => ({ photo: sent }) as Exchange;
+    const older = { ...photo, width: 320 };
+
+    expect(newestPhoto([asked(older), asked(photo), asked()])).toBe(photo);
+    expect(newestPhoto([asked(older), asked()])).toBe(older);
+    expect(newestPhoto([asked()])).toBeNull();
+    expect(newestPhoto([])).toBeNull();
+  });
+});
+
+describe('a layout change that links bins to a design', () => {
+  const listed = vi.fn(() =>
+    Promise.resolve(
+      ok([
+        { id: designId('tray'), name: 'Tray' },
+        { id: designId('other'), name: 'Other' },
+      ])
+    )
+  );
+  const linkTo = (design: string | null) => ({
+    summary: 'Link the bin',
+    ops: [{ op: 'updateBin', bin: { id: 'a' }, set: { design } }],
+  });
+  const prepare = async (input: unknown) =>
+    (await prepareCalls([{ id: 'c', name: 'propose_changes', input }], t))[0];
+
+  beforeEach(() => {
+    listed.mockClear();
+    registerDesignStorePort({ listDesignSummaries: listed } as unknown as DesignStorePort);
+    registerLinkedSlantResolver((id) =>
+      id === 'tray' ? { width: 2, depth: 2, height: 3 } : undefined
+    );
+  });
+  afterEach(() => {
+    resetDesignStorePort();
+    registerLinkedSlantResolver(null);
+  });
+
+  it('carries the name of each design that the set names, for the card', async () => {
+    const card = await prepare(linkTo('tray'));
+    expect(card).toMatchObject({ kind: 'change', unavailable: false });
+    expect(card?.settled).toBeUndefined();
+    expect((card?.data as ChangeCallData).designs).toEqual({ tray: 'Tray' });
+  });
+
+  it('reads no design for a set with no link, and carries no names', async () => {
+    for (const input of [addAt(3), linkTo(null)]) {
+      const card = await prepare(input);
+      expect(card?.data).not.toHaveProperty('designs');
+    }
+    expect(listed).not.toHaveBeenCalled();
+  });
+
+  it('sends a link to a design that the reader does not have back at once', async () => {
+    const card = await prepare(linkTo('gone'));
+    expect(card?.settled).toMatchObject({
+      outcome: 'refused',
+      change: 1,
+      reason: expect.stringContaining('list_my_designs'),
+    });
+  });
+
+  it('prepares on the layout that is open when the names arrive', async () => {
+    listed.mockImplementationOnce(() => {
+      useLayoutStore.setState({ activeLayoutId: layoutId('shop') });
+      return Promise.resolve(ok([{ id: designId('tray'), name: 'Tray' }]));
+    });
+    const card = await prepare(linkTo('tray'));
+    expect((card?.data as ChangeCallData).layoutId).toBe('shop');
+  });
+
+  it('still prepares the card when the design store fails', async () => {
+    listed.mockRejectedValueOnce(new Error('idb'));
+    const card = await prepare(linkTo('tray'));
+    expect(card).toMatchObject({ kind: 'change', unavailable: false });
+    expect(card?.data).not.toHaveProperty('designs');
+  });
+});
+
+describe('toolToOpen', () => {
+  const call = (name: string, input: unknown = {}, id = name) => ({ id, name, input });
+  const newDesign = call('propose_design_changes', { target: 'new' });
+
+  it('names the tool of the one change in a request', () => {
+    expect(toolToOpen([call('propose_changes')])).toBe('layout');
+    expect(toolToOpen([call('propose_baseplate_changes')])).toBe('baseplate');
+    expect(toolToOpen([call('read_my_design'), newDesign])).toBe('designer');
+  });
+
+  it('names no tool for a change to the open design, which the reader opens', () => {
+    expect(toolToOpen([call('propose_design_changes', { target: 'open' })])).toBeNull();
+    expect(toolToOpen([call('propose_design_changes', null)])).toBeNull();
+    expect(toolToOpen([call('propose_cutout_changes')])).toBeNull();
+  });
+
+  it('names no tool for a request with no change or with several, which the app refuses', () => {
+    expect(toolToOpen([])).toBeNull();
+    expect(toolToOpen([call('read_my_layout')])).toBeNull();
+    expect(
+      toolToOpen([call('propose_changes', {}, 'a'), call('propose_changes', {}, 'b')])
+    ).toBeNull();
+    expect(toolToOpen([call('propose_changes'), newDesign])).toBeNull();
+    expect(toolToOpen([newDesign, call('propose_cutout_changes')])).toBeNull();
   });
 });

@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createEvent, fireEvent, render, screen, within } from '@testing-library/react';
+import { useViewStore } from '@/core/store/view';
 import { useAskAiStore } from '@/features/ask-ai/store/askAiStore';
+import type * as HelpJump from '@/shared/help/helpJumpDispatcher';
+import { jumpToHelpTarget } from '@/shared/help/helpJumpDispatcher';
+import { useProposalReviewStore } from '@/shared/changes/proposalReview';
 import { resetAllStores } from '@/test/testUtils';
 import type * as Loader from '../askAiPanelLoader';
 import { askAiPanel, reloadAskAiPanel } from '../askAiPanelLoader';
@@ -17,35 +21,68 @@ vi.mock('../askAiPanelLoader', async (importOriginal) => {
     reloadAskAiPanel: vi.fn(real.reloadAskAiPanel),
   };
 });
+vi.mock('@/shared/help/helpJumpDispatcher', async (importOriginal) => ({
+  ...(await importOriginal<typeof HelpJump>()),
+  jumpToHelpTarget: vi.fn(() => Promise.resolve(true)),
+}));
 vi.mock('@/shared/pwa/staleRecovery', () => ({
   isChunkLoadError: (error: unknown) =>
     error instanceof Error && error.message.includes('dynamically imported module'),
   recoverStaleBundle: vi.fn(() => Promise.resolve(false)),
 }));
 
+vi.mock('@/features/ask-ai/components/AskAiProposalReview', () => ({
+  AskAiProposalReview: () => <div data-testid="proposal-review" />,
+}));
+vi.mock('../DesignProposalReview', () => ({
+  DesignProposalReview: () => <div data-testid="design-review" />,
+}));
+const opened = vi.hoisted(() => ({
+  tool: (() => Promise.resolve(null)) as (tool: string) => Promise<unknown>,
+  settled: [] as string[],
+}));
+vi.mock('../adapters', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  adapterOf: (mode: string) => ({
+    place: () => `app/${mode}`,
+    openDesign: () => null,
+    settled: () => {
+      opened.settled.push(`${mode} at ${window.location.pathname}`);
+      return Promise.resolve();
+    },
+  }),
+}));
 vi.mock('@/features/ask-ai/components/AskAiPanel', () => ({
   AskAiPanel: ({
     variant,
     mode,
     findControl,
     onLeave,
+    openTool,
   }: {
     variant: string;
     mode: string;
     findControl?: (label: string) => (() => void) | null;
     onLeave: (to: 'control' | 'plan') => void;
-  }) => (
-    <div id="ask-ai-panel" data-testid="panel" data-variant={variant} data-mode={mode}>
-      <textarea aria-label="Your question" ref={(field) => field?.focus()} />
-      {findControl?.('Half-grid mode') ? 'jumps' : 'plain'}
-      <button type="button" onClick={() => onLeave('control')}>
-        Show me
-      </button>
-      <button type="button" onClick={() => onLeave('plan')}>
-        Open as preview
-      </button>
-    </div>
-  ),
+    openTool: (tool: string) => Promise<unknown>;
+  }) => {
+    opened.tool = openTool;
+    return (
+      <div id="ask-ai-panel" data-testid="panel" data-variant={variant} data-mode={mode}>
+        <textarea aria-label="Your question" ref={(field) => field?.focus()} />
+        {findControl?.('Half-grid mode') ? 'jumps' : 'plain'}
+        <button type="button" onClick={() => onLeave('control')}>
+          Show me
+        </button>
+        <button type="button" onClick={() => findControl?.('Half-grid mode')?.()}>
+          Point at it
+        </button>
+        <button type="button" onClick={() => onLeave('plan')}>
+          Open as preview
+        </button>
+      </div>
+    );
+  },
 }));
 
 beforeEach(() => {
@@ -53,7 +90,14 @@ beforeEach(() => {
   Object.assign(screenSize, { isMobile: false, isTablet: false, viewportWidth: 1440 });
   vi.restoreAllMocks();
   useAskAiStore.setState({ available: true, open: false });
+  useProposalReviewStore.setState({ review: null });
 });
+
+const REVIEW = {
+  kind: 'layout' as const,
+  changeSet: { v: 1 as const, layoutId: 'desk', baseRev: '0', summary: 'Add a bin', ops: [] },
+  onApplied: () => undefined,
+};
 
 describe('AskAiMount', () => {
   it('docks the panel at the right edge on a desktop, once it is open', async () => {
@@ -63,6 +107,16 @@ describe('AskAiMount', () => {
     const panel = await screen.findByTestId('panel');
     expect(panel).toHaveAttribute('data-variant', 'docked');
     expect(panel).toHaveTextContent('jumps');
+  });
+
+  it('points at the control that a label names, and the panel that holds it shows itself', async () => {
+    useViewStore.setState({ leftPanelYielded: true });
+    render(<AskAiMount variant="desktop" mode="layout" />);
+    act(() => useAskAiStore.getState().setOpen(true));
+    await screen.findByTestId('panel');
+    fireEvent.click(screen.getByRole('button', { name: 'Point at it' }));
+    expect(jumpToHelpTarget).toHaveBeenCalledOnce();
+    expect(useViewStore.getState().leftPanelPeek).toBe(false);
   });
 
   it('shows the controls of the tool on screen, and stays open after Show me', async () => {
@@ -248,5 +302,85 @@ describe('AskAiMount', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByTestId('panel')).toBeInTheDocument();
+  });
+
+  it('shows a proposal that the maker reviews in the layout editor, with Ask AI closed', async () => {
+    render(<AskAiMount variant="desktop" mode="layout" />);
+    expect(screen.queryByTestId('proposal-review')).not.toBeInTheDocument();
+    act(() =>
+      useProposalReviewStore.getState().startReview({
+        kind: 'layout' as const,
+        changeSet: { v: 1, layoutId: 'desk', baseRev: '0', summary: 'Add a bin', ops: [] },
+        onApplied: () => undefined,
+      })
+    );
+    expect(await screen.findByTestId('proposal-review')).toBeInTheDocument();
+    act(() => useProposalReviewStore.getState().endReview());
+    expect(screen.queryByTestId('proposal-review')).not.toBeInTheDocument();
+  });
+
+  it.each(['designer', 'baseplate'] as const)('shows no review in the %s', (mode) => {
+    render(<AskAiMount variant="desktop" mode={mode} />);
+    act(() => useProposalReviewStore.getState().startReview(REVIEW));
+    expect(screen.queryByTestId('proposal-review')).not.toBeInTheDocument();
+  });
+
+  it('leaves the keys to the review while the tablet overlay is open', async () => {
+    const editor = vi.fn();
+    window.addEventListener('keydown', editor);
+    render(<AskAiMount variant="tablet" mode="layout" />);
+    act(() => useAskAiStore.getState().setOpen(true));
+    await screen.findByRole('dialog', { name: 'Ask AI' });
+    fireEvent.keyDown(document.body, { key: 'Delete' });
+    expect(editor).not.toHaveBeenCalled();
+    act(() => useProposalReviewStore.getState().startReview(REVIEW));
+    fireEvent.keyDown(await screen.findByTestId('proposal-review'), { key: 'Enter' });
+    expect(editor).toHaveBeenCalledTimes(1);
+    window.removeEventListener('keydown', editor);
+  });
+
+  it('opens the tool of a change as the tool switcher does, and gives its adapter once the tool settles', async () => {
+    window.history.pushState(null, '', '/');
+    opened.settled = [];
+    useAskAiStore.setState({ open: true });
+    render(<AskAiMount variant="desktop" mode="layout" />);
+    await screen.findByTestId('panel');
+
+    const place = async (tool: string): Promise<string> => {
+      let there: { place: () => string } | null = null;
+      await act(async () => {
+        there = (await opened.tool(tool)) as { place: () => string };
+      });
+      return (there as { place: () => string } | null)?.place() ?? '';
+    };
+    expect(await place('designer')).toBe('app/designer');
+    expect(await place('baseplate')).toBe('app/baseplate');
+    expect(await place('layout')).toBe('app/layout');
+    // Each tool is on screen before the wait for its work starts.
+    expect(opened.settled).toEqual([
+      'designer at /designer',
+      'baseplate at /baseplate',
+      'layout at /',
+    ]);
+  });
+
+  it('shows the review of a bin design in the bin designer only', async () => {
+    const design = {
+      kind: 'design' as const,
+      designId: 'd1',
+      name: 'Screw bin',
+      summary: 'Make it wider',
+      set: [],
+      pockets: [],
+      onApplied: () => undefined,
+    };
+    const { unmount } = render(<AskAiMount variant="desktop" mode="layout" />);
+    act(() => useProposalReviewStore.getState().startReview(design));
+    await act(async () => {});
+    expect(screen.queryByTestId('design-review')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('proposal-review')).not.toBeInTheDocument();
+    unmount();
+    render(<AskAiMount variant="desktop" mode="designer" />);
+    expect(await screen.findByTestId('design-review')).toBeInTheDocument();
   });
 });

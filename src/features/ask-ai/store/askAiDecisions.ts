@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { HistoryEntry } from '@/core/cqrs/undo/historyStore';
+import { isAppDataCleared } from '@/core/storage/dataCleared';
 import type { Layout } from '@/core/types';
 import type { PreviewBin } from '../utils/changePreview';
 
@@ -10,8 +11,8 @@ export interface Decision {
   /** The layout after an applied set, with the bins it added or changed marked. */
   readonly grid?: { readonly width: number; readonly depth: number };
   readonly bins?: readonly PreviewBin[];
-  /** A change of the open bin design, whose Undo the designer owns. */
-  readonly tool?: 'design';
+  /** A change whose Undo its own owner keeps: the open bin design, or the appearance settings. */
+  readonly tool?: 'design' | 'appearance';
   /** The change made a new design, which no Undo takes back. */
   readonly created?: boolean;
 }
@@ -32,6 +33,7 @@ function readDecisions(): Record<string, Decision> {
 }
 
 function keepDecisions(decisions: Record<string, Decision>): void {
+  if (isAppDataCleared()) return;
   try {
     window.sessionStorage.setItem(DECISIONS_KEY, JSON.stringify(decisions));
   } catch {

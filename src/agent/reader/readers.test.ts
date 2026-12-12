@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { STAGING_ID } from '@/core/constants';
 import type { Layout, LayoutLibrary } from '@/core/types';
-import { binId, categoryId, gridUnits, heightUnits, layerId, layoutId } from '@/core/types';
+import {
+  binId,
+  categoryId,
+  designId,
+  gridUnits,
+  heightUnits,
+  layerId,
+  layoutId,
+} from '@/core/types';
 import { err, isErr, isOk, ok, storageUnavailable } from '@/core/result';
 import { createTestBin, createTestLayout } from '@/test/testUtils';
 import {
@@ -154,7 +162,23 @@ describe('browser reads', () => {
     expect(plain).not.toContain('Categories:');
   });
 
-  it('takes the open layout from a source that knows it, and none while a preview is open', async () => {
+  it('names the design that a bin links to, and only for a bin that links to one', async () => {
+    const linked = {
+      ...desk,
+      bins: desk.bins.map((bin) =>
+        bin.id === 'b2' ? { ...bin, linkedDesignId: designId('design_1_pliers') } : bin
+      ),
+    };
+    const run = await runReaderTool(source(library, { old: linked }), 'read_my_layout', {});
+    const layout = isOk(run) ? readMyLayoutData.parse(run.value).layout : null;
+    if (!layout) throw new Error('no layout');
+    expect(layout.bins.map((bin) => bin.design)).toEqual([undefined, 'design_1_pliers']);
+    const text = formatReadMyLayout({ layout });
+    expect(text).toContain('category "General", linked to design "design_1_pliers".');
+    expect(text.match(/linked to design/g)).toHaveLength(1);
+  });
+
+  it('takes the open layout from a source that knows it, and none while a preview it cannot show is open', async () => {
     const app = (open: string | null): ReaderSource => ({
       ...source(library, { old: desk, desk }),
       openId: () => open,
@@ -173,6 +197,38 @@ describe('browser reads', () => {
     expect(isOk(read) && readMyLayoutData.parse(read.value).layout).toBeNull();
     const named = await runReaderTool(previewing, 'read_my_layout', { layoutId: 'old' });
     expect(isOk(named) && readMyLayoutData.parse(named.value).layout?.name).toBe('Desk drawer');
+  });
+
+  it('reads a plan or a shared layout on screen, and says that it takes no changes until saved', async () => {
+    const plan = createTestLayout({
+      name: 'Cutlery plan',
+      bins: [createTestBin({ label: 'Forks' })],
+    });
+    const previewing: ReaderSource = {
+      ...source(library, { desk }),
+      openId: () => null,
+      preview: () => plan,
+    };
+    const read = await runReaderTool(previewing, 'read_my_layout', {});
+    const data = isOk(read) ? readMyLayoutData.parse(read.value) : null;
+    expect(data?.preview).toBe(true);
+    expect(data?.layout).toMatchObject({ name: 'Cutlery plan', modified: null });
+    expect(data?.layout?.bins.map((bin) => bin.label)).toEqual(['Forks']);
+    const text = data === null ? '' : formatReadMyLayout(data);
+    expect(text.split('\n')[0]).toContain("another person's link");
+    expect(text).not.toContain('are their text');
+    expect(text).toContain('takes no changes');
+
+    const named = await runReaderTool(previewing, 'read_my_layout', { layoutId: 'desk' });
+    const saved = isOk(named) ? readMyLayoutData.parse(named.value) : null;
+    expect(saved?.layout?.name).toBe('Desk drawer');
+    expect(saved?.preview).toBeUndefined();
+    expect(saved === null ? '' : formatReadMyLayout(saved)).not.toContain('preview');
+
+    const own = await runReaderTool({ ...previewing, openId: () => 'desk' }, 'read_my_layout', {});
+    expect(isOk(own) && readMyLayoutData.parse(own.value)).toMatchObject({
+      layout: { name: 'Desk drawer' },
+    });
   });
 
   it('answers a layout id that the reader does not have with no layout', async () => {

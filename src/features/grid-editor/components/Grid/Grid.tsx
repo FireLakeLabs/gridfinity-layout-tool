@@ -25,6 +25,7 @@ import { lazyWithRetry, namedExport } from '@/shared/utils/lazyWithRetry';
 import { GridCanvas } from './GridCanvas';
 import { DrawerMargin, useDrawerMarginInsets } from './DrawerMargin';
 import { useOutlineOverhangInsets } from './DrawerOutlineOverlay';
+import { useProposedBins } from '../../store/proposedBins';
 import { Overlay } from './Overlay';
 import { QuickLabelPopover } from './QuickLabelPopover';
 import { SelectionToolbar } from './SelectionToolbar';
@@ -66,8 +67,6 @@ export function Grid({
   const { isMobile, viewportWidth } = useResponsive();
   const gridRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const toolbarRef = useRef<HTMLDivElement>(null);
-  const [toolbarWidth, setToolbarWidth] = useState(0);
 
   // Interaction store - paint mode
   const { interaction, paintSize, setPaintSize, gapSelectArmed } = useInteractionStore(
@@ -155,21 +154,6 @@ export function Grid({
     }
   }, [showIsometricPreview, hasEverShownPreview]);
 
-  // Track actual toolbar width to determine when to show overflow menu
-  useEffect(() => {
-    const toolbar = toolbarRef.current;
-    if (!toolbar) return;
-    const observer = new ResizeObserver((entries) => {
-      const entry = entries[0];
-      setToolbarWidth(entry.contentRect.width);
-    });
-    observer.observe(toolbar);
-    return () => observer.disconnect();
-  }, []);
-
-  // Derive narrow state from actual toolbar width (threshold where content starts to clip)
-  const isNarrowToolbar = !isMobile && toolbarWidth > 0 && toolbarWidth < 580;
-
   // Single interaction hook instance for the entire grid
   const { startDraw, startDrag, startResize } = useInteraction(gridRef);
 
@@ -196,11 +180,14 @@ export function Grid({
 
   useRevealGridBin();
 
+  // A proposed grid size shows as an outline over the grid, so the view fits both.
+  const proposedGrid = useProposedBins((s) => s.proposal?.grid);
+
   // Grid zoom hook - encapsulates zoom controls
   const zoomState = useGridZoom({
     scrollContainerRef,
-    drawerWidth: drawer.width,
-    drawerDepth: drawer.depth,
+    drawerWidth: Math.max(drawer.width, proposedGrid?.width ?? 0),
+    drawerDepth: Math.max(drawer.depth, proposedGrid?.depth ?? 0),
     gap,
     isMobile,
     isResizing: !!resizeDirection,
@@ -268,6 +255,10 @@ export function Grid({
   // Grid dimensions in pixels
   const gridWidth = drawer.width * scale * (visualCellSize + gap) + gap;
   const gridHeight = drawer.depth * scale * (visualCellSizeY + gap) + gap;
+  // The proposed grid grows from the front edge up, past where the container scrolls.
+  const proposedTop = proposedGrid
+    ? Math.max(0, proposedGrid.depth * scale * (visualCellSizeY + gap) + gap - gridHeight)
+    : 0;
 
   // Calculate axis label sizes for row/column labels
   const fullRowSize = scale * visualCellSizeY + (scale - 1) * gap;
@@ -321,13 +312,7 @@ export function Grid({
         >
           {/* Desktop toolbar */}
           {!isMobile && (
-            <GridToolbar
-              zoomState={zoomState}
-              toolbarRef={toolbarRef}
-              layers={layers}
-              activeLayer={activeLayer}
-              isNarrowToolbar={isNarrowToolbar}
-            />
+            <GridToolbar zoomState={zoomState} layers={layers} activeLayer={activeLayer} />
           )}
 
           {/* Grid container with scroll - click background to deselect */}
@@ -368,7 +353,7 @@ export function Grid({
                 // wrapper itself when they're hidden; the top has no gutter at
                 // all. Both are 0 unless the shape actually reaches out there.
                 paddingLeft: labelsState.axisLabelsVisible ? undefined : outlineInsets.left,
-                paddingTop: outlineInsets.top,
+                paddingTop: Math.max(outlineInsets.top, proposedTop),
               }}
             >
               {/* Row labels column - sticky to left edge */}

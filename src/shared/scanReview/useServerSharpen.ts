@@ -1,3 +1,4 @@
+import { abandon } from '@/shared/utils/abandon';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ImageDataLike,
@@ -10,18 +11,23 @@ import type {
 import { sharpenOnServer, visibleShapes } from './scanFlow';
 import type { ServerStep, TraceBox } from './serverTrace';
 import {
+  activeRest,
   allowThisPhoto,
   endThisPhoto,
   serverTraceAllowed,
+  serverTraceResting,
   serverTraceUnasked,
+  setRest,
   useServerTrace,
 } from './serverTraceConsent';
+import type { TraceRest } from './serverTraceConsent';
 
 /**
  * Where the server trace is, for the status line and the photo's live layer.
  * `off`: no server in play, nothing to show. `offer`: the reader has no
  * standing answer, so the status line offers the server. `device`: the server
  * found no tool, so the device's trace stands. `busy`: the server failed.
+ * `resting`: the server takes no photo now, for the reason in `rest`.
  */
 export type SharpenStage =
   | 'off'
@@ -33,7 +39,8 @@ export type SharpenStage =
   | 'tracing'
   | 'done'
   | 'device'
-  | 'busy';
+  | 'busy'
+  | 'resting';
 
 export interface SharpenState {
   readonly stage: SharpenStage;
@@ -51,6 +58,10 @@ export interface SharpenState {
   readonly scene: SceneTrace | null;
   /** The device found no tool in the photo, so there is no trace of its own to keep. */
   readonly noTool: boolean;
+  /** The reader let the server go for this photo, or its rest ended, and can ask for it after all. */
+  readonly askable: boolean;
+  /** Why the server takes no photo now, at the `resting` stage. */
+  readonly rest: TraceRest | null;
 }
 
 /** The reader's answer to the offer: Always, Just this one, or Not now. */
@@ -76,7 +87,13 @@ export const SHARPEN_OFF: SharpenState = {
   outlines: [],
   scene: null,
   noTool: false,
+  askable: false,
+  rest: null,
 };
+
+const LET_GO: SharpenState = { ...SHARPEN_OFF, askable: true };
+
+const MAX_TIMER_MS = 2 ** 31 - 1;
 
 /**
  * How many more tools the server's trace holds than the device's, as the tool
@@ -112,7 +129,7 @@ function next(state: SharpenState, step: ServerStep): SharpenState {
   }
 }
 
-type Settle = (scene: SceneTrace | null) => void;
+type Settle = (scene: SceneTrace | null, resting?: boolean) => void;
 
 /**
  * The server's sharper trace of a photo the device already traced, run beside
@@ -121,9 +138,10 @@ type Settle = (scene: SceneTrace | null) => void;
  * the server instead, and `answerOffer` runs it or lets it go. `keep` stops
  * a run for the device's trace, which for a reader without a standing answer
  * is a Not now. `onSettled` hears the server's scene, or null when it has none
- * or the reader let it go. A new `start`, `reset` or `restore` drops the run
+ * or the reader let it go, and whether the server rests. A new `start`, `reset` or `restore` drops the run
  * before it, which then settles never. `reset` also ends a one-photo yes, as a
- * new photo comes.
+ * new photo comes. `ask` takes back a Not now: it offers the server again, or
+ * runs it for a reader who said Always.
  */
 export function useServerSharpen(): {
   readonly state: SharpenState;
@@ -133,6 +151,7 @@ export function useServerSharpen(): {
   readonly answerOffer: (answer: OfferAnswer) => void;
   readonly keep: () => void;
   readonly retry: () => void;
+  readonly ask: () => void;
 } {
   const [state, setState] = useState<SharpenState>(SHARPEN_OFF);
   const run = useRef<AbortController | null>(null);
@@ -143,7 +162,7 @@ export function useServerSharpen(): {
   const notNow = useRef(false);
 
   const reset = useCallback(() => {
-    run.current?.abort();
+    abandon(run.current);
     run.current = null;
     offered.current = null;
     notNow.current = false;
@@ -154,14 +173,14 @@ export function useServerSharpen(): {
   // An undo that brings back a search with its server trace: the run under way
   // was for the undone search, and the status line shows the trace again.
   const restore = useCallback((scene: SceneTrace) => {
-    run.current?.abort();
+    abandon(run.current);
     run.current = null;
     offered.current = null;
     setState({ ...SHARPEN_OFF, stage: 'done', scene });
   }, []);
 
   const start = useCallback((input: SharpenInput, onSettled?: Settle) => {
-    run.current?.abort();
+    abandon(run.current);
     const controller = new AbortController();
     run.current = controller;
     offered.current = null;
@@ -171,11 +190,21 @@ export function useServerSharpen(): {
     void (async () => {
       if (!(await serverTraceAllowed())) {
         if (stopped()) return;
+        const rest = await serverTraceResting();
+        if (stopped()) return;
+        // In place of the offer too: it must not ask to send a photo that cannot go.
+        if (rest && (useServerTrace.getState().answer === 'allowed' || !notNow.current)) {
+          setState({ ...SHARPEN_OFF, stage: 'resting', rest, noTool: input.hints.length === 0 });
+          onSettled?.(null, true);
+          return;
+        }
         if (!notNow.current && (await serverTraceUnasked())) {
           if (stopped()) return;
           offered.current = { input, onSettled };
           setState({ ...SHARPEN_OFF, stage: 'offer', noTool: input.hints.length === 0 });
         } else if (!stopped()) {
+          // Never asks for nothing, so only a Not now can be taken back.
+          if (notNow.current && useServerTrace.getState().answer === null) setState(LET_GO);
           onSettled?.(null);
         }
         return;
@@ -187,14 +216,20 @@ export function useServerSharpen(): {
       setState({ ...SHARPEN_OFF, stage: 'sending', noTool: input.hints.length === 0 });
       const result = await sharpenOnServer(input, onStep, controller.signal);
       if (stopped()) return;
+      // A refused token says why. A server that does not answer fails this photo, with Try again.
+      const rest = result === null ? activeRest() : null;
+      const resting = rest !== null && rest.reason !== 'unavailable';
       setState((s) =>
         result === 'none'
           ? { ...s, stage: 'device' }
           : result
             ? { ...s, stage: 'done', scene: result }
-            : { ...s, stage: 'busy' }
+            : resting
+              ? { ...s, stage: 'resting', rest }
+              : { ...s, stage: 'busy' }
       );
-      onSettled?.(result === 'none' ? null : result);
+      if (resting) onSettled?.(null, true);
+      else onSettled?.(result === 'none' ? null : result);
     })();
   }, []);
 
@@ -205,7 +240,7 @@ export function useServerSharpen(): {
       if (!offer) return;
       if (answer === 'no') {
         notNow.current = true;
-        setState(SHARPEN_OFF);
+        setState(LET_GO);
         offer.onSettled?.(null);
         return;
       }
@@ -218,26 +253,58 @@ export function useServerSharpen(): {
 
   const keep = useCallback(() => {
     const kept = last.current;
-    run.current?.abort();
+    abandon(run.current);
     run.current = null;
     offered.current = null;
     notNow.current = true;
     endThisPhoto();
-    setState(SHARPEN_OFF);
+    setState(kept && useServerTrace.getState().answer !== 'declined' ? LET_GO : SHARPEN_OFF);
     kept?.onSettled?.(null);
   }, []);
 
+  // Try again sends past this tab's own rest; the server's rests still hold.
   const retry = useCallback(() => {
-    if (last.current) start(last.current.input, last.current.onSettled);
+    if (!last.current) return;
+    if (activeRest()?.reason === 'unavailable') setRest(null);
+    start(last.current.input, last.current.onSettled);
   }, [start]);
+
+  const ask = useCallback(() => {
+    const again = last.current;
+    const { answer } = useServerTrace.getState();
+    if (!again || answer === 'declined') return;
+    notNow.current = false;
+    if (answer === 'allowed') {
+      start(again.input, again.onSettled);
+      return;
+    }
+    abandon(run.current);
+    run.current = null;
+    offered.current = again;
+    setState({ ...SHARPEN_OFF, stage: 'offer', noTool: again.input.hints.length === 0 });
+  }, [start]);
+
+  // A rest ends at its own time, and then the band offers the server again.
+  const restEnds = state.stage === 'resting' ? (state.rest?.until ?? null) : null;
+  useEffect(() => {
+    if (restEnds === null) return;
+    const wait = restEnds - Date.now();
+    // A longer delay overflows setTimeout, which then fires at once.
+    if (wait > MAX_TIMER_MS) return;
+    const timer = setTimeout(
+      () => setState((s) => (s.stage === 'resting' ? LET_GO : s)),
+      Math.max(0, wait)
+    );
+    return () => clearTimeout(timer);
+  }, [restEnds]);
 
   useEffect(
     () => () => {
-      run.current?.abort();
+      abandon(run.current);
       endThisPhoto();
     },
     []
   );
 
-  return { state, start, reset, restore, answerOffer, keep, retry };
+  return { state, start, reset, restore, answerOffer, keep, retry, ask };
 }

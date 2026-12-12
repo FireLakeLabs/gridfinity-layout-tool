@@ -69,11 +69,15 @@ Keep the tool inside the ring of squares, and don't let it cover a square. The s
 1. In the bin designer, click <Ui k="binDesigner.cutouts.scanImport.title" />, then <Ui k="binDesigner.cutouts.scanImport.routePhone" />.
 2. Point the phone camera at the QR code and open the link.
 
+When the phone opens the link, the dialog on the computer shows four steps in place of the QR code. It marks each step as the phone does it: connect, take a photo, trace the photo, and send. <Ui k="binDesigner.cutouts.scanImport.showCode" /> brings the code back, for example after you close the page on the phone.
+
 <Screenshot id="cutouts-phone-scan-start" alt="Clicking Scan a tool, then With your phone. The dialog shows a QR code, the link and Waiting for your photo, with Print calibration sheet and Print measuring strips below." spec="Cut editor, 2x4 bin, with the scan session requests answered by fixture data. Click Scan a tool, then With your phone. Hold on the QR code." />
 
 Took longer than 10 minutes? No problem. Click <Ui k="binDesigner.cutouts.scanImport.back" />, then click <Ui k="binDesigner.cutouts.scanImport.routePhone" /> again for a new code. If phone scanning isn't available, <Ui k="binDesigner.cutouts.scanImport.upload" /> accepts an outline that you traced in another app.
 
 ## Take the photo on the phone
+
+The phone shows an example photo and three short steps. Tap <Ui k="scan.capture.moreTips" /> for the full list of tips.
 
 1. Lay the tool and the reference on a plain surface with no clutter.
 2. Tap <Ui k="scan.takePhoto" />, or tap <Ui k="scan.uploadPhoto" /> to use a photo from the phone.
@@ -83,6 +87,8 @@ Took longer than 10 minutes? No problem. Click <Ui k="binDesigner.cutouts.scanIm
 6. Tap <Ui k="scan.sent.another" /> to scan one more tool, or <Ui k="scan.sent.done" />.
 
 Nothing goes to the computer until you tap <Ui k="scan.use" />, so you can retake a photo as often as you like.
+
+The review shows the photo with the size of the scan below it. Tap <Ui k="scan.review.details" /> below the photo for the tool list, the card and paper settings, and <Ui k="scan.export.button.download" />.
 
 ::: tip
 Why from high up? The top of a thick tool is nearer to the camera than the table, so it looks larger than it is. From twice the height, that error is half as large. Zoom makes up for the distance.
@@ -107,7 +113,11 @@ A soft shadow is usually fine. The phone looks at the change in color more than 
 
 ### What lands on the computer
 
-On the computer, each outline comes into the cutout editor as a cutout. It already has 0.4 mm of clearance and an entry chamfer, so the tool drops in. The editor then asks how thick the tool is, to set the depth. See [Set the tool thickness](./import-svg-stl#set-the-tool-thickness).
+On the computer, the dialog first shows the scan on the floor of your bin. You see each outline where it will go, the size of each tool, and the cutouts that the bin holds already. A line under the drawing tells you if the scan fits, or to which size the bin grows to hold it.
+
+Click <Ui k="binDesigner.cutouts.scanImport.add" /> to make the cutouts. The bin grows first when the scan needs more room, and the scan goes beside the cutouts that are already there. Click <Ui k="binDesigner.cutouts.scanImport.landing.discard" /> to drop the scan and change nothing.
+
+Each cutout already has 0.4 mm of clearance and an entry chamfer, so the tool drops in. The editor then asks how thick the tool is, to set the depth. See [Set the tool thickness](./import-svg-stl#set-the-tool-thickness).
 
 <Screenshot id="cutouts-phone-scan-arrives" alt="The scan dialog waits, then shows Added 1 cutout when the outline arrives from the phone. After Done, the new cutout is on the board, and the editor asks How thick is this tool?" spec="Cut editor, 2x4 bin, scan dialog waiting on fixture data. Let the fixture outline arrive, then click Done off camera. Cut to the board with the thickness prompt." />
 
@@ -115,11 +125,11 @@ Before you print the whole bin, [print a fit test](./print-checks#print-a-fit-te
 
 ### Use a card of a different size
 
-If your card isn't the standard size, tap <Ui k="scan.cardSize.change" /> beside <Ui k="scan.cardSize.label" /> on the review screen. Type the long side and the short side. The phone remembers these values for later scans.
+If your card isn't the standard size, tap <Ui k="scan.review.details" /> on the review screen, then <Ui k="scan.cardSize.change" /> beside <Ui k="scan.cardSize.label" />. Type the long side and the short side. The phone remembers these values for later scans.
 
 ### Check the card
 
-When a card sets the size, the review outlines the card in green and labels it <Ui k="scan.reference.card" />. If the outline isn't around a card, tap <Ui k="scan.notCard" />. The phone looks for the tools again and does not use that shape for the size. If the shape then shows as a tool, remove it. To go back, tap <Ui k="scan.review.undo" />.
+When a card sets the size, the review outlines the card in green and labels it <Ui k="scan.reference.card" />. If the outline isn't around a card, tap <Ui k="scan.review.details" />, then <Ui k="scan.notCard" />. The phone looks for the tools again and does not use that shape for the size. If the shape then shows as a tool, remove it. To go back, tap <Ui k="scan.review.undo" />.
 
 ### Check the paper size
 
@@ -129,11 +139,11 @@ Every size in the photo comes from the sheet, so the wrong paper size makes ever
 
 ### A photo with no reference
 
-No reference in the photo? The scan still works. If you know how long the tool is, tap <Ui k="scan.review.setLength" /> on the review screen. Type the length of its longest side in millimeters, and tap <Ui k="scan.review.lengthApply" />. Every size in the photo then comes from that length. If you skip this step, the bin designer asks for the length when the outline arrives.
+No reference in the photo? The scan still works with one length. A field below the photo asks how long the tool is, or how long tool 1 is when the photo has several. Type the length of its longest side in millimeters, and tap <Ui k="scan.review.lengthApply" />. Every size in the photo then comes from that length. <Ui k="scan.use" /> stays off until the scan has a size.
 
 ## Scan several tools in one photo
 
-Lay the tools with a gap between each one. The phone traces every tool and sizes each one from the same reference. On the review screen:
+Lay the tools with a gap between each one. The phone traces every tool and sizes each one from the same reference. On the review screen, tap <Ui k="scan.review.details" /> for the list of tools:
 
 - Remove an outline that you don't want.
 - Tap a tool in the list to mark it on the photo. Once the photo has a scale, its size shows under it.
@@ -188,7 +198,7 @@ The phone makes the outline by itself, and with our GPU server when you allow it
 Hold a ruler to the tool, and compare it with the size on the review screen before you tap <Ui k="scan.use" />. If the size is off, change the reference:
 
 - With plain paper, check that the review shows the right paper size. See [Check the paper size](#check-the-paper-size).
-- If you know how long one tool is, tap <Ui k="scan.review.setLength" /> and type that length. Every size then comes from it.
+- If you know how long one tool is, tap <Ui k="scan.review.details" />, then <Ui k="scan.review.setLength" />, and type that length. Every size then comes from it.
 - Plain paper and a card are less exact than the calibration sheet. Print the sheet, and use it in their place.
 - Measure the 100 mm bar on the printed sheet. A printer that scales the page changes every scan by the same amount.
 - A printed baseplate is only as exact as the printer that made it.

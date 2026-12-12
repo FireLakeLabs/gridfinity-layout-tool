@@ -36,7 +36,7 @@ You never need to press save. The bin designer keeps the open design in your lib
 
 To open the library, click the button next to the design name. Its tooltip reads <Ui k="binDesigner.openDesignList" />, and on a wide screen the button reads <Ui k="binDesigner.designs" />. On a phone, tap the design name. The <Ui k="binDesigner.savedDesigns" /> list opens. Click a design to open it, or click <Ui k="binDesigner.newDesign" /> to start a new bin. The current design stays in the library.
 
-Each design has a menu with these actions:
+Each design has a menu. To open it, click the ⋮ button of the design. On a wide screen, the button shows only when you point to the design or focus it with the keyboard. On a narrow screen, such as a phone, it always shows. The menu has these actions:
 
 | Action                                                                          | What it does                                                                                      |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -49,7 +49,7 @@ Each design has a menu with these actions:
 
 The library lives in your browser. Sign in to keep the same designs on every device. See [Accounts and sync](../sharing/accounts-and-sync) and [Saved designs](../concepts/saved-designs).
 
-<Screenshot id="designer-save-and-reuse-library" alt="The Saved designs list with design thumbnails, the tag filter bar and the menu of one design open." spec="Bin designer, Saved designs dialog open with 5 or more designs, two of them tagged. Open the three-dot menu of one design so its actions show. Crop to the dialog." />
+<Screenshot id="designer-save-and-reuse-library" alt="The Saved designs list with design thumbnails, the tag filter bar and the menu of one design open from its ⋮ button." spec="Bin designer, Saved designs dialog open with 5 or more designs, two of them tagged. Open the three-dot menu of one design so its actions show. Crop to the dialog." />
 
 ## Keep named versions
 
@@ -120,7 +120,7 @@ Do most of your bins use the same base, lip or lid? Save those settings as your 
 2. Scroll to the bottom of the bin designer panel, below the <Ui k="binDesigner.group.finishing" /> group.
 3. Click <Ui k="binDesigner.setAsDefault" />.
 
-<Ui k="binDesigner.customDefaultActive" /> then shows below the button. In the <Ui k="binDesigner.panel.viewAsRail" /> view, the button is at the bottom of the <Ui k="binDesigner.category.print" /> page. The <Ui k="binDesigner.moreOptions" /> menu of <Ui k="binDesigner.savedDesigns" /> has the same command. It saves the settings of the design that is open.
+<Ui k="binDesigner.customDefaultActive" /> then shows below the button. In the <Ui k="binDesigner.panel.viewAsRail" /> view, the button is at the bottom of the <Ui k="binDesigner.group.finishing" /> page. The rail has one page for each group of the scroll view. The <Ui k="binDesigner.moreOptions" /> menu of <Ui k="binDesigner.savedDesigns" /> has the same command. It saves the settings of the design that is open.
 
 <Screenshot id="designer-save-and-reuse-set-default" alt="The bottom of the bin designer panel. Below the closed Finishing group is the Set as default for new bins button, with the note Custom default active under it." spec="Bin designer, desktop, Single scroll view, bin 2 × 2 × 3 with magnet holes. Close the Finishing group, click Set as default for new bins, and scroll the panel to the bottom. Crop to the Finishing heading, the button and the Custom default active note." />
 

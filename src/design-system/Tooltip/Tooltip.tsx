@@ -10,12 +10,36 @@ function mergeDescribedBy(existing: string | undefined, id: string): string {
   return existing ? `${existing} ${id}` : id;
 }
 
+/** A click also gives its button focus, and that focus must not hold the bubble open. */
+function focusFromKeyboard(target: Element): boolean {
+  try {
+    return target.matches(':focus-visible');
+  } catch {
+    // A browser without the selector throws.
+    return true;
+  }
+}
+
+type TooltipAlign = 'center' | 'end';
+
 const placementClasses: Record<TooltipPlacement, string> = {
-  top: 'bottom-full left-1/2 -translate-x-1/2 mb-1.5',
-  bottom: 'top-full left-1/2 -translate-x-1/2 mt-1.5',
+  top: 'bottom-full mb-1.5',
+  bottom: 'top-full mt-1.5',
   left: 'right-full top-1/2 -translate-y-1/2 mr-1.5',
   right: 'left-full top-1/2 -translate-y-1/2 ml-1.5',
 };
+
+const horizontalAlignClasses: Record<TooltipAlign, string> = {
+  center: 'left-1/2 -translate-x-1/2',
+  end: 'right-0',
+};
+
+function positionClasses(placement: TooltipPlacement, align: TooltipAlign): string {
+  const vertical = placement === 'top' || placement === 'bottom';
+  return vertical
+    ? `${placementClasses[placement]} ${horizontalAlignClasses[align]}`
+    : placementClasses[placement];
+}
 
 /** Entry drift toward the trigger, on the axis the placement does NOT center
     on — top/bottom center with translate-x, left/right with translate-y, so
@@ -49,6 +73,15 @@ export interface TooltipProps {
    */
   placement?: TooltipPlacement;
   /**
+   * Horizontal alignment of a top or bottom bubble. `'end'` lines its right
+   * edge up with the trigger's, for a trigger near the right of a narrow
+   * scroll container: the hidden bubble keeps its layout box, so a centered
+   * one that reaches past the container makes it scroll sideways.
+   * Ignored for left and right placements.
+   * @default 'center'
+   */
+  align?: TooltipAlign;
+  /**
    * Delay before the bubble fades in, in milliseconds.
    * @default 300
    */
@@ -67,7 +100,7 @@ export interface TooltipProps {
 /**
  * Accessible replacement for native `title=` attributes.
  *
- * Shows on hover and keyboard focus, hides on Escape, and is announced by
+ * Shows on hover and keyboard focus, hides on Escape and on a press, and is announced by
  * screen readers via `role="tooltip"` + `aria-describedby`. Hidden entirely
  * on touch-only devices. Wraps the trigger in a span so it also works on
  * disabled buttons.
@@ -93,6 +126,7 @@ export function Tooltip({
   content,
   shortcut,
   placement = 'top',
+  align = 'center',
   delayMs = 300,
   disabled = false,
   children,
@@ -131,17 +165,20 @@ export function Tooltip({
     <span
       className="relative inline-flex"
       aria-describedby={canAnnotateChild ? undefined : id}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => {
-        setHovered(false);
+      // A dismissal ends where a new hover or focus starts, not where one ends:
+      // the other of the two can still be on the trigger.
+      onMouseEnter={() => {
+        setHovered(true);
         setDismissed(false);
       }}
-      onFocus={() => setFocused(true)}
-      onBlur={() => {
-        setFocused(false);
+      onMouseLeave={() => setHovered(false)}
+      onFocus={(e) => {
+        setFocused(focusFromKeyboard(e.target));
         setDismissed(false);
       }}
+      onBlur={() => setFocused(false)}
       onKeyDown={handleKeyDown}
+      onClick={() => setDismissed(true)}
     >
       {trigger}
       <span
@@ -152,7 +189,7 @@ export function Tooltip({
           'rounded-md border border-stroke-subtle bg-surface-elevated shadow-lg',
           'px-2 py-1 text-xs text-content',
           interactiveTransition,
-          placementClasses[placement],
+          positionClasses(placement, align),
           // opacity-only hiding keeps the description in the accessibility
           // tree (visibility:hidden would remove it).
           visible

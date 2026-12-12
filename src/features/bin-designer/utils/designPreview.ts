@@ -17,10 +17,12 @@
  * print nozzle, the print bed, or the arrival of a mesh file it names.
  */
 
+import { abandon } from '@/shared/utils/abandon';
 import { useSettingsStore } from '@/core/store/settings';
 import { useLayoutStore } from '@/core/store/layout';
 import { subscribeMeshFileArrivals } from '@/shared/generation/meshStore';
 import { holderMeshHashes } from '@/shared/generation/meshRefs';
+import { resolveSplitMode } from '@/shared/utils/splitFootCells';
 import { useDesignerStore } from '../store/designer';
 import { useDesignPreviewStore, type DesignPreviewSession } from '../store/designPreview';
 import { copyPreviewViewToLive } from '../components/PreviewCanvas/canvasViews';
@@ -65,7 +67,7 @@ function update(id: number, patch: Partial<DesignPreviewSession>): void {
 
 function stopWatch(): void {
   if (!watch) return;
-  watch.controller.abort();
+  abandon(watch.controller);
   watch.stop();
   if (watch.splitTimer !== null) clearTimeout(watch.splitTimer);
   if (watch.leaveTimer !== null) clearTimeout(watch.leaveTimer);
@@ -179,10 +181,17 @@ function watchInputs(w: Watch, proposal: BinParams): () => void {
   // Compared with the values this build read, not with the store's previous
   // state: a rebuild subscribes anew while the store still notifies, and a
   // listener added then hears the same change again.
-  const nozzle = useSettingsStore.getState().settings.printSettings.nozzleSizeMm;
+  const { settings } = useSettingsStore.getState();
+  const nozzle = settings.printSettings.nozzleSizeMm;
+  const splitMode = resolveSplitMode(proposal.splitMode, settings.splitMode);
   const { printBedSize, printBedDepth } = useLayoutStore.getState().layout;
   const stopSettings = useSettingsStore.subscribe((now) => {
-    if (now.settings.printSettings.nozzleSizeMm !== nozzle) rebuild();
+    if (
+      now.settings.printSettings.nozzleSizeMm !== nozzle ||
+      resolveSplitMode(proposal.splitMode, now.settings.splitMode) !== splitMode
+    ) {
+      rebuild();
+    }
   });
   const stopLayout = useLayoutStore.subscribe((now) => {
     if (now.layout.printBedSize !== printBedSize || now.layout.printBedDepth !== printBedDepth) {
@@ -283,7 +292,7 @@ export function applyDesignPreview(mutate: () => void): boolean {
   if (watch !== w) return true;
 
   // The live build of the same params takes over; this one would only race it.
-  w.controller.abort();
+  abandon(w.controller);
   if (!current.generation.mesh || current.params !== current.proposal) {
     // Nothing of the applied proposal is on screen to hold over the live canvas.
     end();

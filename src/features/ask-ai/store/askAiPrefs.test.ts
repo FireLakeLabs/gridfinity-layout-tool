@@ -9,6 +9,7 @@ beforeEach(() => {
     readsChat: false,
     appliedOnce: false,
     photosAllowed: false,
+    openedPlanOnce: false,
   });
 });
 
@@ -47,9 +48,34 @@ describe('useAskAiPrefs', () => {
     expect(localStorage.getItem('gridfinity:ask-ai-photos')).toBe('1');
   });
 
+  it('keeps no choice after a full data clear, which the reload would bring back', async () => {
+    vi.resetModules();
+    const { markAppDataCleared } = await import('@/core/storage/dataCleared');
+    const fresh = await import('./askAiPrefs');
+    markAppDataCleared();
+    localStorage.clear();
+    sessionStorage.clear();
+
+    fresh.useAskAiPrefs.getState().allowReadsForChat();
+    fresh.useAskAiPrefs.getState().allowReadsAlways();
+    fresh.useAskAiPrefs.getState().allowPhotos();
+    fresh.useAskAiPrefs.getState().markApplied();
+    fresh.useAskAiPrefs.getState().markPlanOpened();
+
+    expect(sessionStorage).toHaveLength(0);
+    expect(localStorage).toHaveLength(0);
+    expect(fresh.readsAllowed(fresh.useAskAiPrefs.getState())).toBe(true);
+  });
+
   it('remembers the first Apply on this device', () => {
     useAskAiPrefs.getState().markApplied();
     expect(useAskAiPrefs.getState().appliedOnce).toBe(true);
     expect(localStorage.getItem('gridfinity:ask-ai-applied-once')).toBe('1');
+  });
+
+  it('remembers the first plan that opened on this device', () => {
+    useAskAiPrefs.getState().markPlanOpened();
+    expect(useAskAiPrefs.getState().openedPlanOnce).toBe(true);
+    expect(localStorage.getItem('gridfinity:ask-ai-plan-opened-once')).toBe('1');
   });
 });

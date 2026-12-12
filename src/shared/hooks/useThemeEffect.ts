@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useSettingsStore } from '@/core/store';
+import { useShownAppearance } from './appearancePreview';
 
 const MQ = '(prefers-color-scheme: light)';
 
@@ -19,7 +20,7 @@ function getSystemTheme(): 'light' | 'dark' {
  * Use this in components that need to react to theme changes (e.g. Three.js scenes).
  */
 export function useResolvedTheme(): 'light' | 'dark' {
-  const theme = useSettingsStore((state) => state.settings.theme);
+  const theme = useShownAppearance('theme');
   const systemTheme = useSyncExternalStore(
     subscribeToColorScheme,
     getSystemTheme,
@@ -84,7 +85,11 @@ export const THREE_COLORS = {
   },
 } as const;
 
-export type ThreeColors = (typeof THREE_COLORS)[keyof typeof THREE_COLORS];
+type ThemePalette = (typeof THREE_COLORS)['dark'];
+
+export type ThreeColors = {
+  readonly [K in keyof ThemePalette]: ThemePalette[K] extends string ? string : number;
+};
 
 /** Returns Three.js-compatible hex colors for the current theme. */
 export function useThreeColors(): ThreeColors {
@@ -97,9 +102,9 @@ export function useThreeColors(): ThreeColors {
  * high-contrast) to data attributes on `<html>`. Mounted once at the app root.
  */
 export function useThemeEffect(): void {
-  const { accentColor, uiDensity, reduceMotion, highContrast } = useSettingsStore(
+  const accentColor = useShownAppearance('accentColor');
+  const { uiDensity, reduceMotion, highContrast } = useSettingsStore(
     useShallow((state) => ({
-      accentColor: state.settings.accentColor,
       uiDensity: state.settings.uiDensity,
       reduceMotion: state.settings.reduceMotion,
       highContrast: state.settings.highContrast,

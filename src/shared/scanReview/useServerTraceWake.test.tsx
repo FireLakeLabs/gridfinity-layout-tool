@@ -6,7 +6,8 @@ import { useServerTraceUpload, useServerTraceWake } from './useServerTraceWake';
 const server = vi.hoisted(() => ({ on: true }));
 
 const warm = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock('./serverTrace', () => ({ warmServerTrace: warm }));
+const keepWarm = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('./serverTrace', () => ({ warmServerTrace: warm, keepServerWarm: keepWarm }));
 
 vi.mock('./serverTraceConsent', async () => {
   const { create } = await import('zustand');
@@ -42,6 +43,29 @@ describe('useServerTraceWake', () => {
     rerender();
     expect(warm).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps the GPU up while the scan stays open and in view, and stops when it closes', () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    try {
+      keepWarm.mockClear();
+      const { unmount } = renderHook(() => useServerTraceWake());
+      vi.advanceTimersByTime(60_000);
+      expect(keepWarm).toHaveBeenCalledTimes(3);
+
+      visibility.mockReturnValue('hidden');
+      vi.advanceTimersByTime(60_000);
+      expect(keepWarm).toHaveBeenCalledTimes(3);
+
+      visibility.mockReturnValue('visible');
+      unmount();
+      vi.advanceTimersByTime(60_000);
+      expect(keepWarm).toHaveBeenCalledTimes(3);
+    } finally {
+      visibility.mockRestore();
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('useServerTraceUpload', () => {
@@ -52,19 +76,20 @@ describe('useServerTraceUpload', () => {
     expect(checkServerTraceDoor).not.toHaveBeenCalled();
   });
 
-  it('says the photo goes only once the server answers that it is on', async () => {
+  it('says the photo goes with Always, also before the server answers', async () => {
     useServerTrace.setState({ answer: 'allowed' });
     render(<Line />);
-    expect(screen.getByText('device')).toBeInTheDocument();
+    expect(screen.getByText('server')).toBeInTheDocument();
     await act(async () => {});
     expect(checkServerTraceDoor).toHaveBeenCalledTimes(1);
     expect(screen.getByText('server')).toBeInTheDocument();
   });
 
-  it('says the photo stays when the server is off, even with Always', async () => {
+  it('says the photo stays once the server answers that it is off, even with Always', async () => {
     server.on = false;
     useServerTrace.setState({ answer: 'allowed' });
     render(<Line />);
+    expect(screen.getByText('server')).toBeInTheDocument();
     await act(async () => {});
     expect(screen.getByText('device')).toBeInTheDocument();
   });

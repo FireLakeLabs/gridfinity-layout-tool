@@ -2,12 +2,16 @@ import { produce } from 'immer';
 import type { Draft } from 'immer';
 import * as z from 'zod';
 import { CATEGORY_COLOR_PALETTE, STAGING_ID } from '@/core/constants';
-import { err, isErr, ok } from '@/core/result';
+import { err, isErr, isOk, ok } from '@/core/result';
 import type { Result } from '@/core/result';
-import type { Layout } from '@/core/types';
+import { designId } from '@/core/types';
+import type { Bin, Layout } from '@/core/types';
+import { linkedDesignFacts } from '@/shared/utils/placedSlant';
+import { hasDesignSize } from '@/shared/utils/placementTurn';
+import { canPlaceBin } from '@/shared/utils/validation';
 import { getCommandSchema } from '../validation/schemas';
 import type { CommandType } from '../commands';
-import type { CommandDefShape } from '../v2/types';
+import type { CommandDefShape, HandleCtx } from '../v2/types';
 import { addBin } from '../v2/domain/bin/addBin';
 import { deleteBin } from '../v2/domain/bin/deleteBin';
 import { moveBinFromStaging } from '../v2/domain/bin/moveBinFromStaging';
@@ -15,6 +19,7 @@ import { moveBinToStaging } from '../v2/domain/bin/moveBinToStaging';
 import { updateBin } from '../v2/domain/bin/updateBin';
 import { addCategory } from '../v2/domain/category/addCategory';
 import { addLayer } from '../v2/domain/layer/addLayer';
+import { updateDrawer } from '../v2/domain/drawer/updateDrawer';
 import { changeSetSchema } from './schema';
 import type { ChangeOp, ChangeSet, EntityRef } from './schema';
 
@@ -28,7 +33,8 @@ export type ChangeSetEvent =
   | EventOf<typeof moveBinToStaging>
   | EventOf<typeof moveBinFromStaging>
   | EventOf<typeof addCategory>
-  | EventOf<typeof addLayer>;
+  | EventOf<typeof addLayer>
+  | EventOf<typeof updateDrawer>;
 
 export interface ChangeSetFailure {
   readonly opIndex: number;
@@ -36,6 +42,9 @@ export interface ChangeSetFailure {
   readonly op: ChangeOp['op'] | null;
   readonly reason: string;
 }
+
+/** What the bus gives a command beside the layout. */
+export type ChangeSetEnv = Pick<HandleCtx<'layout'>, 'defaultLayerHeight'>;
 
 export interface SimulatedChangeSet {
   readonly layout: Layout;
@@ -55,13 +64,41 @@ function describeError(error: unknown): string {
 }
 
 /**
+ * Why the bin cannot be the design, or null when it can. The command links a
+ * bin to any id, because the editor asks about a size that differs after it
+ * links. A change set has no later question, so it links only what prints
+ * right as it is.
+ *
+ * `before` is the layout without this update. `canPlaceBin` passes each
+ * problem that the bin has already in the layout that it reads, so the layout
+ * with the link in it would pass every problem of the link.
+ */
+function linkProblem(design: string, bin: Bin, before: Layout): string | null {
+  const facts = linkedDesignFacts(designId(design));
+  if (facts === undefined) {
+    return `No saved design has the id "${design}". list_my_designs gives the ids.`;
+  }
+  const { width, depth, height } = facts;
+  if (width === undefined || depth === undefined || height === undefined) {
+    return `"${design}" is not a bin design with a size, so no bin links to it here.`;
+  }
+  if (!hasDesignSize(bin, facts)) {
+    return `The design is ${width} x ${depth} x ${height}, and the bin is ${bin.width} x ${bin.depth} x ${bin.height}. Set width, depth and height in this updateBin to the size of the design, or name a design of the size of the bin.`;
+  }
+  if (bin.layerId === STAGING_ID) return null;
+  const placed = canPlaceBin(bin, bin.layerId, before, bin.id);
+  return placed.valid ? null : `The bin has no room for this design where it is: ${placed.reason}.`;
+}
+
+/**
  * Runs one command as the bus would: the bus's schema check, then the
  * command's own `handle` on the current state, then its `apply`.
  */
 function runStep<TPayload, TValue, TEventType extends string, TEventPayload>(
   def: CommandDefShape<CommandType, TPayload, TValue, TEventType, TEventPayload, unknown, 'layout'>,
   payload: TPayload,
-  layout: Layout
+  layout: Layout,
+  env: ChangeSetEnv
 ): Result<
   { layout: Layout; value: TValue; event: { type: TEventType; payload: TEventPayload } },
   string
@@ -76,7 +113,7 @@ function runStep<TPayload, TValue, TEventType extends string, TEventPayload>(
       return err(issues.join('; '));
     }
   }
-  const handled = def.handle(payload, { aggregate: layout });
+  const handled = def.handle(payload, { ...env, aggregate: layout });
   if (isErr(handled)) return err(describeError(handled.error));
   const event = { type: def.emitted, payload: handled.value.event.payload };
   const next = produce(layout, (draft) => {
@@ -117,6 +154,9 @@ export function applyChangeSetEvents(
       case 'layer.added':
         addLayer.apply(event, draft);
         break;
+      case 'drawer.updated':
+        updateDrawer.apply(event, draft);
+        break;
       default: {
         const _exhaustive: never = event;
         throw new Error(`change set: unknown event ${JSON.stringify(_exhaustive)}`);
@@ -132,7 +172,8 @@ export function applyChangeSetEvents(
  */
 export function simulateChangeSet(
   layout: Layout,
-  input: ChangeSet
+  input: ChangeSet,
+  env: ChangeSetEnv = {}
 ): Result<SimulatedChangeSet, ChangeSetFailure> {
   // Parsing applies the schema's trims, so a ref or a label matches its use.
   const parsed = changeSetSchema.safeParse(input);
@@ -150,6 +191,10 @@ export function simulateChangeSet(
   let current = layout;
   const events: ChangeSetEvent[] = [];
   const refs = new Map<string, { kind: RefKind; id: string }>();
+  // The design that this set linked each bin to, which a later update of the bin must still fit.
+  const linked = new Map<string, string>();
+  // The bins that this set put on a layer or sized, which a later grid resize must not push off.
+  const placed = new Set<string>();
 
   for (const [opIndex, op] of changeSet.ops.entries()) {
     const fail = (reason: string): Result<never, ChangeSetFailure> =>
@@ -183,6 +228,7 @@ export function simulateChangeSet(
 
     let step: Result<{ layout: Layout; value: unknown; event: ChangeSetEvent }, string>;
     let added: { ref: string | undefined; kind: RefKind } | null = null;
+    let moved: string | null = null;
 
     switch (op.op) {
       case 'addBin': {
@@ -208,7 +254,8 @@ export function simulateChangeSet(
             notes: '',
             ...(items?.length ? { items } : {}),
           },
-          current
+          current,
+          env
         );
         added = { ref: op.ref, kind: 'bin' };
         break;
@@ -216,7 +263,7 @@ export function simulateChangeSet(
       case 'updateBin': {
         const bin = resolve(op.bin, 'bin');
         if (isErr(bin)) return fail(bin.error);
-        const { category: categoryRef, items: names, ...fields } = op.set;
+        const { category: categoryRef, items: names, design, ...fields } = op.set;
         const category = categoryRef ? resolve(categoryRef, 'category') : ok(undefined);
         if (isErr(category)) return fail(category.error);
         step = runStep(
@@ -227,10 +274,21 @@ export function simulateChangeSet(
               ...fields,
               ...(category.value !== undefined ? { category: category.value } : {}),
               ...(names !== undefined ? { items: toItems(names) } : {}),
+              ...(design !== undefined ? { linkedDesignId: design } : {}),
             },
           },
-          current
+          current,
+          env
         );
+        if (fields.width !== undefined || fields.depth !== undefined) moved = bin.value;
+        if (design === null) linked.delete(bin.value);
+        else if (design !== undefined) linked.set(bin.value, design);
+        const link = linked.get(bin.value);
+        if (isOk(step) && link !== undefined) {
+          const updated = step.value.layout.bins.find((b) => b.id === bin.value);
+          const problem = updated ? linkProblem(link, updated, current) : null;
+          if (problem !== null) return fail(problem);
+        }
         break;
       }
       case 'moveBin': {
@@ -241,42 +299,70 @@ export function simulateChangeSet(
         const stashed = current.bins.find((b) => b.id === bin.value)?.layerId === STAGING_ID;
         step =
           layer.value === STAGING_ID
-            ? runStep(moveBinToStaging, { id: bin.value }, current)
+            ? runStep(moveBinToStaging, { id: bin.value }, current, env)
             : stashed
               ? runStep(
                   moveBinFromStaging,
                   { id: bin.value, layerId: layer.value, x: op.x, y: op.y },
-                  current
+                  current,
+                  env
                 )
               : runStep(
                   updateBin,
                   { id: bin.value, updates: { layerId: layer.value, x: op.x, y: op.y } },
-                  current
+                  current,
+                  env
                 );
+        if (layer.value !== STAGING_ID) moved = bin.value;
         break;
       }
       case 'stashBin': {
         const bin = resolve(op.bin, 'bin');
         if (isErr(bin)) return fail(bin.error);
-        step = runStep(moveBinToStaging, { id: bin.value }, current);
+        step = runStep(moveBinToStaging, { id: bin.value }, current, env);
         break;
       }
       case 'deleteBin': {
         const bin = resolve(op.bin, 'bin');
         if (isErr(bin)) return fail(bin.error);
-        step = runStep(deleteBin, { id: bin.value }, current);
+        step = runStep(deleteBin, { id: bin.value }, current, env);
         break;
       }
       case 'addCategory': {
         const color =
           CATEGORY_COLOR_PALETTE[current.categories.length % CATEGORY_COLOR_PALETTE.length].color;
-        step = runStep(addCategory, { name: op.name, color }, current);
+        step = runStep(addCategory, { name: op.name, color }, current, env);
         added = { ref: op.ref, kind: 'category' };
         break;
       }
       case 'addLayer': {
-        step = runStep(addLayer, {}, current);
+        step = runStep(addLayer, {}, current, env);
         added = { ref: op.ref, kind: 'layer' };
+        break;
+      }
+      case 'setGridSize': {
+        step = runStep(updateDrawer, { width: op.width, depth: op.depth }, current, env);
+        // The command raises a size that the drawer's own shape needs, and the card must show what lands.
+        const landed = isOk(step) ? step.value.layout.drawer : null;
+        if (landed !== null && (landed.width !== op.width || landed.depth !== op.depth)) {
+          return fail(
+            `The drawer has a custom shape that needs a grid of at least ${landed.width} x ${landed.depth}. Ask the reader to edit the shape first, or give a grid at least that size.`
+          );
+        }
+        const pushed =
+          isOk(step) && step.value.event.type === 'drawer.updated'
+            ? step.value.event.payload.displacedBinIds.filter((id) => placed.has(id))
+            : [];
+        if (pushed.length > 0) {
+          const names = pushed.map((id) => {
+            const label = current.bins.find((b) => b.id === id)?.label.trim();
+            const ref = [...refs].find(([, entry]) => entry.id === id)?.[0];
+            return label ? `"${label}"` : ref !== undefined ? `{ ref: "${ref}" }` : `"${id}"`;
+          });
+          return fail(
+            `The new grid leaves out ${names.join(', ')}, which an earlier op in this set placed or sized. Put setGridSize before the ops that place or size bins, so that each bin lands inside the new grid.`
+          );
+        }
         break;
       }
       default: {
@@ -289,7 +375,9 @@ export function simulateChangeSet(
     if (added) {
       const saved = remember(added.ref, added.kind, String(step.value.value));
       if (isErr(saved)) return fail(saved.error);
+      if (added.kind === 'bin') placed.add(String(step.value.value));
     }
+    if (moved !== null) placed.add(moved);
     current = step.value.layout;
     events.push(step.value.event);
   }

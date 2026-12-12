@@ -29,6 +29,7 @@ import { trackToolActivated } from '@/shared/analytics/posthog/conversionEvents'
 import { findAssemblyPart } from '@/features/bin-designer/utils/assemblyTree';
 import { withoutSlantLip, withSyncedLidHeight } from '@/features/bin-designer/utils/paramWrite';
 import { withResolvedCutoutDepths } from '@/shared/utils/cutoutDepth';
+import { withSyncedWallDraft } from '@/shared/utils/wallDraft';
 
 /**
  * The user's saved "default for new bins", or the factory defaults.
@@ -77,6 +78,12 @@ export function syncLidHeightUnits(state: Draft<DesignerState>): void {
 export function syncSlantLip(state: Draft<DesignerState>): void {
   const synced = withoutSlantLip(state.params);
   if (synced !== state.params) state.params.base = castDraft(synced.base);
+}
+
+/** A draft keeps its angle when the wall height moves, so its mm flare is re-derived. */
+export function syncWallDraft(state: Draft<DesignerState>): void {
+  const synced = withSyncedWallDraft(state.params);
+  if (synced !== state.params) state.params.overhang = castDraft(synced.overhang);
 }
 
 /**
@@ -204,27 +211,7 @@ export function pushHistoryEntry(
   trackToolActivated('designer', 'param_edit');
 }
 
-/**
- * Auto-dissolve groups that have only one remaining member.
- *
- * After removing or ungrouping cutouts, some groups may be left with a
- * single cutout. These singletons are dissolved by clearing both `groupId`
- * and `groupOp` so the invariant "`groupOp` set ⇒ `groupId` set" holds and
- * the Pathfinder UI doesn't treat a lone cutout as an active group.
- */
-export function dissolveSingletonGroups(cutouts: Cutout[]): Cutout[] {
-  const groupCounts = new Map<string, number>();
-  for (const c of cutouts) {
-    if (c.groupId) {
-      groupCounts.set(c.groupId, (groupCounts.get(c.groupId) ?? 0) + 1);
-    }
-  }
-  return cutouts.map((c) => {
-    if (!c.groupId || (groupCounts.get(c.groupId) ?? 0) > 1) return c;
-    const { groupOp: _omit, ...rest } = c;
-    return { ...rest, groupId: null };
-  });
-}
+export { dissolveSingletonGroups } from '@/features/bin-designer/utils/cutoutHierarchy';
 
 /**
  * Restore a history entry's params and optional cached mesh into state.

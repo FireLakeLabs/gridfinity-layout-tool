@@ -2,7 +2,7 @@
  * Standalone baseplate generator page.
  *
  * Responsive layout matching the bin designer:
- * - Desktop: side-by-side, panel left (w-72), preview right
+ * - Desktop: side-by-side, panel left (resizable), preview right
  * - Landscape: side-by-side, preview left, panel right (w-64)
  * - Tablet portrait: stacked, preview 50vh, panel below
  * - Mobile portrait: stacked, preview 40vh, panel below
@@ -17,9 +17,12 @@ import { useViewStore } from '@/core/store/view';
 import { DEFAULT_BASEPLATE_PARAMS } from '@/core/baseplateDefaults';
 import { gridUnits, effectiveGridUnitMmY } from '@/core/types';
 import { useTranslation } from '@/i18n';
+import { useCompactHeaderLinks } from '@/shared/hooks/useCompactHeaderLinks';
+import { HEADER_FIT_ROW } from '@/shared/hooks/useHeaderFit';
+import { PHONE_ACTIONS, REDO_GIVES_WAY } from '@/shared/utils/phoneHeader';
 import { useResponsive } from '@/shared/hooks/useResponsive';
 
-import { Button, IconButton, isMacPlatform } from '@/design-system';
+import { Button, IconButton, cn, isMacPlatform } from '@/design-system';
 import { ToolSwitcher } from '@/shared/components/ToolSwitcher';
 import { useBaseplateFirstRun } from '../../hooks/useBaseplateFirstRun';
 import { BaseplateQuickstartCard } from './BaseplateQuickstartCard';
@@ -42,6 +45,7 @@ import { buildFullParams } from '../../utils/buildFullParams';
 import { planStackPrint, stackHeightCap, stackedPlateHeightMm } from '../../utils/stackPrint';
 import { STACK_PRINT_DEFAULT_GAP_MM, STACK_PRINT_DEFAULT_COPIES } from '@/core/types';
 import { BaseplatePanel } from '../BaseplatePanel/BaseplatePanel';
+import { BaseplatePanelFrame } from '../BaseplatePanelFrame/BaseplatePanelFrame';
 import { BaseplatePreview } from '../BaseplatePreview/BaseplatePreview';
 import {
   ExportDialog,
@@ -72,6 +76,7 @@ interface BaseplatePageProps extends AskAiSlots {
 export function BaseplatePage({ shapeEditor, AskAiButton, askAiDock }: BaseplatePageProps = {}) {
   const t = useTranslation();
   const { isDesktop, isLandscape, isMobile, isTablet } = useResponsive();
+  const compactLinks = useCompactHeaderLinks();
   const { shouldShowQuickstart, markQuickstartSeen } = useBaseplateFirstRun();
 
   const {
@@ -345,17 +350,15 @@ export function BaseplatePage({ shapeEditor, AskAiButton, askAiDock }: Baseplate
           </Button>
         </div>
 
-        <div className="flex items-center gap-1 flex-shrink-0">
-          {isDesktop && <SaveStatusIndicator status={saveStatus} />}
-          {/* On the narrowest phones the tools and Export fill the header, so
-              Redo hides below 380px and Undo below 360px. */}
+        <div className={cn(HEADER_FIT_ROW, PHONE_ACTIONS)}>
+          {isDesktop && <SaveStatusIndicator status={saveStatus} hold={!compactLinks} />}
           <div className="flex items-center">
             <IconButton
               size="sm"
               touchTarget={false}
               onClick={undo}
               disabled={!canUndo}
-              className="hidden h-8 w-8 min-[360px]:inline-flex"
+              className="h-8 w-8"
               title={t('header.undoAction', { mod: modKey })}
               aria-label={t('header.undo', { mod: modKey })}
             >
@@ -373,7 +376,7 @@ export function BaseplatePage({ shapeEditor, AskAiButton, askAiDock }: Baseplate
               touchTarget={false}
               onClick={redo}
               disabled={!canRedo}
-              className="hidden h-8 w-8 min-[380px]:inline-flex"
+              className={cn('h-8 w-8', REDO_GIVES_WAY)}
               title={t('header.redoAction', { mod: modKey })}
               aria-label={t('header.redo', { mod: modKey })}
             >
@@ -387,12 +390,15 @@ export function BaseplatePage({ shapeEditor, AskAiButton, askAiDock }: Baseplate
               </svg>
             </IconButton>
           </div>
-          {AskAiButton && <AskAiButton iconOnly={isMobile} />}
+          {isDesktop && <div aria-hidden="true" className="mx-2 h-6 w-px bg-stroke-subtle" />}
           {/* A phone has no room for the plate name and its buttons, so the
               library and New baseplate fold into the header menu. */}
           <HeaderSupportLinks
-            compact={!isDesktop}
+            compact={compactLinks}
+            keepKofi={isDesktop}
+            showLanguage={!isMobile}
             leadingItems={isMobile ? <BaseplateMenuItems /> : undefined}
+            askAi={AskAiButton && <AskAiButton iconOnly={isMobile} />}
           />
         </div>
       </header>
@@ -401,9 +407,7 @@ export function BaseplatePage({ shapeEditor, AskAiButton, askAiDock }: Baseplate
       {isDesktop ? (
         /* Desktop: side-by-side, panel left */
         <div className="flex flex-1 overflow-hidden">
-          <aside className="w-72 shrink-0 overflow-hidden border-r border-stroke-subtle bg-surface-secondary">
-            {panel}
-          </aside>
+          <BaseplatePanelFrame>{panel}</BaseplatePanelFrame>
           <main className="relative flex-1 overflow-hidden">
             {preview}
             <ExperimentalKernelBadge />

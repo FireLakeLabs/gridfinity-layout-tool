@@ -1,9 +1,9 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import type { Redis } from 'ioredis';
-import { serverError } from '../lib/shared.js';
-import { logger } from '../lib/logger.js';
-import { clearSessionCookie } from '../lib/cookies.js';
-import { deleteBlob } from '../lib/blobStore.js';
+import { serverError } from '../_lib/shared.js';
+import { logger } from '../_lib/logger.js';
+import { clearSessionCookie } from '../_lib/cookies.js';
+import { deleteBlob } from '../_lib/blobStore.js';
 import {
   COMMUNITY_INDEX_SORTS,
   communityAuthorKey,
@@ -25,25 +25,28 @@ import {
   userMeshesKey,
   userMeshUsageKey,
   userProfileKey,
+  userProposalsKey,
   userSessionsKey,
   userTombstoneSweptAtKey,
-} from '../lib/redisKeys.js';
-import { releaseAllAccountMeshes } from '../lib/meshIndex.js';
+} from '../_lib/redisKeys.js';
+import { releaseAllAccountMeshes } from '../_lib/meshIndex.js';
 import {
   adjustRemixCredit,
   communityDesignBlobPath,
   readCommunityDesignBlob,
   type CommunityDesignRecord,
-} from '../lib/communityStore.js';
+} from '../_lib/communityStore.js';
 import {
   clearCommunityCoverIfFromPhotos,
   deleteCommunityPrint,
   readCommunityPrint,
   syncCommunityPrintCount,
-} from '../lib/communityPrintStore.js';
-import { deriveAuthorPublicId } from '../lib/communityIds.js';
-import { unlinkSupporterAccount } from '../lib/supporterLink.js';
-import { requireSyncContext } from './lib/requireSyncContext.js';
+} from '../_lib/communityPrintStore.js';
+import { deriveAuthorPublicId } from '../_lib/communityIds.js';
+import { dropAccountVersions } from '../_lib/mcp/versionStore.js';
+import { revokeAllGrants } from '../_lib/oauth/store.js';
+import { unlinkSupporterAccount } from '../_lib/supporterLink.js';
+import { requireSyncContext } from './_lib/requireSyncContext.js';
 
 /**
  * DELETE /api/sync/account
@@ -54,7 +57,7 @@ import { requireSyncContext } from './lib/requireSyncContext.js';
  *                   (so other tabs/devices flip to anonymous on next sync)
  *   2. Blobs      : del() each layouts/{id}.json, designs/{id}.json, baseplates/{id}.json,
  *                   designVersions/{id}.json, folders/{id}.json,
- *                   cutoutItems/{id}.json, cutoutFolders/{id}.json
+ *                   cutoutItems/{id}.json, cutoutFolders/{id}.json, settings/{id}.json
  *   3. Community  : delete each published design (record/thumbnail/mesh blobs,
  *                   card hash, per-design sets, membership in the parent's
  *                   children set, every liker's reverse liked set, sort-index
@@ -65,6 +68,8 @@ import { requireSyncContext } from './lib/requireSyncContext.js';
  *   4. KV keys    : drop indexes, profile, sessions set, indexUpdatedAt,
  *                   tombstoneSweptAt, held meshes, liked/published/reported
  *                   sets, author set
+ *   4b. Assistants: end every OAuth grant, so each connected assistant loses access,
+ *                   and drop the copies kept before the writes of assistants
  *   5. Cookie     : clear the session cookie on the responding device
  *
  * Deny-list membership survives deletion on purpose: the userId is a
@@ -94,6 +99,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     if (tokens.length > 0) {
       await redis.del(...tokens.map((t) => sessionKey(t)));
     }
+    // An error in a later step must not leave an assistant with access.
+    await revokeAllGrants(redis, userId);
 
     // 2. Delete every blob this user owns. Errors per-blob are logged but
     //    don't block the cascade: leftover blobs are storage cost only,
@@ -105,6 +112,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     const folderIds = await redis.hkeys(userIndexKey(userId, 'folders'));
     const cutoutItemIds = await redis.hkeys(userIndexKey(userId, 'cutoutItems'));
     const cutoutFolderIds = await redis.hkeys(userIndexKey(userId, 'cutoutFolders'));
+    const settingsIds = await redis.hkeys(userIndexKey(userId, 'settings'));
 
     await Promise.all([
       ...layoutIds.map((id) => deleteBlobSafe(`users/${userId}/layouts/${id}.json`, userId)),
@@ -120,6 +128,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       ...cutoutFolderIds.map((id) =>
         deleteBlobSafe(`users/${userId}/cutoutFolders/${id}.json`, userId)
       ),
+      ...settingsIds.map((id) => deleteBlobSafe(`users/${userId}/settings/${id}.json`, userId)),
     ]);
 
     // 3. Community cascade. The record blob is read first because it is the
@@ -267,12 +276,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       userIndexKey(userId, 'folders'),
       userIndexKey(userId, 'cutoutItems'),
       userIndexKey(userId, 'cutoutFolders'),
+      userIndexKey(userId, 'settings'),
       userIndexUpdatedAtKey(userId),
       userProfileKey(userId),
       userSessionsKey(userId),
       userTombstoneSweptAtKey(userId),
       userMeshesKey(userId),
       userMeshUsageKey(userId),
+      userProposalsKey(userId),
       communityLikedKey(userId),
       communityPublishedKey(userId),
       communityReportedKey(userId),
@@ -280,6 +291,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       ...(printsPurged ? [communityPrintedKey(userId)] : []),
       ...(authorPublicId === null ? [] : [communityAuthorKey(authorPublicId)])
     );
+
+    // 4b. This must stay after step 4: a pending authorization code makes a grant only
+    //     while the profile exists, so no grant comes into being behind this.
+    await revokeAllGrants(redis, userId);
+    await dropAccountVersions(redis, userId);
 
     // 5. Clear the session cookie on the device making this request.
     clearSessionCookie(res);

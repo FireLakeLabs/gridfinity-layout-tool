@@ -1,0 +1,455 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { prepareDesignChanges } from '@/agent/changes/designChanges';
+import { DEFAULT_BIN_PARAMS } from '@/features/bin-designer/constants/defaults';
+import { cutoutWallHeightMm, maxCutoutTopOffsetMm } from '@/features/bin-designer/utils/cutoutFill';
+import { WALL_TEXT_SIDES } from '@/features/bin-designer/types/text';
+import { WALL_PATTERN_TYPES } from '@/shared/constants/wallPatterns';
+import { SCHEMA_KEYS } from '@/shared/schema/keys';
+import { LIST_FIELDS, OBJECT_DEFS, OPEN_MAPS, OR_VALUE, designRules } from './designRules';
+
+type Schema = Record<string, unknown>;
+
+const schema = JSON.parse(
+  readFileSync(join(process.cwd(), 'public/schema/bin-design.schema.json'), 'utf8')
+) as { $defs: Record<string, Schema> };
+
+// Settings that a design change never sets: the cutout editor's, the panel's
+// shapes, and maps of named entries.
+const SKIPPED = [
+  'cutouts',
+  'lid.cutouts',
+  'inserts',
+  'cellMask',
+  'compartments.dividerOverrides',
+  'meshAssets',
+  'cutoutGroupNames',
+  'cutoutToolSets',
+];
+
+/** The `$defs` name of an object subschema, through `anyOf` or `oneOf`. */
+function defOf(subschema: Schema): string | null {
+  if (typeof subschema.$ref === 'string') {
+    const name = subschema.$ref.split('/').at(-1) ?? '';
+    return schema.$defs[name]?.properties === undefined ? null : name;
+  }
+  for (const key of ['anyOf', 'oneOf'] as const) {
+    const options = subschema[key];
+    if (!Array.isArray(options)) continue;
+    for (const option of options as Schema[]) {
+      const found = defOf(option);
+      if (found !== null) return found;
+    }
+  }
+  return null;
+}
+
+/**
+ * Each object path under BinParams, with `*` for a list item, and its `$defs`
+ * name. A map of objects in the bin schema is keyed by wall side.
+ */
+function objectPaths(def: string, prefix: string, out: Map<string, string>): Map<string, string> {
+  const properties = (schema.$defs[def].properties ?? {}) as Record<string, Schema>;
+  for (const [key, subschema] of Object.entries(properties)) {
+    const path = prefix === '' ? key : `${prefix}.${key}`;
+    if (SKIPPED.includes(path)) continue;
+    const items = subschema.type === 'array' ? (subschema.items as Schema | undefined) : undefined;
+    const entries = subschema.additionalProperties as Schema | undefined;
+    const own = defOf(subschema);
+    const item = items === undefined ? null : defOf(items);
+    const entry = typeof entries === 'object' ? defOf(entries) : null;
+    if (own !== null) objectPaths(own, path, out.set(path, own));
+    else if (item !== null) objectPaths(item, `${path}.*`, out.set(`${path}.*`, item));
+    else if (entry !== null) {
+      for (const side of WALL_TEXT_SIDES) {
+        objectPaths(entry, `${path}.${side}`, out.set(`${path}.${side}`, entry));
+      }
+    }
+  }
+  return out;
+}
+
+/** The kinds of value that a subschema takes, through `$ref`, `anyOf` and `oneOf`. */
+function kindsOf(subschema: Schema): Set<string> {
+  const kinds = new Set<string>();
+  if (typeof subschema.$ref === 'string') kinds.add(defOf(subschema) === null ? 'value' : 'object');
+  const type = subschema.type;
+  for (const name of Array.isArray(type) ? type : type === undefined ? [] : [type]) {
+    if (name !== 'null') kinds.add(name === 'array' || name === 'object' ? name : 'value');
+  }
+  if (Array.isArray(subschema.enum)) kinds.add('value');
+  for (const key of ['anyOf', 'oneOf'] as const) {
+    const options = subschema[key];
+    if (Array.isArray(options))
+      for (const option of options as Schema[]) kindsOf(option).forEach((kind) => kinds.add(kind));
+  }
+  return kinds;
+}
+
+/** Whether a subschema takes null. */
+function takesNull(subschema: Schema): boolean {
+  const type = subschema.type;
+  if (type === 'null' || (Array.isArray(type) && type.includes('null'))) return true;
+  if (Array.isArray(subschema.enum) && subschema.enum.includes(null)) return true;
+  return (['anyOf', 'oneOf'] as const).some(
+    (key) => Array.isArray(subschema[key]) && (subschema[key] as Schema[]).some(takesNull)
+  );
+}
+
+/** The keys of each object setting, with their subschemas, as `[path, subschema]`. */
+function keysUnder(objects: ReadonlyMap<string, string>): [string, Schema][] {
+  return [...objects].flatMap(([path, def]) =>
+    Object.entries((schema.$defs[def].properties ?? {}) as Record<string, Schema>)
+      .map(([key, subschema]): [string, Schema] => [`${path}.${key}`, subschema])
+      .filter(([key]) => !SKIPPED.includes(key))
+  );
+}
+
+const rules = designRules({ defaults: () => ({ ...DEFAULT_BIN_PARAMS }), t: (key) => key });
+
+describe('a cutout fill held from the floor', () => {
+  const floor = {
+    ...DEFAULT_BIN_PARAMS,
+    cutoutConfig: { ...DEFAULT_BIN_PARAMS.cutoutConfig, fillReference: 'floor', topOffset: 5 },
+  } as unknown as Record<string, unknown>;
+  const change = (set: { path: string; value: unknown }[], open = floor) =>
+    prepareDesignChanges(open, { summary: 'Fill', target: 'open', set }, rules);
+  const taller = DEFAULT_BIN_PARAMS.height + 2;
+
+  it('takes a fill that the change names, alone or with a new height, as the fill control writes it', () => {
+    expect(change([{ path: 'cutoutConfig.topOffset', value: 3 }])).toMatchObject({
+      kind: 'preview',
+      params: { cutoutConfig: { topOffset: 3 } },
+    });
+    expect(
+      change([
+        { path: 'height', value: taller },
+        { path: 'cutoutConfig.topOffset', value: 5 },
+      ])
+    ).toMatchObject({
+      kind: 'preview',
+      params: { height: taller, cutoutConfig: { topOffset: 5 } },
+    });
+    // A new height alone holds the fill height, as the store does: two units of 7 mm.
+    expect(change([{ path: 'height', value: taller }])).toMatchObject({
+      kind: 'preview',
+      params: { cutoutConfig: { topOffset: 19 } },
+    });
+  });
+
+  it.each([
+    ['floor', floor],
+    [
+      'rim',
+      {
+        ...floor,
+        cutoutConfig: { ...DEFAULT_BIN_PARAMS.cutoutConfig, fillReference: 'rim', topOffset: 5 },
+      },
+    ],
+  ])(
+    'keeps a named fill in the range of the fill control, on a fill held from the %s',
+    (_, open) => {
+      const wall = cutoutWallHeightMm(DEFAULT_BIN_PARAMS);
+      const max = maxCutoutTopOffsetMm(wall);
+      const past = change([{ path: 'cutoutConfig.topOffset', value: wall + 10 }], open);
+      expect(past).toMatchObject({
+        kind: 'refused',
+        data: {
+          path: 'cutoutConfig.topOffset',
+          reason: expect.stringContaining(`would write ${max} here`),
+        },
+      });
+      // The advice holds: the largest fill that the control takes goes in.
+      expect(change([{ path: 'cutoutConfig.topOffset', value: max }], open)).toMatchObject({
+        kind: 'preview',
+        params: { cutoutConfig: { topOffset: max } },
+      });
+    }
+  );
+
+  it('holds the fill when a whole cutoutConfig repeats it, and the later call that the refusal names keeps it', () => {
+    const config = floor.cutoutConfig as object;
+    const whole = { path: 'cutoutConfig', value: config };
+    const refused = change([{ path: 'height', value: taller }, whole]);
+    expect(refused).toMatchObject({
+      kind: 'refused',
+      data: {
+        path: 'cutoutConfig',
+        reason: expect.stringContaining('Make this change in a later call'),
+      },
+    });
+    const first = change([{ path: 'height', value: taller }]);
+    if (first.kind !== 'preview') throw new Error(JSON.stringify(first));
+    expect(change([whole], first.params)).toMatchObject({
+      kind: 'preview',
+      params: { height: taller, cutoutConfig: { topOffset: 5 } },
+    });
+  });
+
+  it('names a later call where one keeps the value, and that call goes through: a new grid, then its labels', () => {
+    const open = DEFAULT_BIN_PARAMS as unknown as Record<string, unknown>;
+    const cols = { path: 'compartments.cols', value: 2 };
+    const texts = { path: 'compartments.compartmentTexts', value: ['A', 'B'] };
+    expect(change([cols, texts], open)).toMatchObject({
+      kind: 'refused',
+      data: {
+        path: texts.path,
+        reason: expect.stringContaining('Make this change in a later call'),
+      },
+    });
+    const first = change([cols], open);
+    if (first.kind !== 'preview') throw new Error(JSON.stringify(first));
+    expect(change([texts], first.params)).toMatchObject({ kind: 'preview' });
+  });
+});
+
+describe('the units that the open layout sets', () => {
+  const open = DEFAULT_BIN_PARAMS as unknown as Record<string, unknown>;
+  const change = (set: { path: string; value: unknown }[]) =>
+    prepareDesignChanges(open, { summary: 'Units', target: 'open', set }, rules);
+
+  it.each([
+    ['gridUnitMm', 50],
+    ['heightUnitMm', 25],
+    ['magnetAnchor', 'center'],
+    ['base.lowProfile', true],
+  ])('refuses %s and names the layout setting that changes it', (path, value) => {
+    expect(change([{ path, value }])).toMatchObject({
+      kind: 'refused',
+      data: { path, reason: expect.stringContaining("the layout's") },
+    });
+  });
+
+  it('refuses a whole base that moves the low-profile base, and takes one that keeps it', () => {
+    const base = DEFAULT_BIN_PARAMS.base;
+    expect(change([{ path: 'base', value: { ...base, lowProfile: true } }])).toMatchObject({
+      kind: 'refused',
+      data: { path: 'base.lowProfile' },
+    });
+    expect(change([{ path: 'base.solid', value: true }])).toMatchObject({ kind: 'preview' });
+    expect(change([{ path: 'base', value: { ...base, solid: true } }])).toMatchObject({
+      kind: 'preview',
+    });
+  });
+});
+
+describe('designRules shapes', () => {
+  const paths = [...objectPaths('BinParams', '', new Map())];
+  const keys = keysUnder(new Map(paths));
+  const sorted = (list: Iterable<string>): string[] => [...list].sort();
+
+  it('names each object setting of the bin design schema, and no other path', () => {
+    expect(sorted(OBJECT_DEFS.keys())).toEqual(sorted(paths.map(([path]) => path)));
+  });
+
+  it.each(paths)('%s holds the keys of %s', (path, def) => {
+    expect(rules.shape(path.replaceAll('*', '0'))).toMatchObject({
+      kind: 'object',
+      keys: (SCHEMA_KEYS as Record<string, readonly string[]>)[def],
+    });
+  });
+
+  it('names each map, each list and each setting that also takes a plain value', () => {
+    const maps = keys.filter(([, sub]) => 'additionalProperties' in sub || 'propertyNames' in sub);
+    const lists = keys.filter(([, sub]) => kindsOf(sub).has('array'));
+    const either = paths.filter(([path]) => {
+      const parent = path.slice(0, path.lastIndexOf('.'));
+      const key = path.slice(path.lastIndexOf('.') + 1);
+      const owner = parent === '' ? 'BinParams' : OBJECT_DEFS.get(parent);
+      const sub = (schema.$defs[owner ?? '']?.properties as Record<string, Schema> | undefined)?.[
+        key
+      ];
+      return sub !== undefined && kindsOf(sub).has('value');
+    });
+    expect(sorted(OPEN_MAPS)).toEqual(sorted(maps.map(([path]) => path)));
+    expect(sorted(LIST_FIELDS)).toEqual(sorted(lists.map(([path]) => path)));
+    expect(sorted(OR_VALUE)).toEqual(sorted(either.map(([path]) => path)));
+  });
+
+  it.each(paths)('%s takes null in the keys that %s marks nullable', (path, def) => {
+    const nullable = Object.entries((schema.$defs[def].properties ?? {}) as Record<string, Schema>)
+      .filter(([, sub]) => takesNull(sub))
+      .map(([key]) => key);
+    expect(rules.shape(path.replaceAll('*', '0'))).toMatchObject({ nullable: sorted(nullable) });
+  });
+
+  it('holds a plain value in each other key of an object setting, and in each list item', () => {
+    expect(rules.shape('featureColors.lip.cells')).toBeNull();
+    expect(rules.shape('label.textStyle.font')).toEqual({ kind: 'value' });
+    expect(rules.shape('label.rowTexts')).toEqual({ kind: 'list' });
+    expect(rules.shape('label.rowTexts.0')).toEqual({ kind: 'value' });
+    expect(rules.shape('compartments.stash.0')).toMatchObject({ kind: 'object' });
+    expect(rules.shape('width')).toBeNull();
+  });
+});
+
+describe('a design change with a key that its setting does not have', () => {
+  const open = rules.migrate({ ...DEFAULT_BIN_PARAMS });
+  const reason = (path: string, value: unknown, design = open): unknown => {
+    const prepared = prepareDesignChanges(
+      design,
+      { summary: 'Change it', target: 'open', set: [{ path, value }] },
+      rules
+    );
+    return prepared.kind === 'refused' && prepared.data.outcome === 'refused'
+      ? prepared.data.reason
+      : prepared.kind;
+  };
+
+  it('refuses the key deep inside an object or a list item', () => {
+    expect(reason('label', { ...(open.label as object), textStyle: { bogus: 1 } })).toBe(
+      'label.textStyle.bogus is not a bin design setting.'
+    );
+    expect(reason('label.textStyle', { offset: { x: 0, y: 0, z: 1 } })).toBe(
+      'label.textStyle.offset.z is not a bin design setting.'
+    );
+    expect(reason('compartments.stash', [{ w: 1, h: 1, bogus: 1 }])).toBe(
+      'compartments.stash.0.bogus is not a bin design setting.'
+    );
+    expect(reason('surfaceText.wallStyles.front', { depth: 1, bogus: 1 })).toBe(
+      'surfaceText.wallStyles.front.bogus is not a bin design setting.'
+    );
+  });
+
+  it('refuses a value of the wrong kind, and a path inside a plain value', () => {
+    expect(reason('label.textStyle', [{ notASetting: 1 }])).toBe(
+      'label.textStyle holds an object of settings.'
+    );
+    expect(reason('label.textStyle.font.notASetting', 1)).toBe(
+      'label.textStyle.font holds a single value, so a path cannot go inside it.'
+    );
+    expect(reason('label.textStyle', { font: { notASetting: 1 } })).toBe(
+      'label.textStyle.font holds a single value, not a list or an object.'
+    );
+    expect(reason('label.textStyle', { font: [{ notASetting: 1 }] })).toBe(
+      'label.textStyle.font holds a single value, not a list or an object.'
+    );
+    expect(reason('label.textStyle.font', [{ notASetting: 1 }])).toBe(
+      'label.textStyle.font holds a single value, not a list or an object.'
+    );
+    expect(reason('label.rowTexts', 'Front')).toBe('label.rowTexts holds a list.');
+    expect(reason('label.textStyle', { font: null })).toBe('label.textStyle.font takes no null.');
+  });
+
+  it('leaves the lid cutouts to the cutout editor: a whole lid keeps them, and changes none', () => {
+    const cutout = {
+      id: 'c1',
+      shape: 'rectangle',
+      x: 10,
+      y: 10,
+      width: 20,
+      depth: 20,
+      cutDepth: 2,
+    };
+    const design = rules.migrate({
+      ...DEFAULT_BIN_PARAMS,
+      lid: { ...DEFAULT_BIN_PARAMS.lid, enabled: true, cutouts: [cutout] },
+    });
+    // As the model sends it: JSON, with no undefined values.
+    const lid = JSON.parse(JSON.stringify(design.lid)) as Record<string, unknown>;
+    expect(lid.cutouts).toHaveLength(1);
+    expect(reason('lid', { ...lid, stackableTop: true }, design)).toBe('preview');
+    const [kept] = lid.cutouts as Record<string, unknown>[];
+    expect(reason('lid', { ...lid, cutouts: [{ ...kept, x: 30 }] }, design)).toBe(
+      'lid.cutouts belongs to the cutout editor, so this tool keeps it as it is.'
+    );
+  });
+
+  it('takes null inside a value where the setting does, such as a wall cutout width', () => {
+    const front = JSON.parse(
+      JSON.stringify((open.walls as Record<string, unknown>).front)
+    ) as object;
+    expect(reason('walls.front', { ...front, enabled: true, widthMm: null })).not.toMatch(
+      /takes no null/
+    );
+  });
+
+  it('decides null by what the designer fills in, not by the defaults for new bins', () => {
+    const tabbed = rules.migrate({
+      ...DEFAULT_BIN_PARAMS,
+      pullTab: { enabled: true, width: 30, height: 8 },
+    });
+    // The designer fills a pull tab's width in again, so the null would reset it.
+    expect(reason('pullTab.width', null, tabbed)).toMatch(/takes a value, not null/);
+    // A pull tab is optional, so null removes it, even when the defaults for new bins hold one.
+    const withTab = designRules({
+      defaults: () => ({ ...DEFAULT_BIN_PARAMS, pullTab: { enabled: true, width: 30, height: 8 } }),
+      t: (key) => key,
+    });
+    const removed = prepareDesignChanges(
+      tabbed,
+      { summary: 'Remove it', target: 'open', set: [{ path: 'pullTab', value: null }] },
+      withTab
+    );
+    expect(removed.kind).toBe('preview');
+    if (removed.kind === 'preview') expect(removed.params.pullTab).toBeUndefined();
+    // A nullable key goes back to null.
+    const wide = rules.migrate({
+      ...DEFAULT_BIN_PARAMS,
+      walls: {
+        ...DEFAULT_BIN_PARAMS.walls,
+        front: { ...DEFAULT_BIN_PARAMS.walls.front, enabled: true, widthMm: 20 },
+      },
+    });
+    expect(reason('walls.front.widthMm', null, wide)).toBe('preview');
+  });
+
+  it('takes a plain value where the setting also takes one, such as one lip color', () => {
+    expect(reason('featureColors.lip', '#336699')).not.toMatch(
+      /holds (a single value|a list|an object of settings)|is not a bin design setting/
+    );
+  });
+});
+
+describe('a new interior style', () => {
+  const open = { ...DEFAULT_BIN_PARAMS } as unknown as Record<string, unknown>;
+  const write = (style: string, extra: { path: string; value: unknown }[] = []) =>
+    prepareDesignChanges(
+      open,
+      { summary: 'Style', target: 'open', set: [{ path: 'style', value: style }, ...extra] },
+      rules
+    );
+
+  it('switches as the style picker does, so a solid bin cuts its floor', () => {
+    const solid = write('solid');
+    if (solid.kind !== 'preview') throw new Error(JSON.stringify(solid));
+    expect(solid.params).toMatchObject({ style: 'solid', base: { solid: true } });
+    expect(solid.changes.map((change) => change.path)).toContain('base.solid');
+  });
+
+  it('refuses a solid style with a floor that the change keeps open', () => {
+    const kept = write('solid', [{ path: 'base.solid', value: false }]);
+    expect(kept).toMatchObject({ kind: 'refused', data: { path: 'base.solid' } });
+  });
+});
+
+describe('a wall pattern by the name that the design read gives', () => {
+  const open = { ...DEFAULT_BIN_PARAMS } as unknown as Record<string, unknown>;
+  const pattern = (name: string) =>
+    prepareDesignChanges(
+      open,
+      {
+        summary: 'Pattern',
+        target: 'open',
+        set: [
+          { path: 'wallPattern.enabled', value: true },
+          { path: 'wallPattern.pattern', value: name },
+        ],
+      },
+      rules
+    );
+
+  it.each(WALL_PATTERN_TYPES)('turns on %s', (name) => {
+    const prepared = pattern(name);
+    if (prepared.kind !== 'preview') throw new Error(JSON.stringify(prepared));
+    expect(prepared.params).toMatchObject({ wallPattern: { enabled: true, pattern: name } });
+  });
+
+  it('refuses a group name for a pattern, which the designer would store as honeycomb', () => {
+    expect(pattern('kumiko')).toMatchObject({
+      kind: 'refused',
+      data: { path: 'wallPattern.pattern' },
+    });
+  });
+});

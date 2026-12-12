@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { useToolSets } from '@/features/bin-designer/components/panel/CutoutsSection/toolSets/useToolSets';
 import type { BinParams, ToolSetSpec } from '@/features/bin-designer/types';
@@ -12,9 +12,9 @@ import type { Cutout } from '@/features/bin-designer/types';
 import { CUTOUT_CHANGE_LIMITS, PROPOSE_CUTOUT_CHANGES, type SmoothOp } from '@/agent/contract';
 import { resetAllStores } from '@/test/testUtils';
 import { prepareCutoutChanges } from '@/agent/reader/cutoutChanges';
-import { prepareDesignChanges } from '@/agent/reader/designChanges';
+import { prepareDesignChanges } from '@/agent/changes/designChanges';
 import { TYPE_BOUNDS } from '@/features/bin-designer/components/panel/TypeSection/useTypeSection';
-import { validateCutouts } from '../../../../api/lib/designerCutoutValidation.js';
+import { validateCutouts } from '../../../../api/_lib/designerCutoutValidation.js';
 import {
   ROUND_MAX_MM,
   ROUND_STEP_MM,
@@ -38,6 +38,9 @@ import { getPathBounds } from '@/features/bin-designer/components/panel/CutoutsS
 import type { Pt } from '@/shared/outlineCleanup';
 import { binBoard } from '@/features/bin-designer/components/panel/CutoutsSection/packIntoBin';
 import { cutoutRules } from './cutoutRules';
+import { keepPhotoOutlines } from '@/features/ask-ai/utils/photoOutlineStore';
+import { withScanFit } from '@/features/bin-designer/components/panel/CutoutsSection/scanImport/scanLanding';
+import { SCAN_CLEARANCE_MM } from '@/shared/scanReview';
 import { DESIGN_RULES } from './designerChanges';
 import { PROPOSE_CUTOUT_CHANGES as NAMED_IN_ADAPTER } from './designerAdapter';
 import { timeBudget } from '@/test/timeBudget';
@@ -770,21 +773,22 @@ describe('an Outline cleanup', () => {
     ).toMatchObject({ outcome: 'smoothed' });
   });
 
-  // Hundreds of tiny islands packed closer than the gauge's cells: each search sees thousands of edges.
-  it('refuses a pocket whose edges crowd into a few cells, as too detailed', () => {
+  // Tiny islands packed closer than the gauge's cells: each search reads hundreds of edges.
+  // The search for a hold ends under the limit: the test that the islands lie apart takes the rest.
+  it('stops a pocket whose islands crowd into a few cells, with the test of its islands in the count', () => {
     const disc = (cx: number, cy: number) =>
       Array.from({ length: 60 }, (_, i) => {
         const t = (2 * Math.PI * i) / 60;
         return corner({ x: cx + 0.01 * Math.cos(t), y: cy + 0.01 * Math.sin(t) });
       });
-    const holes = Array.from({ length: 300 }, (_, j) =>
-      disc(100 + (j % 18) * 0.022, 60 + Math.floor(j / 18) * 0.022)
+    const holes = Array.from({ length: 100 }, (_, j) =>
+      disc(30 + (j % 10) * 0.022, 26 + Math.floor(j / 10) * 0.022)
     );
     const outline = [
       { x: 20, y: 20 },
-      { x: 270, y: 20 },
-      { x: 270, y: 120 },
-      { x: 20, y: 120 },
+      { x: 120, y: 20 },
+      { x: 120, y: 35 },
+      { x: 20, y: 35 },
     ].map(corner);
     useDesignerStore.getState().setParams({
       ...DEFAULT_BIN_PARAMS,
@@ -793,50 +797,86 @@ describe('an Outline cleanup', () => {
       style: 'solid',
       base: { ...DEFAULT_BIN_PARAMS.base, solid: true },
       cutouts: [
-        pocket('g', { shape: 'path', x: 20, y: 20, width: 250, depth: 100, path: outline, holes }),
+        pocket('g', { shape: 'path', x: 20, y: 20, width: 100, depth: 15, path: outline, holes }),
       ],
     } as never);
     const start = performance.now();
     expect(
       tool.smooth(params(), { id: 'g', simplify: 0.3 }, CUTOUT_CHANGE_LIMITS.SMOOTH_COST)
-    ).toMatchObject({
-      outcome: 'tooLarge',
-    });
-    expect(performance.now() - start).toBeLessThan(timeBudget(1000));
-    // Too detailed in any call, so the model does not try it again in a later one.
-    expect(tool.smooth(params(), { id: 'g', simplify: 0.3 }, 10)).toMatchObject({
-      outcome: 'tooLarge',
-      cost: Infinity,
-    });
+    ).toEqual({ outcome: 'slow' });
+    expect(performance.now() - start).toBeLessThan(timeBudget(3000));
   });
 
-  // Each point along a tooth reads every tooth in its cell, and the hold measures many times.
-  it('refuses a comb whose long thin teeth crowd a few cells, as too detailed', () => {
-    const teeth = Array.from({ length: 45 }, (_, t) => {
-      const x = 30 + t * 0.1;
+  /** A comb of `count` teeth that stand `tall` on a 5 mm back, `gap` apart at `pitch`. */
+  const comb = (count: number, pitch: number, gap: number, tall: number): Cutout => {
+    const teeth = Array.from({ length: count }, (_, t) => {
+      const x = 30 + t * pitch;
       return [
         { x, y: 30 },
-        { x, y: 40 },
-        { x: x + 0.05, y: 40 },
-        { x: x + 0.05, y: 30 },
+        { x, y: 30 + tall },
+        { x: x + pitch - gap, y: 30 + tall },
+        { x: x + pitch - gap, y: 30 },
       ];
     }).flat();
-    const outline = [...teeth, { x: 34.5, y: 30 }, { x: 34.5, y: 25 }, { x: 30, y: 25 }];
-    solidBin([
-      pocket('k', {
-        shape: 'path',
-        x: 30,
-        y: 25,
-        width: 4.5,
-        depth: 15,
-        path: outline.map(corner),
-      }),
-    ]);
+    const end = 30 + count * pitch;
+    const outline = [...teeth, { x: end, y: 30 }, { x: end, y: 25 }, { x: 30, y: 25 }];
+    return pocket('k', {
+      shape: 'path',
+      x: 30,
+      y: 25,
+      width: count * pitch,
+      depth: tall + 5,
+      path: outline.map(corner),
+    });
+  };
+  const smoothComb = (simplify: number) =>
+    tool.smooth(params(), { id: 'k', simplify }, CUTOUT_CHANGE_LIMITS.SMOOTH_COST);
+
+  // No fit of such teeth holds them, so the hold pushes and measures to its last try.
+  it('stops a cleanup that finds no hold at its work limit, and the smaller simplify that it names works', () => {
+    solidBin([comb(15, 0.3, 0.15, 8)]);
     const start = performance.now();
-    expect(
-      tool.smooth(params(), { id: 'k', simplify: 0.3 }, CUTOUT_CHANGE_LIMITS.SMOOTH_COST)
-    ).toMatchObject({ outcome: 'tooLarge', cost: Infinity });
-    expect(performance.now() - start).toBeLessThan(timeBudget(1000));
+    expect(smoothComb(0.3)).toEqual({ outcome: 'slow' });
+    const first = performance.now() - start;
+    expect(first).toBeLessThan(timeBudget(3000));
+    // The card, the preview and Apply each ask: only the first pays for the search.
+    const again = performance.now();
+    expect(smoothComb(0.3)).toEqual({ outcome: 'slow' });
+    expect(performance.now() - again).toBeLessThan(first / 4);
+    expect(smoothComb(0.1)).toMatchObject({ outcome: 'smoothed' });
+  });
+
+  it('stops a comb that fills the room of one call', () => {
+    solidBin([comb(15, 0.3, 0.15, 32)]);
+    expect(smoothComb(0.3)).toEqual({ outcome: 'slow' });
+    expect(smoothComb(0.1)).toMatchObject({ outcome: 'smoothed' });
+  });
+
+  it('passes on a fault of the cleanup that is not its work limit', async () => {
+    solidBin([comb(7, 1.5, 0.75, 9)]);
+    const cleanup = await import('@/shared/outlineCleanup');
+    const fault = vi.spyOn(cleanup, 'cleanOutline').mockImplementation(() => {
+      throw new Error('a fault in the fit');
+    });
+    try {
+      expect(() => smoothComb(0.3)).toThrow('a fault in the fit');
+    } finally {
+      fault.mockRestore();
+    }
+    expect(smoothComb(0.3)).toMatchObject({ outcome: 'smoothed' });
+  });
+
+  // Many edges to a cell make each measure slow, and few measures still make a fast cleanup.
+  it('smooths a comb at a pitch that prints, whose teeth crowd the cells as much', () => {
+    solidBin([comb(20, 1.5, 0.75, 22)]);
+    expect(smoothComb(0.3)).toMatchObject({ outcome: 'smoothed' });
+  });
+
+  // The first search ends a little under the limit, the second would end a little over it.
+  it('holds the work limit between a search that ends and one that it stops', () => {
+    solidBin([comb(10, 0.3, 0.15, 8)]);
+    expect(smoothComb(1)).toEqual({ outcome: 'none' });
+    expect(smoothComb(0.3)).toEqual({ outcome: 'slow' });
   });
 
   // The cells follow the mean edge, so a small island's edges share one: few points fall there.
@@ -1252,5 +1292,113 @@ describe('a tool set', () => {
     expect(
       cutoutRules(DESIGN_RULES).toolSet(params(), spec, { setId: 'S2', partId: () => 'part' })
     ).toMatchObject({ kind: 'grow', fillHeld: true });
+  });
+});
+
+describe('a pocket from a photo trace, through the editor', () => {
+  const hook: [number, number][] = [
+    [0, 0],
+    [60, 0],
+    [60, 20],
+    [50, 20],
+    [50, 6],
+    [0, 6],
+  ];
+  const add = (value: Record<string, unknown>) =>
+    prepareCutoutChanges(
+      params(),
+      {
+        summary: 'Add the hook',
+        set: [{ path: 'new.1', value: { shape: 'path', x: 10, y: 12, ...value } }],
+      },
+      cutoutRules(DESIGN_RULES)
+    );
+  const added = (value: Record<string, unknown>): Cutout | undefined => {
+    const prepared = add(value);
+    if (prepared.kind !== 'preview') throw new Error(JSON.stringify(prepared.data));
+    return (prepared.params.cutouts as Cutout[]).at(-1);
+  };
+
+  beforeEach(() => {
+    useDesignerStore.getState().setParams({
+      ...DEFAULT_BIN_PARAMS,
+      width: 3,
+      depth: 2,
+      style: 'solid',
+      base: { ...DEFAULT_BIN_PARAMS.base, solid: true },
+      cutouts: [],
+    } as never);
+    keepPhotoOutlines(
+      '3f9a2c',
+      new Map([['t1', { units: 'mm', long: 60, slack: 0.12, points: hook }]])
+    );
+  });
+
+  it('starts with the fit of a scanned outline, with room for what the thinning cut off', () => {
+    const cutout = added({ trace: '3f9a2c.t1', cutDepth: 10 });
+    const scanned = withScanFit(pocket('s', { shape: 'path', width: 60, depth: 20 }), 10);
+
+    expect(scanned.clearance).toBe(SCAN_CLEARANCE_MM);
+    // 0.12 mm of the trace can lie outside the points: the clearance goes up to the next 0.05 mm.
+    expect(cutout?.clearance).toBe(0.55);
+    expect(cutout?.chamferWidth).toBe(scanned.chamferWidth);
+    expect(cutout?.chamferWidth).toBeGreaterThan(0);
+  });
+
+  it('sizes that room with the outline', () => {
+    expect(added({ trace: '3f9a2c.t1', lengthMm: 120, x: 1 })?.clearance).toBe(0.65);
+  });
+
+  it('keeps the fit that the model gives', () => {
+    expect(added({ trace: '3f9a2c.t1', clearance: 1, chamferWidth: 0 })).toMatchObject({
+      clearance: 1,
+      chamferWidth: 0,
+    });
+  });
+
+  it('refuses a traced tool that is longer than the floor, with the room that then holds it', () => {
+    const tool = { trace: '3f9a2c.t1', lengthMm: 140 };
+    const refused = add(tool);
+    if (refused.kind !== 'refused' || refused.data.outcome !== 'refused') throw new Error('fits');
+    expect(refused.data.path).toBe('new.1');
+    expect(refused.data.room).toEqual([
+      { path: 'width', value: 4 },
+      { path: 'depth', value: 2 },
+    ]);
+    useDesignerStore.getState().setParams({ width: 4 });
+    expect(add(tool)).toMatchObject({ kind: 'preview' });
+  });
+
+  it('gives an outline that the model draws no fit of its own', () => {
+    const drawn = added({ points: hook });
+
+    expect(drawn).toMatchObject({ shape: 'path', width: 60, depth: 20 });
+    expect(drawn?.clearance).toBeUndefined();
+    expect(drawn?.chamferWidth).toBeUndefined();
+  });
+
+  it('cuts the outline that the tab keeps, at its size and where the change puts it', () => {
+    const cutout = added({ trace: '3f9a2c.t1' });
+
+    expect(cutout).toMatchObject({ shape: 'path', x: 10, y: 12, width: 60, depth: 20 });
+    // The editor stores a path in the frame of the floor, with y up as the trace gives it.
+    expect(cutout?.path?.map((point) => [point.x, point.y])).toEqual(
+      hook.map(([x, y]) => [x + 10, y + 12])
+    );
+  });
+
+  it('cuts it at the length that the model gives', () => {
+    expect(added({ trace: '3f9a2c.t1', lengthMm: 30 })).toMatchObject({
+      shape: 'path',
+      width: 30,
+      depth: 10,
+    });
+  });
+
+  it('refuses a trace that the tab does not keep', () => {
+    expect(add({ trace: '3f9a2c.t2' })).toMatchObject({
+      kind: 'refused',
+      data: { path: 'new.1', reason: expect.stringContaining('read_photo_outlines') },
+    });
   });
 });

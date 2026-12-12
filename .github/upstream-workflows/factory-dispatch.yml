@@ -1,0 +1,69 @@
+name: Factory dispatch
+
+# Keeps the factory queue moving: queues new issues from trusted authors and
+# approved intake tasks, requeues a blocked task when a maintainer replies,
+# starts triage on an outside report, and starts the worker on the next task.
+# Each run is idempotent, so any trigger can start it. GitHub starts few of
+# the cron runs, so a run with work that waits for a time starts
+# factory-timer.yml, which starts this workflow again at that time.
+#
+# A task can depend on a PR, so a PR into main that closes also starts this
+# workflow. pull_request_target takes this file and the checkout from the PR's
+# base branch, so the trigger accepts only main as the base, and the checkout
+# names the default branch. The job never checks out PR code.
+#
+# Off unless the repository variable FACTORY_ENABLED is 'true'.
+
+on:
+  issues:
+    types: [opened, reopened, closed, labeled, unlabeled]
+  pull_request_target:
+    types: [closed]
+    branches: [main]
+  issue_comment:
+    types: [created]
+  workflow_run:
+    workflows: [Factory worker]
+    types: [completed]
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: factory-dispatch
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    name: Dispatch
+    if: vars.FACTORY_ENABLED == 'true' && (github.event_name != 'issue_comment' || !github.event.issue.pull_request)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # pull-requests: write moves the fix labels on agent PRs.
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Dispatch the next task
+        run: node scripts/factory/factory.ts dispatch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FACTORY_MAINTAINERS: ${{ vars.FACTORY_MAINTAINERS }}
+          FACTORY_DAILY_CAP: ${{ vars.FACTORY_DAILY_CAP }}
+          FACTORY_MAX_WORKERS: ${{ vars.FACTORY_MAX_WORKERS }}
+          FACTORY_INTAKE_DAILY_CAP: ${{ vars.FACTORY_INTAKE_DAILY_CAP }}

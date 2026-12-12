@@ -9,27 +9,27 @@ import { servedOnSheet, switchSide, withServed, type Status } from './scanStatus
  * the sheet the reader sized last, which a run already under way may have missed.
  */
 export function useScanSharpen(setStatus: Dispatch<SetStateAction<Status>>) {
-  const { state, start, reset, restore, answerOffer, keep, retry } = useServerSharpen();
+  const { state, start, reset, restore, answerOffer, keep, retry, ask } = useServerSharpen();
   const sheet = useRef<SceneTraceOptions | null>(null);
   const startRun = useCallback(
     (input: SharpenInput) =>
-      start(input, (served) =>
-        setStatus((s) => withServed(s, servedOnSheet(s, served, sheet.current)))
+      start(input, (served, resting) =>
+        setStatus((s) => withServed(s, servedOnSheet(s, served, sheet.current), resting))
       ),
     [start, setStatus]
   );
   const setSheet = useCallback((options: SceneTraceOptions | null) => {
     sheet.current = options;
   }, []);
-  // What the status line's buttons do, for the photo to pass on.
   const actions = useMemo(
     () => ({
       onOffer: answerOffer,
       onKeep: keep,
       onRetry: retry,
+      onAsk: ask,
       onSwitch: () => setStatus((s) => (s.kind === 'review' ? switchSide(s) : s)),
     }),
-    [answerOffer, keep, retry, setStatus]
+    [answerOffer, keep, retry, ask, setStatus]
   );
   return { state, start: startRun, reset, restore, setSheet, actions };
 }

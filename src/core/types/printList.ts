@@ -17,6 +17,11 @@ export interface PrintRow {
   height: HeightUnits;
   binCount: number;
   pieces: PrintPiece[];
+  /**
+   * Where the pieces sit in one bin, in grid units: widths from the left,
+   * depths from the front. Unequal when the design cuts along grid lines.
+   */
+  pieceLayout?: { readonly widths: readonly number[]; readonly depths: readonly number[] };
   totalPieces: number;
   needsSplit: boolean;
   filament: number; // Estimated filament in meters
@@ -26,8 +31,8 @@ export interface PrintRow {
   binIds: BinId[]; // Original bin IDs for click-to-select
   customProperties?: Record<string, string>; // Custom properties (only for individual bins)
   linkedDesignId?: DesignId; // Shared by all bins in the row (part of the group key)
-  /** Larger than the print bed, and its design turns splitting off, so each bin
-   *  prints in one piece. Absent when the bin fits or splits. */
+  /** Larger than the print bed, and its design turns splitting off or a slant
+   *  keeps it whole, so each bin prints in one piece. Absent when the bin fits or splits. */
   keptWhole?: true;
 }
 export interface PrintListConfig {

@@ -17,7 +17,7 @@ sources:
 
 A box of small parts that goes to a job needs a lid that stays shut. The parts must also stay in their own compartments when the box tips. This recipe makes four parts boxes for a repair kit. Magnets hold each lid shut, and the lid fills the space above the dividers. A grid on top of each lid locks the next box on, so a stack on a shelf stays put. The boxes have standard Gridfinity feet, so they also fit a baseplate in a drawer.
 
-<Screenshot id="recipes-lidded-boxes-hero" alt="A 3 by 2 box with six compartments in the bin designer preview. Its lid floats above it, with a grid of Gridfinity sockets on top, and FUSES is cut into the front wall of the box." spec="Bin designer, desktop 1440 px, the Fuses box of this recipe: 3 x 2 x 6, Grid dividers 3 x 2, magnetic lid with Lid fill, Stackable top with Separate baseplate, wall text FUSES on the front, outside. Isometric view from the front right. Crop to the preview." />
+<Screenshot id="recipes-lidded-boxes-hero" alt="A 3 by 2 box with six compartments in the bin designer preview. Its lid floats above it, with a grid of Gridfinity sockets on top, and FUSES is cut into the front wall of the box." spec="Bin designer, desktop 1440 px, the Fuses box of this recipe: 3 x 2 x 6, Grid dividers 3 x 2, magnetic lid with Lid fill, Stackable top with Glue-on baseplate, wall text FUSES on the front, outside. Isometric view from the front right. Crop to the preview." />
 
 ## What you need
 
@@ -53,20 +53,20 @@ In the <Ui k="binDesigner.group.interior" /> group, set <Ui k="binDesigner.colum
 
 ## Step 3: Add a magnetic lid
 
-1. Open the <Ui k="binDesigner.group.lid" /> group, and turn on <Ui k="binDesigner.lid.enable" />.
+1. Open the <Ui k="binDesigner.group.top" /> group, and turn on <Ui k="binDesigner.lid.enable" />.
 2. Under <Ui k="binDesigner.lid.section.attaches" />, pick <Ui k="binDesigner.lid.attachment.magnetic" />.
 3. Turn on <Ui k="binDesigner.lid.fill" />.
 
 The magnets pull the lid shut. <Ui k="binDesigner.lid.fill" /> fills the lid down to just above the dividers, so small parts stay in their own compartment when the box tips.
 
-<Screenshot id="recipes-lidded-boxes-lid" alt="In the Lid group, Lid is turned on and Magnetic is picked. The hint asks for a 6 by 2 mm magnet in each corner of the bin and lid. Then Lid fill is turned on." spec="Clip. Bin designer, the 3 x 2 x 6 box with Grid dividers 3 x 2. Close-up of the Lid group: turn on Lid, pick Magnetic, turn on Lid fill. Then show the box and its lid in the preview." />
+<Screenshot id="recipes-lidded-boxes-lid" alt="In the Top group, Lid is turned on and Magnetic is picked. The hint asks for a 6 by 2 mm magnet in each corner of the bin and lid. Then Lid fill is turned on." spec="Clip. Bin designer, the 3 x 2 x 6 box with Grid dividers 3 x 2. Close-up of the Top group: turn on Lid, pick Magnetic, turn on Lid fill. Then show the box and its lid in the preview." />
 
 ## Step 4: Put a grid on the lid
 
 1. Under <Ui k="binDesigner.lid.section.topSurface" />, pick <Ui k="binDesigner.lid.topSurface.stackable" />.
 2. Turn on <Ui k="binDesigner.lid.separateStackPlate" />.
 
-<Screenshot id="recipes-lidded-boxes-stack-top" alt="Under Top surface, Stackable is picked. Its options show below it, and Separate baseplate (glue-on) is turned on." spec="Bin designer, the finished Fuses box. Crop the side panel from the Top surface heading to the Separate baseplate switch." />
+<Screenshot id="recipes-lidded-boxes-stack-top" alt="Under Top surface, Stackable is picked. Its options show below it, and Glue-on baseplate is turned on." spec="Bin designer, the finished Fuses box. Crop the side panel from the Top surface heading to the Glue-on baseplate switch." />
 
 The lid now has a grid of Gridfinity sockets on top. The box above locks onto it, as a box locks into a baseplate. With the separate plate, the grid prints flat as its own part, and the lid prints without supports. You glue the plate onto the lid after the print.
 

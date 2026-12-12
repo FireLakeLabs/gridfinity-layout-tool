@@ -1,10 +1,5 @@
 /**
  * Whether a single top-level param field differs from its stock default.
- *
- * Shared by `groupModified` and `categoryModified`, which route the same
- * yes/no through two different taxonomies (anatomical groups vs. task
- * categories) and decide separately what to do with keys that span more than
- * one bucket.
  */
 
 import { DEFAULT_BIN_PARAMS } from '@/features/bin-designer/constants';
@@ -33,9 +28,19 @@ function canonical(value: unknown): unknown {
 }
 
 export function paramFieldModified(params: BinParams, key: string): boolean {
-  const defaults = DEFAULT_BIN_PARAMS as unknown as Record<string, unknown>;
-  const current = params as unknown as Record<string, unknown>;
+  return fieldModified(
+    params as unknown as Record<string, unknown>,
+    DEFAULT_BIN_PARAMS as unknown as Record<string, unknown>,
+    key
+  );
+}
 
+/** {@link paramFieldModified} for one field of a nested object, such as `base`. */
+export function fieldModified(
+  current: Record<string, unknown>,
+  defaults: Record<string, unknown>,
+  key: string
+): boolean {
   // A design that omits a key runs on the default, so absent is NOT modified.
   // Legacy persisted designs omit `featureColors` and `floorPattern` (both have
   // runtime fallbacks at every read site), and comparing an absent key against

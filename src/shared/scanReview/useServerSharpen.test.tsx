@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SceneTrace } from '@/shared/scanTrace';
 import type * as ScanFlow from './scanFlow';
 import type { ServerStep } from './serverTrace';
+import type { TraceRest } from './serverTraceConsent';
 import { toolsGained, useServerSharpen, type SharpenInput } from './useServerSharpen';
 
 const mocks = vi.hoisted(() => ({
@@ -11,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   unasked: vi.fn(),
   once: false,
   setAnswer: vi.fn(),
+  answer: null as 'allowed' | 'declined' | null,
+  rest: null as TraceRest | null,
 }));
 
 vi.mock('./scanFlow', async (importOriginal) => ({
@@ -20,13 +23,18 @@ vi.mock('./scanFlow', async (importOriginal) => ({
 vi.mock('./serverTraceConsent', () => ({
   serverTraceAllowed: () => (mocks.once ? Promise.resolve(true) : mocks.allowed()),
   serverTraceUnasked: mocks.unasked,
+  serverTraceResting: () => Promise.resolve(mocks.answer === 'declined' ? null : mocks.rest),
+  activeRest: () => mocks.rest,
+  setRest: (rest: TraceRest | null) => {
+    mocks.rest = rest;
+  },
   allowThisPhoto: () => {
     mocks.once = true;
   },
   endThisPhoto: () => {
     mocks.once = false;
   },
-  useServerTrace: { getState: () => ({ setAnswer: mocks.setAnswer }) },
+  useServerTrace: { getState: () => ({ setAnswer: mocks.setAnswer, answer: mocks.answer }) },
 }));
 
 const INPUT = { hints: [{}] } as unknown as SharpenInput;
@@ -61,7 +69,10 @@ beforeEach(() => {
   mocks.allowed.mockResolvedValue(true);
   mocks.unasked.mockResolvedValue(false);
   mocks.once = false;
+  mocks.answer = null;
+  mocks.rest = null;
   mocks.setAnswer.mockImplementation((answer: 'allowed' | 'declined') => {
+    mocks.answer = answer;
     mocks.allowed.mockResolvedValue(answer === 'allowed');
     mocks.unasked.mockResolvedValue(false);
   });
@@ -148,6 +159,54 @@ describe('useServerSharpen', () => {
     expect(result.current.state.stage).toBe('offer');
   });
 
+  it('offers the server again after Not now, and runs it on a yes', async () => {
+    const { result, settled } = await offered();
+    act(() => result.current.answerOffer('no'));
+    expect(result.current.state).toMatchObject({ stage: 'off', askable: true });
+
+    act(() => result.current.ask());
+    expect(result.current.state).toMatchObject({ stage: 'offer', askable: false });
+    expect(mocks.sharpen).not.toHaveBeenCalled();
+
+    const run = scripted();
+    await act(async () => result.current.answerOffer('once'));
+    expect(result.current.state.stage).toBe('sending');
+    const scene = trace();
+    await run.end(scene);
+    expect(settled).toHaveBeenLastCalledWith(scene);
+  });
+
+  it('keeps the way back for a later search of a photo that got a Not now', async () => {
+    const { result } = await offered();
+    act(() => result.current.answerOffer('no'));
+    await act(async () => result.current.start(INPUT));
+    expect(result.current.state).toMatchObject({ stage: 'off', askable: true });
+  });
+
+  it('runs the server again, with no offer, for a reader who said Always and kept the device', async () => {
+    mocks.answer = 'allowed';
+    scripted();
+    const { result } = renderHook(() => useServerSharpen());
+    await act(async () => result.current.start(INPUT));
+    act(() => result.current.keep());
+    expect(result.current.state).toMatchObject({ stage: 'off', askable: true });
+
+    scripted();
+    await act(async () => result.current.ask());
+    expect(result.current.state.stage).toBe('sending');
+    expect(mocks.sharpen).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives a reader who said Never no way to ask from the photo', async () => {
+    mocks.answer = 'declined';
+    mocks.allowed.mockResolvedValue(false);
+    const { result } = renderHook(() => useServerSharpen());
+    await act(async () => result.current.start(INPUT));
+    expect(result.current.state).toMatchObject({ stage: 'off', askable: false });
+    act(() => result.current.ask());
+    expect(result.current.state.stage).toBe('off');
+  });
+
   it("stops the run on keep, and settles with the device's trace", async () => {
     scripted();
     const { result } = renderHook(() => useServerSharpen());
@@ -175,6 +234,106 @@ describe('useServerSharpen', () => {
     const again = scripted();
     act(() => result.current.retry());
     await waitFor(() => expect(mocks.sharpen).toHaveBeenCalledTimes(2));
+    await again.end(trace());
+    expect(result.current.state.stage).toBe('done');
+  });
+
+  it('shows the rest in place of the offer, and sends nothing', async () => {
+    mocks.allowed.mockResolvedValue(false);
+    mocks.unasked.mockResolvedValue(true);
+    mocks.rest = { reason: 'paused', until: Date.parse('2027-01-01T00:00:00Z') };
+    const { result } = renderHook(() => useServerSharpen());
+    const settled = vi.fn();
+    await act(async () => result.current.start({ hints: [] } as unknown as SharpenInput, settled));
+
+    expect(result.current.state).toMatchObject({
+      stage: 'resting',
+      rest: mocks.rest,
+      noTool: true,
+    });
+    expect(mocks.sharpen).not.toHaveBeenCalled();
+    expect(mocks.unasked).not.toHaveBeenCalled();
+    expect(settled).toHaveBeenCalledWith(null, true);
+  });
+
+  it('shows the rest to a reader who said Always, and nothing to one who said Never', async () => {
+    mocks.allowed.mockResolvedValue(false);
+    mocks.rest = { reason: 'full', until: Date.parse('2026-12-12T00:00:00Z') };
+    mocks.answer = 'allowed';
+    const { result } = renderHook(() => useServerSharpen());
+    await act(async () => result.current.start(INPUT));
+    expect(result.current.state.stage).toBe('resting');
+
+    mocks.answer = 'declined';
+    await act(async () => result.current.start(INPUT));
+    expect(result.current.state.stage).toBe('off');
+  });
+
+  it('offers the server again when the rest ends, and sends the photo on a yes', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.allowed.mockImplementation(() => Promise.resolve(mocks.rest === null));
+      mocks.answer = 'allowed';
+      mocks.rest = { reason: 'full', until: Date.now() + 60_000 };
+      const { result } = renderHook(() => useServerSharpen());
+      await act(async () => result.current.start(INPUT));
+      expect(result.current.state.stage).toBe('resting');
+
+      act(() => vi.advanceTimersByTime(59_000));
+      expect(result.current.state.stage).toBe('resting');
+      mocks.rest = null;
+      act(() => vi.advanceTimersByTime(1_000));
+      expect(result.current.state).toMatchObject({ stage: 'off', askable: true });
+
+      mocks.sharpen.mockResolvedValueOnce(trace());
+      await act(async () => result.current.ask());
+      expect(mocks.sharpen).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a pause past the longest timer on screen', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.allowed.mockResolvedValue(false);
+      mocks.answer = 'allowed';
+      mocks.rest = { reason: 'paused', until: Date.now() + 30 * 86_400_000 };
+      const { result } = renderHook(() => useServerSharpen());
+      await act(async () => result.current.start(INPUT));
+      act(() => vi.advanceTimersByTime(1_000));
+      expect(result.current.state.stage).toBe('resting');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows the rest that a refused token gives, in place of a failure', async () => {
+    const run = scripted();
+    const settled = vi.fn();
+    const { result } = renderHook(() => useServerSharpen());
+    act(() => result.current.start(INPUT, settled));
+    await waitFor(() => expect(result.current.state.stage).toBe('sending'));
+    mocks.rest = { reason: 'paused', until: Date.parse('2027-01-01T00:00:00Z') };
+    await run.end(null);
+    expect(result.current.state).toMatchObject({ stage: 'resting', rest: mocks.rest });
+    expect(settled).toHaveBeenLastCalledWith(null, true);
+  });
+
+  it('fails a photo the server never took, and Try again sends past the rest it left', async () => {
+    const run = scripted();
+    const { result } = renderHook(() => useServerSharpen());
+    act(() => result.current.start(INPUT));
+    await waitFor(() => expect(result.current.state.stage).toBe('sending'));
+    mocks.rest = { reason: 'unavailable', until: Date.now() + 600_000 };
+    await run.end(null);
+    expect(result.current.state.stage).toBe('busy');
+
+    mocks.allowed.mockImplementation(() => Promise.resolve(mocks.rest === null));
+    const again = scripted();
+    act(() => result.current.retry());
+    await waitFor(() => expect(mocks.sharpen).toHaveBeenCalledTimes(2));
+    expect(mocks.rest).toBeNull();
     await again.end(trace());
     expect(result.current.state.stage).toBe('done');
   });

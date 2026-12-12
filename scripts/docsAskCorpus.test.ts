@@ -2,8 +2,8 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { sidebar } from '../apps/docs/.vitepress/navigation';
 import { resolveUiLabel } from '../apps/docs/.vitepress/uiLabels';
-import { corpusSchema } from '../api/lib/docsAsk/corpus';
-import { pageSections } from '../api/lib/docsAsk/search';
+import { corpusSchema } from '../api/_lib/docsAsk/corpus';
+import { pageSections } from '../api/_lib/docsAsk/search';
 import { docsContext, pageMarkdown, sidebarLinks } from './build-docs-llms';
 import { readDocPages, readManifest } from './check-user-docs';
 import type { DocPage, MediaEntry } from './check-user-docs';
@@ -71,7 +71,19 @@ describe('the Ask AI corpus of the real docs', () => {
     const links = sidebarLinks(sidebar);
     expect(Object.keys(corpus.pages)).toEqual(links);
     for (const link of links) expect(corpus.map).toContain(`- ${link} | `);
-    expect(corpus.map).not.toContain('Next steps #');
+    expect(corpus.map).not.toContain('#next-steps');
+  });
+
+  // The map heads every request, and a section's anchor reads as its heading.
+  it('lists each section in the map as its anchor alone, and each anchor is on its page', () => {
+    const sections = [...corpus.map.matchAll(/^- (\S+) \|.*\n {2}Sections: (.+)$/gm)];
+    expect(sections.length).toBeGreaterThan(0);
+    for (const [, link, list] of sections) {
+      for (const section of list.split('; ')) {
+        expect(section, link).toMatch(/^#\S+$/);
+        expect(corpus.pages[link]?.markdown, `${link} ${section}`).toContain(`{${section}}`);
+      }
+    }
   });
 
   it('marks only captures that exist and labels that resolve', () => {
@@ -91,6 +103,16 @@ describe('the Ask AI corpus of the real docs', () => {
     expect(Object.keys(tables)).toContain('de');
     for (const table of Object.values(tables))
       for (const key of Object.keys(table)) expect(keys.has(key)).toBe(true);
+  });
+
+  it('puts the theme setting in the Appearance section', () => {
+    const page = readDocPages().find((doc) => doc.file.endsWith('settings/settings.md'));
+    if (!page) throw new Error('settings/settings.md not found');
+    const sections = pageSections('/settings/settings', 'Settings', pageMarkdown(page, ctx));
+    const theme = new RegExp(`^\\|\\s*${label('settings.theme')}\\s*\\|`, 'm');
+    const holders = sections.filter((section) => theme.test(section.text));
+    expect(holders).toHaveLength(1);
+    expect(holders[0]?.heading).toContain(label('settings.tabs.appearance'));
   });
 
   it('is the same on a second build', () => {

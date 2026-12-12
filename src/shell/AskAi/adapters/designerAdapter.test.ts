@@ -21,32 +21,43 @@ vi.mock('@/features/bin-designer/utils/designPreview', async (importOriginal) =>
   },
 }));
 
+const startup = vi.hoisted(() => ({ ended: new Set<() => void>(), over: false }));
+vi.mock('@/features/bin-designer/utils/designerStartup', () => ({
+  designerStartupOver: () => startup.over,
+  onDesignerStartupEnd: (listener: () => void) => {
+    startup.ended.add(listener);
+    return () => startup.ended.delete(listener);
+  },
+}));
+
 beforeEach(() => {
   controller.started = 0;
+  startup.ended.clear();
+  startup.over = false;
   resetAllStores();
 });
 
 describe('designerPlace', () => {
-  it('names the settings section on screen', () => {
-    expect(designerPlace(state({ activeCategory: 'interior' }))).toBe('app/designer/interior');
+  it('names the settings section on screen by its group id', () => {
+    for (const group of ['shape', 'top', 'interior', 'base', 'finishing'] as const) {
+      expect(designerPlace(state({ activeCategory: group }))).toBe(`app/designer/${group}`);
+    }
     expect(designerPlace(state({ activeCategory: 'selection' }))).toBe('app/designer/selection');
   });
 
   it('names the settings section below the desktop width, where the editor does not show', () => {
-    const open = { cutoutEditorOpen: true, activeCategory: 'features' } as const;
-    expect(designerPlace(state({ ...open, cutoutTarget: 'lid' }), false)).toBe(
-      'app/designer/features'
-    );
+    const open = { cutoutEditorOpen: true, activeCategory: 'top' } as const;
+    expect(designerPlace(state({ ...open, cutoutTarget: 'lid' }), false)).toBe('app/designer/top');
   });
 
   it('names the cutout editor and what it draws on, only where the page shows it', () => {
-    const open = { cutoutEditorOpen: true, activeCategory: 'features' } as const;
+    const open = { cutoutEditorOpen: true, activeCategory: 'top' } as const;
     expect(designerPlace(state({ ...open, cutoutTarget: 'bin' }, 'solid'))).toBe(
       'app/designer/cutouts'
     );
     expect(designerPlace(state({ ...open, cutoutTarget: 'lid' }))).toBe('app/designer/cutouts/lid');
     expect(designerPlace(state({ ...open, cutoutTarget: 'bin' }, 'standard'))).toBe(
-      'app/designer/features'
+      'app/designer/top'
     );
   });
 });
@@ -112,6 +123,65 @@ describe('the designer check', () => {
   });
 });
 
+describe('the designer situation', () => {
+  it('names a bin with pockets, a build that failed, and an item with no checks', () => {
+    const { situation } = designerAdapter;
+    // The shared reset leaves the designer store as the test before left it.
+    const first = useDesignerStore.getState();
+    const { params, generation } = first;
+    useDesignerStore.setState({
+      itemKind: 'bin',
+      wasmStatus: 'unloaded',
+      generation: { ...generation, status: 'idle' },
+      params: { ...params, base: { ...params.base, solid: false }, cutouts: [] },
+    });
+    const heard = vi.fn();
+    const stop = situation?.subscribe(heard);
+    expect(situation?.get()).toBe('default');
+    const pocket = {
+      id: 'a',
+      shape: 'rectangle' as const,
+      x: 10,
+      y: 10,
+      width: 20,
+      depth: 20,
+      cutDepth: 5,
+      rotation: 0,
+      cornerRadius: 0,
+      label: '',
+      groupId: null,
+    };
+    // The generator cuts pockets only into a solid body.
+    useDesignerStore.setState({
+      params: { ...params, base: { ...params.base, solid: false }, cutouts: [pocket] },
+    });
+    expect(heard).toHaveBeenCalled();
+    expect(situation?.get()).toBe('default');
+    useDesignerStore.getState().setParams({
+      style: 'solid',
+      base: { ...params.base, solid: true },
+      cutouts: [pocket],
+    });
+    expect(situation?.get()).toBe('pockets');
+    useDesignerStore.setState({
+      wasmStatus: 'error',
+      generation: { ...generation, status: 'error' },
+    });
+    expect(situation?.get()).toBe('pockets');
+    useDesignerStore.setState({ wasmStatus: 'ready' });
+    expect(situation?.get()).toBe('failed');
+    useDesignerStore.setState({ itemKind: 'toolRack' });
+    expect(situation?.get()).toBe('other');
+    stop?.();
+    useDesignerStore.setState({
+      itemKind: first.itemKind,
+      wasmStatus: first.wasmStatus,
+      generation: first.generation,
+      params: first.params,
+    });
+  });
+});
+
 describe('checkDesign', () => {
   it('finds nothing in the default bin, and a split for a bin past the print bed', () => {
     const params = useDesignerStore.getState().params;
@@ -136,7 +206,7 @@ describe('checkDesign', () => {
 
   it('names the setting that is out of range', () => {
     const params = useDesignerStore.getState().params;
-    expect(checkDesign({ ...params, width: 40 })).toContainEqual(
+    expect(checkDesign({ ...params, width: 60 })).toContainEqual(
       expect.objectContaining({ code: 'sizeOutOfRange', key: 'width' })
     );
   });
@@ -175,5 +245,86 @@ describe('the design preview', () => {
     designerAdapter.clearPreview?.();
     await designerAdapter.prepareChange?.({ id: 'x', name: 'other', input: {} });
     expect(controller.started).toBe(0);
+  });
+});
+
+describe('the wait for the designer to hold its design', () => {
+  it('ends at once when a design is open', async () => {
+    useDesignerStore.setState({ currentDesignId: 'd1' });
+    await expect(designerAdapter.settled?.()).resolves.toBeUndefined();
+  });
+
+  it('ends when the design that the designer loads at its start opens', async () => {
+    useDesignerStore.setState({ currentDesignId: null });
+    let settled = false;
+    const wait = designerAdapter.settled?.().then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    useDesignerStore.setState({ designName: 'Still loading' });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    useDesignerStore.setState({ currentDesignId: 'd1' });
+    await wait;
+    expect(settled).toBe(true);
+    expect(startup.ended.size).toBe(0);
+  });
+
+  it('ends when the startup load ends with no design, and waits for a load that is slow', async () => {
+    vi.useFakeTimers();
+    try {
+      useDesignerStore.setState({ currentDesignId: null });
+      let settled = false;
+      const wait = designerAdapter.settled?.().then(() => {
+        settled = true;
+      });
+      // A slow load still ends a preview when it lands, so the wait does not give up on it.
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(settled).toBe(false);
+      for (const end of startup.ended) end();
+      await wait;
+      expect(settled).toBe(true);
+      expect(startup.ended.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ends at once when the startup load ended with no design before the wait started', async () => {
+    vi.useFakeTimers();
+    try {
+      useDesignerStore.setState({ currentDesignId: null });
+      startup.over = true;
+      let settled = false;
+      void designerAdapter.settled?.().then(() => {
+        settled = true;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(settled).toBe(true);
+      expect(startup.ended.size).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ends by itself for a designer that never starts', async () => {
+    vi.useFakeTimers();
+    try {
+      useDesignerStore.setState({ currentDesignId: null });
+      let settled = false;
+      const wait = designerAdapter.settled?.().then(() => {
+        settled = true;
+      });
+      await vi.advanceTimersByTimeAsync(19_900);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(200);
+      await wait;
+      expect(settled).toBe(true);
+      expect(startup.ended.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -12,7 +12,7 @@ export const DESIGN_SCHEMA_VERSION = 2;
 /**
  * A PUT refused for naming things the account has not put on the server, which
  * the response lists as `missing`. Mirrors `MESH_MISSING_STATUS` in
- * api/lib/shared.ts.
+ * api/_lib/shared.ts.
  */
 export const MISSING_DEPENDENCY_STATUS = 424;
 
@@ -28,7 +28,14 @@ export const MISSING_DEPENDENCY_STATUS = 424;
  */
 export const PAYLOAD_KEY: Record<
   SyncKind,
-  'layout' | 'design' | 'baseplate' | 'designVersion' | 'folder' | 'cutoutItem' | 'cutoutFolder'
+  | 'layout'
+  | 'design'
+  | 'baseplate'
+  | 'designVersion'
+  | 'folder'
+  | 'cutoutItem'
+  | 'cutoutFolder'
+  | 'settings'
 > = {
   layouts: 'layout',
   designs: 'design',
@@ -37,6 +44,7 @@ export const PAYLOAD_KEY: Record<
   folders: 'folder',
   cutoutItems: 'cutoutItem',
   cutoutFolders: 'cutoutFolder',
+  settings: 'settings',
 };
 
 export function syncPutBody(

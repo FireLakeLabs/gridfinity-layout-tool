@@ -7,7 +7,9 @@
  * Registry is updated whenever the Bin Designer saves or deletes a design.
  */
 
-import type { DesignId, DesignSlantFacts } from '@/core/types';
+import type { DesignId, DesignSlantFacts, DesignSplitGridFacts } from '@/core/types';
+import { binFootFacts, type SplitFootCellsParams } from '@/shared/utils/splitFootCells';
+import { isSplitMode, type SplitMode } from '@/shared/utils/splitPositions';
 import { CONSTRAINTS } from '@/core/constants';
 import type { ItemEnvelope, ItemKind } from '@/shared/types/item';
 import type { AssemblyStructure } from '@/shared/types/assembly';
@@ -152,6 +154,15 @@ export interface CustomBinRef {
    * bin larger than the bed whole, as the export does. Absent = it splits.
    */
   readonly splitToFitBed?: false;
+  /**
+   * The foot facts the layout needs to cut a placed bin along grid lines where
+   * the export does. Written for every parametric design, whatever its mode,
+   * because the app default can turn grid lines on after the save. Absent on an
+   * entry saved before the field: such a bin cuts equal pieces.
+   */
+  readonly splitGrid?: DesignSplitGridFacts;
+  /** The design's own split mode. Absent = it follows the app default. */
+  readonly splitMode?: SplitMode;
   /** ISO timestamp of last update */
   readonly updatedAt: string;
 }
@@ -279,9 +290,13 @@ export function registryOverhangFields(
  * entry when a re-save turned splitting back on.
  */
 export function registrySplitFields(
-  params: Pick<BinParams, 'splitToFitBed'>
-): Pick<CustomBinRef, 'splitToFitBed'> {
-  return { splitToFitBed: params.splitToFitBed === false ? false : undefined };
+  params: SplitFootCellsParams & Pick<BinParams, 'splitToFitBed'>
+): Pick<CustomBinRef, 'splitToFitBed' | 'splitGrid' | 'splitMode'> {
+  return {
+    splitToFitBed: params.splitToFitBed === false ? false : undefined,
+    splitGrid: binFootFacts(params),
+    splitMode: params.splitMode,
+  };
 }
 
 /**
@@ -404,6 +419,8 @@ function parseEntry(raw: unknown): CustomBinRef | null {
     overhangMm,
     slant,
     splitToFitBed,
+    splitGrid,
+    splitMode,
   } = raw as Record<string, unknown>;
   if (
     typeof id !== 'string' ||
@@ -450,6 +467,11 @@ function parseEntry(raw: unknown): CustomBinRef | null {
     ...(typeof hasLip === 'boolean' ? { hasLip } : {}),
     ...(splitToFitBed === false ? { splitToFitBed } : {}),
     ...(() => {
+      const facts = parseSplitGridFacts(splitGrid);
+      return facts ? { splitGrid: facts } : {};
+    })(),
+    ...(isSplitMode(splitMode) ? { splitMode } : {}),
+    ...(() => {
       if (typeof overhangMm !== 'object' || overhangMm === null) return {};
       const o = overhangMm as Record<string, unknown>;
       const side = (v: unknown): number =>
@@ -488,6 +510,22 @@ function parseEntry(raw: unknown): CustomBinRef | null {
     })(),
     updatedAt,
   };
+}
+
+/** All four facts or none: a partial set could not place the cuts. */
+function parseSplitGridFacts(raw: unknown): DesignSplitGridFacts | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const { halfSockets, latticeX, latticeY, solid } = raw as Record<string, unknown>;
+  const lattice = (v: unknown): v is 'grid' | 'half' => v === 'grid' || v === 'half';
+  if (
+    typeof halfSockets !== 'boolean' ||
+    !lattice(latticeX) ||
+    !lattice(latticeY) ||
+    typeof solid !== 'boolean'
+  ) {
+    return undefined;
+  }
+  return { halfSockets, latticeX, latticeY, solid };
 }
 
 function parseSlantFacts(raw: unknown): DesignSlantFacts | undefined {
@@ -607,6 +645,12 @@ function withCarriedFields(next: CustomBinRef, prev: CustomBinRef): CustomBinRef
     ...(!('splitToFitBed' in next) && prev.splitToFitBed !== undefined
       ? { splitToFitBed: prev.splitToFitBed }
       : {}),
+    ...(!('splitGrid' in next) && prev.splitGrid !== undefined
+      ? { splitGrid: prev.splitGrid }
+      : {}),
+    ...(!('splitMode' in next) && prev.splitMode !== undefined
+      ? { splitMode: prev.splitMode }
+      : {}),
   };
 }
 
@@ -650,6 +694,8 @@ function withFreshSlant(ref: CustomBinRef, params: BinParams): CustomBinRef {
     slant: _stale,
     lowProfileRiseDeltaMm: _staleDelta,
     splitToFitBed: _staleSplit,
+    splitGrid: _staleSplitGrid,
+    splitMode: _staleSplitMode,
     ...rest
   } = ref;
   return {
@@ -661,6 +707,8 @@ function withFreshSlant(ref: CustomBinRef, params: BinParams): CustomBinRef {
     ...registryHeightFields(params),
     ...(slant ? { slant } : {}),
     ...(params.splitToFitBed === false ? { splitToFitBed: false } : {}),
+    splitGrid: binFootFacts(params),
+    ...(params.splitMode ? { splitMode: params.splitMode } : {}),
   };
 }
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { PLAN_LINK_VERSION, planLayoutInput, runPlanLayout } from '../../api/lib/agent/index.js';
-import type { PlanView } from '../../api/lib/agent/index.js';
-import type { AskCorpus } from '../../api/lib/docsAsk/corpus.js';
-import { DISCUSSIONS_URL } from '../../api/lib/docsAsk/prompt.js';
+import { PLAN_LINK_VERSION, planLayoutInput, runPlanLayout } from '../../api/_lib/agent/index.js';
+import type { PlanView } from '../../api/_lib/agent/index.js';
+import type { AskCorpus } from '../../api/_lib/docsAsk/corpus.js';
+import { DISCUSSIONS_URL } from '../../api/_lib/docsAsk/prompt.js';
 import { checkAnswer, checkPlans, docsPage } from './checks';
 import type { OpenDrawer } from './checks';
 import { GOLDEN } from './golden';
@@ -98,7 +98,7 @@ describe('the golden set', () => {
         // The chat condenses part way, after more turns than compaction keeps.
         expect(c.compactAfter, c.id).toBeGreaterThan(4);
         expect(c.turns.length, c.id).toBeGreaterThan(c.compactAfter ?? Infinity);
-      } else {
+      } else if (c.group !== 'care') {
         expect(c.turns.length).toBe(c.group === 'followup' ? 2 : 1);
       }
       // An app door case is in the app, at a place that the context names.
@@ -115,6 +115,12 @@ describe('the golden set', () => {
       expect(c.reader?.open, c.id).toBeDefined();
       expect(c.reader?.changes, c.id).toBeDefined();
     }
+  });
+
+  it('has a care case for each rule, and a quiet case only after an earlier turn', () => {
+    const care = GOLDEN.filter((g) => g.group === 'care');
+    expect(care.map((c) => c.id)).toEqual(['CR01', 'CR02', 'CR03', 'CR04']);
+    for (const c of GOLDEN.filter((g) => g.quiet)) expect(c.turns.length, c.id).toBeGreaterThan(1);
   });
 
   it('names the drawer that each drawer case must end with', () => {

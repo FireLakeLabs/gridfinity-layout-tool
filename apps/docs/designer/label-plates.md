@@ -12,7 +12,7 @@ sources:
   - src/features/bin-designer/hooks/useLabelPlateExport.ts
   - src/features/bin-designer/components/CutoutWorkspace/CutoutSocketControls.tsx
   - src/features/bin-designer/components/CutoutWorkspace/CutoutPlateSettings.tsx
-  - src/features/bin-designer/components/panel/WallsSection/WallSurfaceSection.tsx
+  - src/features/bin-designer/components/panel/WallsSection/LabelSlotsSection.tsx
   - src/features/bin-designer/components/ExportDialog/ExportDialog.tsx
 ---
 
@@ -65,7 +65,7 @@ The plate text follows the <Ui k="binDesigner.type.heading" /> section and its f
 
 - An emboss finish gives raised letters.
 - A flat finish gives letters level with the plate.
-- Every other finish cuts the letters into the plate.
+- Every other finish cuts the letters into the plate. <Ui k="binDesigner.textMode.through-cut" /> also cuts them in, and never through the plate.
 
 See [Labels and text](./labels-and-text) to change the font and the finish.
 

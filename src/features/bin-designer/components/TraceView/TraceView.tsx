@@ -8,6 +8,8 @@ import { ScalePanel } from './ScalePanel';
 import { ToolsPanel } from './ToolsPanel';
 import { OutlineCleanupControls } from '../OutlineCleanup/OutlineCleanupControls';
 import { NO_CLEANUP } from '@/shared/outlineCleanup';
+import { AskAiScanButton } from '@/shared/scanReview/components/AskAiScanButton';
+import { reviewedScan } from '@/shared/scanReview/reviewedScan';
 import {
   ServerTraceLayer,
   ServerTraceStatus,
@@ -25,6 +27,8 @@ export interface TraceViewProps {
   readonly onTraced: (svg: string) => void;
   /** A photo dropped or pasted on the editor, loaded on open. */
   readonly initialPhoto?: File | null;
+  /** Closes the scan after Ask AI took it. The way to Ask AI shows only with it. */
+  readonly onAskedAi?: () => void;
 }
 
 const isImage = (file: File): boolean => file.type.startsWith('image/') || hasHeicName(file.name);
@@ -77,7 +81,7 @@ function DropZone({
  * from what is in frame or by hand, find and fix the tools, and add them.
  * Runs the phone's pipeline and hands back the same SVG it uploads.
  */
-export function TraceView({ open, onClose, onTraced, initialPhoto }: TraceViewProps) {
+export function TraceView({ open, onClose, onTraced, initialPhoto, onAskedAi }: TraceViewProps) {
   const t = useTranslation();
   const session = useTraceSession();
   // The listed tool the reader points at, which the photo draws with its size.
@@ -150,50 +154,60 @@ export function TraceView({ open, onClose, onTraced, initialPhoto }: TraceViewPr
     >
       <Dialog.Header title={t('binDesigner.cutouts.traceView.title')} bordered />
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <div
-          className="relative min-h-[50vh] min-w-0 flex-1 bg-surface"
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            choose(e.dataTransfer.files[0]);
-          }}
-        >
-          {session.loading ? (
-            <div className="flex h-full flex-col items-center justify-center gap-3 text-content-secondary">
-              <Spinner size="md" />
-              <p className="text-sm">{t('scan.processing')}</p>
-            </div>
-          ) : photo && scene ? (
-            <TraceCanvas
-              key={photo.url}
-              photo={photo}
-              scene={scene}
-              shapes={session.shapes}
-              side={session.fromServer ? 'server' : 'device'}
-              keepHoles={session.keepHoles}
-              mode={mode}
-              region={session.region}
-              marks={marks}
-              busy={session.working}
-              canRefine={session.canRefine}
-              onTap={session.tap}
-              onRegion={(region) => {
-                setMode('tap');
-                session.setRegion(region);
-              }}
-              onMarks={setMarks}
-              pointed={pointed}
-              overlay={
-                <ServerTraceLayer
-                  width={photo.image.width}
-                  height={photo.image.height}
-                  state={session.sharpen}
-                />
-              }
-            />
-          ) : (
-            <DropZone onChoose={pick} serverUpload={serverUpload} />
-          )}
+        <div className="flex min-h-[50vh] min-w-0 flex-1 flex-col">
+          <div
+            className="relative min-h-0 min-w-0 flex-1 bg-surface"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              choose(e.dataTransfer.files[0]);
+            }}
+          >
+            {session.loading ? (
+              <div className="flex h-full flex-col items-center justify-center gap-3 text-content-secondary">
+                <Spinner size="md" />
+                <p className="text-sm">{t('scan.processing')}</p>
+              </div>
+            ) : photo && scene ? (
+              <TraceCanvas
+                key={photo.url}
+                photo={photo}
+                scene={scene}
+                shapes={session.shapes}
+                side={session.fromServer ? 'server' : 'device'}
+                keepHoles={session.keepHoles}
+                mode={mode}
+                region={session.region}
+                marks={marks}
+                busy={session.working}
+                canRefine={session.canRefine}
+                onTap={session.tap}
+                onRegion={(region) => {
+                  setMode('tap');
+                  session.setRegion(region);
+                }}
+                onMarks={setMarks}
+                pointed={pointed}
+                overlay={
+                  <ServerTraceLayer
+                    width={photo.image.width}
+                    height={photo.image.height}
+                    state={session.sharpen}
+                  />
+                }
+              />
+            ) : (
+              <DropZone onChoose={pick} serverUpload={serverUpload} />
+            )}
+            {session.failed && (
+              <p
+                role="alert"
+                className="absolute inset-x-4 top-4 rounded-lg border border-warning bg-warning-muted px-3 py-2 text-sm text-warning"
+              >
+                {t('scan.error.decode')}
+              </p>
+            )}
+          </div>
           {photo && scene && !session.loading && (
             <ServerTraceStatus
               state={session.sharpen}
@@ -204,16 +218,8 @@ export function TraceView({ open, onClose, onTraced, initialPhoto }: TraceViewPr
               onOffer={session.answerOffer}
               onKeep={session.keepDevice}
               onRetry={session.retrySharpen}
-              className="absolute left-3 top-3"
+              onAsk={session.askSharpen}
             />
-          )}
-          {session.failed && (
-            <p
-              role="alert"
-              className="absolute inset-x-4 top-4 rounded-lg border border-warning bg-warning-muted px-3 py-2 text-sm text-warning"
-            >
-              {t('scan.error.decode')}
-            </p>
           )}
         </div>
 
@@ -329,6 +335,13 @@ export function TraceView({ open, onClose, onTraced, initialPhoto }: TraceViewPr
         <Button type="button" variant="ghost" onClick={onClose}>
           {t('common.cancel')}
         </Button>
+        {onAskedAi && (
+          <AskAiScanButton
+            scan={() => (photo && scene ? reviewedScan(photo.canvas, scene, session.shapes) : null)}
+            onAsked={onAskedAi}
+            disabled={busy || mode !== 'tap' || count === 0}
+          />
+        )}
         <TraceExportMenu
           tools={mode === 'tap' ? session.exportTools : null}
           source="trace_view"

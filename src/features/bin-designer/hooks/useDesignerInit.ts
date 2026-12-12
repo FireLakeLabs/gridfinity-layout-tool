@@ -20,6 +20,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { designId } from '@/core/types';
 import { isOk } from '@/core/result';
 import {
   initializeDesigner,
@@ -41,6 +42,7 @@ import {
   registryKnifeRestFields,
 } from '../store/customBinRegistry';
 import { isBinDesign } from '../utils/designKind';
+import { designerStartupEnded, designerStartupReset } from '../utils/designerStartup';
 import type { BinParams, DesignerState, SavedDesign } from '../types';
 
 /**
@@ -124,6 +126,16 @@ export function useDesignerInit(): DesignerInit {
     [loadDesign]
   );
 
+  // The next designer has its own startup load, so the end of this one stops with it.
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+      designerStartupReset();
+    };
+  }, []);
+
   useEffect(() => {
     // Skip if URL has a design ID - useDesignerUrlSync will handle it
     if (designIdFromUrl) {
@@ -163,12 +175,17 @@ export function useDesignerInit(): DesignerInit {
         initInProgress.current = false;
         return;
       }
+      const startup = !hasInitialized.current;
 
       if (!hasInitialized.current) {
         // First load - try to restore previous session or create new
         const result = await initializeDesigner();
         if (isOk(result)) {
-          openDesign(result.value);
+          // A design that opened during a slow load, such as one from a link, stays,
+          // and stays the remembered one: the load can have named another.
+          const opened = useDesignerStore.getState().currentDesignId;
+          if (opened === null) openDesign(result.value);
+          else setActiveDesignId(designId(opened));
         } else if (getActiveDesignId() !== null) {
           // initializeDesigner clears the ID only when the design can never
           // open, so an ID that is still set names a design that did not open.
@@ -191,6 +208,7 @@ export function useDesignerInit(): DesignerInit {
       }
       hasInitialized.current = true;
       initInProgress.current = false;
+      if (startup && open.current) designerStartupEnded();
     };
 
     void doInit();

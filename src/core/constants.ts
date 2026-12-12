@@ -127,6 +127,14 @@ export interface BedCapacity {
    * own size, so nothing cuts it. See {@link keepWholeCapacity}.
    */
   readonly keptWhole?: { readonly width: number; readonly depth: number };
+  /** Set with `keptWhole` when a slant keeps the bin whole, whatever its design's switch says. */
+  readonly slanted?: true;
+  /**
+   * The pieces a cut bin is split into, in grid units across the drawer: widths
+   * from the left, depths from the front. Set for a placed bin that is cut, so
+   * every surface draws the partition the export cuts, grid lines included.
+   */
+  readonly pieces?: { readonly widths: readonly number[]; readonly depths: readonly number[] };
 }
 
 /** How far a bin's body reaches past its footprint across each axis, in mm. */
@@ -417,6 +425,9 @@ export interface LayoutSettings {
   /** Custom default categories. null means use DEFAULT_CATEGORIES. */
   defaultCategories: Category[] | null;
 }
+
+/** The height of a new layer, in height units, where no device setting is at hand. */
+export const DEFAULT_LAYER_HEIGHT = 3;
 
 export const createLayoutWithSettings = (settings: LayoutSettings): Layout => {
   // Use custom categories if set, otherwise fall back to app defaults

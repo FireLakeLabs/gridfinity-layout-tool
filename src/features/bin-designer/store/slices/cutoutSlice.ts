@@ -30,10 +30,9 @@ import {
   setsWithParts,
 } from '../../utils/toolSetMembership';
 import { mapPathRings, translatePathPoints } from '../../utils/pathTransforms';
+import { withFingerCut } from '../../utils/fingerAccessStep';
 import {
-  canNestDeeper,
   groupChain,
-  insertGroupAt,
   parentGroups,
   remapGroupChain,
   sameChain,
@@ -59,6 +58,7 @@ import {
 } from './cutoutSliceHelpers';
 import type { Set } from './cutoutSliceHelpers';
 import { createCutoutGroupActions } from './cutoutGroupActions';
+import { createCutoutMeshActions } from '@/features/bin-designer/store/slices/cutoutMeshActions';
 export { remainingCutoutCapacity } from './cutoutSliceHelpers';
 
 export function createCutoutSlice(rawSet: Set) {
@@ -313,36 +313,19 @@ export function createCutoutSlice(rawSet: Set) {
       return added;
     },
 
-    /**
-     * Add a finger cut beside `pocketId`, bound to the pocket in a new
-     * arrange-only container so the two move, align and arrange as one. A
-     * container leaves every boolean op as it was, which a boolean group would
-     * not. The binding is skipped, and the cut added loose, when the pocket's
-     * ancestry is already as deep as a chain can go.
-     */
     addFingerAccess: (pocketId: string, finger: Cutout): boolean => {
       let added = false;
       set((state) => {
         if (remainingCapacity(state) < 1) return;
         const owner = cutoutOwner(state);
-        const pocket = owner.cutouts.find((c) => c.id === pocketId);
-        if (!pocket) return;
-        pushHistoryEntry(state);
-        const chain = parentGroups(pocket);
-        const placed = withTopZIndex(state, withGroupChain(finger, chain, false));
-        const unit = new Set(
-          pocket.groupId === null
-            ? [pocket.id]
-            : owner.cutouts.filter((c) => c.groupId === pocket.groupId).map((c) => c.id)
+        const next = withFingerCut(
+          owner.cutouts,
+          pocketId,
+          withTopZIndex(state, finger),
+          generateLayoutId()
         );
-        unit.add(placed.id);
-        let next = [...owner.cutouts, placed];
-        if (canNestDeeper(next.filter((c) => unit.has(c.id)))) {
-          const containerId = generateLayoutId();
-          next = next.map((c) =>
-            unit.has(c.id) ? insertGroupAt(c, containerId, chain.length) : c
-          );
-        }
+        if (next === null) return;
+        pushHistoryEntry(state);
         owner.cutouts = next;
         added = true;
       });
@@ -354,27 +337,6 @@ export function createCutoutSlice(rawSet: Set) {
      * entry, so undo removes both). No-ops when the asset would take the
      * design past its triangle budget; callers surface that before invoking.
      */
-    addMeshCutout: (cutout: Cutout, asset: MeshAssetEntry) => {
-      const meshId = cutout.meshId;
-      if (cutout.shape !== 'mesh' || meshId === undefined) return;
-      set((state) => {
-        const existing = state.params.meshAssets ?? {};
-        const next = { ...existing, [meshId]: asset };
-        if (meshTrianglesTotal(next) > MAX_MESH_TRIANGLES_PER_DESIGN) return;
-        pushHistoryEntry(state);
-        state.params.meshAssets = next;
-        // The bin's array regardless of the editor target: a lid cutout cannot be
-        // a mesh imprint, and `gcMeshAssets` counts references there. The z-index
-        // has to rank against that same array, or the imprint lands on the lid's
-        // next layer instead of the bin's.
-        const placed =
-          cutout.zIndex !== undefined
-            ? cutout
-            : { ...cutout, zIndex: nextTopZIndexIn(state.params.cutouts) };
-        state.params.cutouts = [...state.params.cutouts, placed];
-      });
-    },
-
     addLibraryCutouts: (
       cutouts: readonly Cutout[],
       meshAssets: Readonly<Record<string, MeshAssetEntry>>,
@@ -688,5 +650,6 @@ export function createCutoutSlice(rawSet: Set) {
       return merged;
     },
     ...createCutoutGroupActions(set),
+    ...createCutoutMeshActions(set),
   };
 }

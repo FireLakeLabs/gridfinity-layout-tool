@@ -11,13 +11,13 @@ const mocks = vi.hoisted(() => ({
   sendAskFeedback: vi.fn(),
 }));
 
-vi.mock('./lib/rateLimit.js', () => ({
+vi.mock('./_lib/rateLimit.js', () => ({
   checkRateLimit: mocks.checkRateLimit,
   getRedis: mocks.getRedis,
   getClientIP: () => '203.0.113.1',
 }));
 
-vi.mock('./lib/docsAsk/traces.js', () => ({
+vi.mock('./_lib/docsAsk/traces.js', () => ({
   sendAskFeedback: mocks.sendAskFeedback,
   sendAskTrace: vi.fn(),
 }));
@@ -99,10 +99,11 @@ describe('docs-ask', () => {
   it('reports resting once the day reaches the cap', async () => {
     vi.stubEnv('DOCS_ASSISTANT_DAILY_CAP_USD', '5');
     mocks.getRedis.mockReturnValue({ get: vi.fn().mockResolvedValue('5.01') });
-    expect((await handle('GET'))._body).toEqual({ enabled: true, resting: true });
+    const back = expect.stringMatching(/^\d{4}-\d\d-\d\dT00:00:00\.000Z$/) as unknown;
+    expect((await handle('GET'))._body).toEqual({ enabled: true, resting: true, backAt: back });
     const res = await handle('POST', question);
     expect(res._status).toBe(429);
-    expect(res._body).toMatchObject({ code: 'RESTING' });
+    expect(res._body).toMatchObject({ code: 'RESTING', backAt: back });
   });
 
   it('refuses another site', async () => {
@@ -172,8 +173,51 @@ describe('docs-ask', () => {
     expect(mocks.sendAskFeedback).toHaveBeenCalledWith(
       'abc12345-tab',
       '3f2b8c1e-5d4a-4c3b-9a2e-1f0e9d8c7b6a',
-      -1
+      -1,
+      {}
     );
+  });
+
+  it('takes a reason and a note with a thumbs down only, and trims the note', async () => {
+    const thumb = {
+      op: 'feedback',
+      sessionId: 'abc12345-tab',
+      traceId: '3f2b8c1e-5d4a-4c3b-9a2e-1f0e9d8c7b6a',
+      value: -1,
+      analytics: true,
+    };
+    const detail = { ...thumb, reason: 'not_asked', note: '  It added one bin, not two.  ' };
+    expect((await handle('POST', { ...detail, analytics: false }))._status).toBe(204);
+    expect(mocks.sendAskFeedback).not.toHaveBeenCalled();
+    expect((await handle('POST', detail))._status).toBe(204);
+    expect(mocks.sendAskFeedback).toHaveBeenLastCalledWith(
+      'abc12345-tab',
+      '3f2b8c1e-5d4a-4c3b-9a2e-1f0e9d8c7b6a',
+      -1,
+      { reason: 'not_asked', note: 'It added one bin, not two.' }
+    );
+    // A note is cleaned as each other text is: no control bytes reach the trace.
+    const dirty = { ...thumb, note: 'One\u0000 bin,\u0007 not two.' };
+    expect((await handle('POST', dirty))._status).toBe(204);
+    expect(mocks.sendAskFeedback).toHaveBeenLastCalledWith(thumb.sessionId, thumb.traceId, -1, {
+      note: 'One bin, not two.',
+    });
+    expect((await handle('POST', { ...thumb, note: '   ' }))._status).toBe(204);
+    expect(mocks.sendAskFeedback).toHaveBeenLastCalledWith(
+      'abc12345-tab',
+      '3f2b8c1e-5d4a-4c3b-9a2e-1f0e9d8c7b6a',
+      -1,
+      { note: '' }
+    );
+    for (const bad of [
+      { ...detail, value: 1 },
+      { ...detail, reason: 'rude' },
+      { ...detail, note: 'x'.repeat(281) },
+      { ...detail, note: 7 },
+    ]) {
+      expect((await handle('POST', bad))._status).toBe(400);
+    }
+    expect(mocks.sendAskFeedback).toHaveBeenCalledTimes(3);
   });
 
   it('gives the app door its own switch, cap and limit', async () => {
@@ -190,6 +234,7 @@ describe('docs-ask', () => {
     expect((await handle('GET', undefined, {}, { door: 'app' }))._body).toEqual({
       enabled: true,
       resting: true,
+      backAt: expect.stringMatching(/T00:00:00\.000Z$/) as unknown,
     });
     expect((await handle('GET'))._body).toEqual({ enabled: true, resting: false });
     // A thumb from the app passes the app switch, with the docs switch off.
@@ -296,7 +341,11 @@ describe('docs-ask', () => {
       mocks.getRedis.mockReturnValue({ get });
       expect(
         (await handle('GET', undefined, cookie('staff-token'), { door: 'app' }))._body
-      ).toEqual({ enabled: true, resting: true });
+      ).toEqual({
+        enabled: true,
+        resting: true,
+        backAt: expect.stringMatching(/T00:00:00\.000Z$/) as unknown,
+      });
     });
   });
 });

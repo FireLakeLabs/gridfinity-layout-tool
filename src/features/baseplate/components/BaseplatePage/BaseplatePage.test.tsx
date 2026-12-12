@@ -2,6 +2,7 @@ import { describe, it, expect, vi, onTestFinished } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { useHistoryStore } from '@/core/cqrs/undo/historyStore';
+import { PHONE_ACTIONS, REDO_GIVES_WAY } from '@/shared/utils/phoneHeader';
 import { BaseplatePage } from './BaseplatePage';
 import { DEFAULT_BASEPLATE_PARAMS } from '@/core/baseplateDefaults';
 import { useBaseplatePageStore } from '../../store/baseplatePageStore';
@@ -12,7 +13,14 @@ import type { ShapeEditorSlot } from '../../types/shapeEditor';
 vi.mock('@/i18n', async () => await import('@/test/mocks/i18nEcho'));
 
 // Mock responsive hook
-const mocks = vi.hoisted(() => ({
+interface Screen {
+  isDesktop: boolean;
+  isLandscape: boolean;
+  isMobile: boolean;
+  isTablet: boolean;
+  viewportWidth?: number;
+}
+const mocks = vi.hoisted((): { responsive: Screen } => ({
   responsive: { isDesktop: true, isLandscape: false, isMobile: false, isTablet: false },
 }));
 vi.mock('@/shared/hooks/useResponsive', () => ({
@@ -94,10 +102,24 @@ vi.mock('@/shared/components/ToolSwitcher', () => ({
 
 // Mock HeaderSupportLinks to avoid deep dependency tree (LanguageSelector, analytics, etc.)
 vi.mock('@/shared/components/HeaderSupportLinks', () => ({
-  HeaderSupportLinks: (props: { compact?: boolean; leadingItems?: ReactNode }) => (
-    <div data-testid="header-support-links" data-compact={String(props.compact ?? false)}>
-      {props.leadingItems && <div data-testid="header-menu-leading">{props.leadingItems}</div>}
-    </div>
+  HeaderSupportLinks: (props: {
+    compact?: boolean;
+    keepKofi?: boolean;
+    showLanguage?: boolean;
+    leadingItems?: ReactNode;
+    askAi?: ReactNode;
+  }) => (
+    <>
+      {props.askAi}
+      <div
+        data-testid="header-support-links"
+        data-compact={String(props.compact ?? false)}
+        data-keep-kofi={String(props.keepKofi ?? false)}
+        data-show-language={String(props.showLanguage ?? true)}
+      >
+        {props.leadingItems && <div data-testid="header-menu-leading">{props.leadingItems}</div>}
+      </div>
+    </>
   ),
 }));
 
@@ -163,6 +185,14 @@ describe('BaseplatePage', () => {
     expect(screen.getByTestId('header-support-links')).toHaveAttribute('data-compact', 'false');
   });
 
+  it('folds the support links on a narrow desktop, with Ko-fi kept beside the menu', () => {
+    mocks.responsive = { ...mocks.responsive, viewportWidth: 1024 };
+    render(<BaseplatePage />);
+    const links = screen.getByTestId('header-support-links');
+    expect(links).toHaveAttribute('data-compact', 'true');
+    expect(links).toHaveAttribute('data-keep-kofi', 'true');
+  });
+
   it.each([
     ['phone', { isDesktop: false, isLandscape: false, isMobile: true, isTablet: false }],
     ['tablet', { isDesktop: false, isLandscape: false, isMobile: false, isTablet: true }],
@@ -189,6 +219,36 @@ describe('BaseplatePage', () => {
     expect(screen.getByTestId('header-menu-leading')).toContainElement(
       screen.getByTestId('baseplate-menu-items')
     );
+  });
+
+  it.each([
+    ['phone', { isDesktop: false, isLandscape: false, isMobile: true, isTablet: false }, 'false'],
+    ['tablet', { isDesktop: false, isLandscape: false, isMobile: false, isTablet: true }, 'true'],
+    ['desktop', { isDesktop: true, isLandscape: false, isMobile: false, isTablet: false }, 'true'],
+  ])(
+    'keeps the language switch out of the bar on a phone only (%s)',
+    (_width, responsive, shows) => {
+      mocks.responsive = responsive;
+      render(<BaseplatePage />);
+      expect(screen.getByTestId('header-support-links')).toHaveAttribute(
+        'data-show-language',
+        shows
+      );
+    }
+  );
+
+  it('shows Undo at each phone width, and lets Redo give way to Ask AI on the narrowest', () => {
+    mocks.responsive = { isDesktop: false, isLandscape: false, isMobile: true, isTablet: false };
+    render(<BaseplatePage AskAiButton={() => <button type="button">Ask AI</button>} />);
+    const undo = screen.getByRole('button', { name: 'header.undo' });
+    const redo = screen.getByRole('button', { name: 'header.redo' });
+    expect(undo).not.toHaveClass('hidden');
+    expect(undo).not.toHaveClass(REDO_GIVES_WAY);
+    expect(redo).not.toHaveClass('hidden');
+    expect(redo).toHaveClass(REDO_GIVES_WAY);
+    let row = redo.parentElement;
+    while (row && !row.classList.contains(PHONE_ACTIONS)) row = row.parentElement;
+    expect(row).toContainElement(screen.getByRole('button', { name: 'Ask AI' }));
   });
 
   it('shows tool labels only from xl on desktop, like the other headers', () => {

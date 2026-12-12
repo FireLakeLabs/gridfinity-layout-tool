@@ -7,6 +7,7 @@ import type {
   PreparedCall,
   RequestAnswer,
 } from '@/agent/client/session';
+import type { CompactEnd } from '@/agent/client/sessionTypes';
 import { readerSettings } from './consent';
 import { forgetReadsForChat } from './readsConsent';
 import { ASK_AI_PUBLIC, DOCKED_CLASS, DOCK_QUERY, OFF_KEY, PREVIEW_KEY } from './flags';
@@ -20,7 +21,10 @@ const CHAT_KEY = 'gridfinity-docs:ask-ai';
 const NOTICES: Readonly<Record<NoticeCode, string>> = {
   refusal: 'Ask AI cannot answer this question. Ask it in another way, or search the docs.',
   truncated: 'The answer stopped before its end. Ask again for a shorter answer.',
+  unfinished: 'Ask AI stopped before it wrote an answer. Ask for one change at a time.',
   resting: 'Ask AI is off until tomorrow. You can still search the docs.',
+  // Only the app door limits one reader's questions.
+  dailyLimit: 'You reached your limit of questions for today. You can still search the docs.',
   rateLimited: 'You asked many questions in the last hour. Try again later.',
   tooLong: 'This chat is too long. Start a new chat.',
   busy: 'Ask AI is busy. Try again in a minute.',
@@ -199,7 +203,8 @@ export const newChat = (): void => {
   forgetReadsForChat();
   chat.newChat();
 };
-export const compact = (focus?: string): Promise<boolean> => chat.compact(focus);
+export const compact = (focus?: string): Promise<CompactEnd> => chat.compact(focus);
 export const canCompact = (): boolean => chat.canCompact();
-export const sendFeedback = (target: Exchange, value: 1 | -1): void =>
-  chat.sendFeedback(target, value);
+export const sendFeedback = (target: Exchange, value: 1 | -1): void => {
+  void chat.sendFeedback(target, value);
+};

@@ -1,6 +1,8 @@
 import type { SaveStatus } from '@/shared/types/saveStatus';
 import type { MeshAssetEntry } from '@/shared/generation/meshAsset';
 import type { MeasurePoint } from '@/features/bin-designer/utils/measure3d';
+import type { MeshOutlineFailure, MeshToPath } from '@/features/bin-designer/types/meshOutline';
+import type { Result, Unit } from '@/core/result';
 import type { CellMask } from '@/shared/utils/cellMask';
 import type { LabelPlateIconId } from '@/shared/constants/labelPlates';
 import type { ItemEnvelope, ItemKind, ItemStructure } from '@/shared/types/item';
@@ -294,8 +296,9 @@ export interface DesignerState {
   setWallTextFace: (side: WallTextSide, face: WallTextFace) => void;
   /** Anchor for inside-facing wall text, written onto `insideStyle`. */
   setInsideTextAnchor: (anchor: TextAnchor) => void;
+  /** Style for the four walls, written to `allWallsStyle`. Lid and floor text keep theirs. */
   setSurfaceTextStyle: (overrides: TextStyleOverride | null) => void;
-  /** Anchor for every surface, written onto the shared surface style. */
+  /** Anchor for the four walls, written onto `allWallsStyle`. */
   setSurfaceTextAnchor: (anchor: TextAnchor) => void;
   setLidTextStyle: (overrides: TextStyleOverride | null) => void;
   setLidTextRotation: (rotation: TextQuarterTurn) => void;
@@ -343,6 +346,8 @@ export interface DesignerState {
   setCutoutsLibraryItem: (ids: readonly string[], itemId: string) => void;
   removeCutout: (id: string) => void;
   updateCutout: (id: string, updates: Partial<Cutout>) => void;
+  /** Replace an STL imprint with a path pocket of its silhouette, in one undo step. */
+  convertMeshToOutline: (id: string, toPath: MeshToPath) => Result<Unit, MeshOutlineFailure>;
   /** Split a pocket into two depths along a line, or remove its split with null. */
   setCutoutSplit: (id: string, split: CutoutSplit | null) => void;
   clearCutouts: () => void;

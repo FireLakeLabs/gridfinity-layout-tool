@@ -8,9 +8,7 @@
  */
 
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import type { RefObject } from 'react';
-import { Dialog, Button, Spinner } from '@/design-system';
-import { ArrowLeftIcon } from '@/design-system/Icon';
+import { Dialog, Button } from '@/design-system';
 import { useTranslation } from '@/i18n';
 import { useToastStore } from '@/core/store/toast';
 import { trackEvent } from '@/shared/analytics/posthog';
@@ -27,10 +25,11 @@ import {
   scaleTargetMm,
   type ParsedScan,
 } from './scanIngest';
+import { ScanLandingPreview } from './ScanLandingPreview';
 import { ScanScaleField } from './ScanScaleField';
 import { useScanImport } from './useScanImport';
-import { useScanSession, type ScanSessionState } from './useScanSession';
-import { ScanQrCode } from './ScanQrCode';
+import { useScanSession } from './useScanSession';
+import { ScanPhoneRoute } from './ScanPhoneRoute';
 import { ScanRouteChoice } from './ScanRouteChoice';
 import { buildCalibrationSheetSvg, CALIBRATION_SHEET_FILENAME } from './calibrationSheetSvg';
 import { buildMeasuringStripsSvg, MEASURING_STRIPS_FILENAME } from './measuringStripsSvg';
@@ -63,7 +62,9 @@ type Stage =
       readonly svg: string;
       readonly parsed: ParsedScan;
       readonly targetText: string;
-    };
+    }
+  // A sized scan from the phone, shown on the floor of the bin before it becomes cutouts.
+  | { readonly kind: 'landing'; readonly specs: readonly ParsedCutoutSpec[] };
 
 export function ScanToolDialog({
   open,
@@ -104,14 +105,21 @@ export function ScanToolDialog({
     wasOpen.current = open;
   }, [open, source]);
 
-  // A scan can arrive mid scale-confirm; read the live stage from a ref (the
-  // poll fires outside render) and hold the latecomer until we're back to
-  // awaiting, rather than clobbering the in-progress confirmation.
+  // A scan can arrive while another one is on screen; read the live stage from
+  // a ref (the poll fires outside render) and hold each latecomer until we're
+  // back to awaiting, rather than clobbering the one in progress.
   const stageRef = useRef(stage);
   useEffect(() => {
     stageRef.current = stage;
   }, [stage]);
-  const pendingScanRef = useRef<string | null>(null);
+  const pendingScansRef = useRef<{ svg: string; source: 'phone' | 'desktop' }[]>([]);
+  const landingRef = useRef<HTMLDivElement | null>(null);
+  // The ref moves with the call, not with the next render: two scans can
+  // arrive in one tick, and the second must see the first on screen.
+  const show = useCallback((next: Stage) => {
+    stageRef.current = next;
+    setStage(next);
+  }, []);
 
   const handleClose = useCallback(() => {
     setStage({ kind: 'awaiting' });
@@ -119,7 +127,7 @@ export function ScanToolDialog({
     setTracing(false);
     setRoute('choose');
     setPhoneStarted(false);
-    pendingScanRef.current = null;
+    pendingScansRef.current = [];
     onClose();
   }, [onClose]);
 
@@ -131,8 +139,18 @@ export function ScanToolDialog({
         trackEvent('scan_import', { success: false, error_code: result.error.code });
         return;
       }
+      if (stageRef.current.kind !== 'awaiting') {
+        pendingScansRef.current.push({ svg, source });
+        return;
+      }
       // The phone already rectified to true mm (a card was in frame), so the
-      // specs are to scale — add them directly and skip the scale-confirm step.
+      // specs are to scale and skip the scale-confirm step. On the way into a
+      // bin they show on its floor first; a photo traced on this computer was
+      // reviewed there already, and a cutter profile has no floor.
+      if (isScaledScan(svg) && source === 'phone' && !onImport) {
+        show({ kind: 'landing', specs: result.value.specs });
+        return;
+      }
       if (isScaledScan(svg)) {
         const count = addScanCutouts(result.value.specs);
         trackEvent('scan_import', {
@@ -144,32 +162,28 @@ export function ScanToolDialog({
         setAdded((n) => n + count);
         return;
       }
-      // A pixel-scale outline needs the scale-confirm step; if one is already in
-      // progress, hold this one rather than overwriting the user's entry.
-      if (stageRef.current.kind === 'review') {
-        pendingScanRef.current = svg;
-        return;
-      }
       // Start the field empty rather than pre-filling the traced pixel extent:
       // those pixels aren't millimetres, and accepting the prefill produced a
       // wildly oversized cutout. Forcing a measurement keeps the import to scale.
-      setStage({
+      show({
         kind: 'review',
         svg,
         parsed: result.value,
         targetText: '',
       });
     },
-    [addToast, t, addScanCutouts]
+    [addToast, t, addScanCutouts, onImport, show]
   );
 
-  // Drain a scan that arrived during scale-confirm once we're back to awaiting.
+  // Drain the scans that arrived behind another one, until one of them takes
+  // the screen: a scan that is added at once leaves the stage as it is, so
+  // nothing else would start the next one.
   useEffect(() => {
-    if (stage.kind !== 'awaiting') return;
-    const next = pendingScanRef.current;
-    if (!next) return;
-    pendingScanRef.current = null;
-    ingestSvg(next);
+    while (stageRef.current.kind === 'awaiting') {
+      const next = pendingScansRef.current.shift();
+      if (!next) return;
+      ingestSvg(next.svg, next.source);
+    }
   }, [stage.kind, ingestSvg]);
 
   const handleFile = useCallback(
@@ -224,6 +238,30 @@ export function ScanToolDialog({
     setAdded((n) => n + count);
     setStage({ kind: 'awaiting' });
   }, [stage, addScanCutouts, addToast, t]);
+
+  const handleLand = useCallback(() => {
+    if (stage.kind !== 'landing') return;
+    // The bin grows for a scan that it cannot hold, as the preview says.
+    const count = addToCutouts(stage.specs, undefined, { grow: true });
+    trackEvent('scan_import', { success: true, shape_count: count, source: 'phone_mm' });
+    addToast(t('toast.scanImport.success', { count }), 'success');
+    setAdded((n) => n + count);
+    setStage({ kind: 'awaiting' });
+  }, [stage, addToCutouts, addToast, t]);
+
+  // Each stage swap unmounts the focused control. Into the preview, focus goes
+  // to the preview itself: not to its button, where a key already on its way
+  // would add the scan. Back out, it goes to the control a route swap uses.
+  const lastKind = useRef(stage.kind);
+  useEffect(() => {
+    const from = lastKind.current;
+    lastKind.current = stage.kind;
+    if (from === stage.kind) return;
+    if (stage.kind === 'landing') landingRef.current?.focus();
+    else if (stage.kind === 'awaiting') {
+      (route === 'phone' ? backButtonRef : phoneCardRef).current?.focus();
+    }
+  }, [stage.kind, route]);
 
   // One handoff session from picking the phone route until the dialog closes,
   // so several tools can be scanned in a row; the scale-confirm step pauses on
@@ -305,6 +343,10 @@ export function ScanToolDialog({
                 }}
               />
             </div>
+          ) : stage.kind === 'landing' ? (
+            <div ref={landingRef} tabIndex={-1} className="outline-none">
+              <ScanLandingPreview specs={stage.specs} />
+            </div>
           ) : (
             <ScanScaleField
               svg={stage.svg}
@@ -332,6 +374,15 @@ export function ScanToolDialog({
                 {t('binDesigner.cutouts.scanImport.add')}
               </Button>
             </>
+          ) : stage.kind === 'landing' ? (
+            <>
+              <Button type="button" variant="ghost" onClick={() => setStage({ kind: 'awaiting' })}>
+                {t('binDesigner.cutouts.scanImport.landing.discard')}
+              </Button>
+              <Button type="button" variant="primary" onClick={handleLand}>
+                {t('binDesigner.cutouts.scanImport.add')}
+              </Button>
+            </>
           ) : added > 0 ? (
             <Button type="button" variant="primary" onClick={handleClose}>
               {t('binDesigner.cutouts.scanImport.done')}
@@ -355,109 +406,10 @@ export function ScanToolDialog({
               onPhotoDone?.();
             }}
             onTraced={(svg) => ingestSvg(svg, 'desktop')}
+            onAskedAi={onImport ? undefined : handleClose}
           />
         </Suspense>
       )}
     </>
-  );
-}
-
-interface ScanPhoneRouteProps {
-  readonly scan: ScanSessionState;
-  readonly onBack: () => void;
-  readonly backButtonRef: RefObject<HTMLButtonElement | null>;
-  readonly onDownloadSheet: () => void;
-  readonly onDownloadStrips: () => void;
-}
-
-function ScanPhoneRoute({
-  scan,
-  onBack,
-  backButtonRef,
-  onDownloadSheet,
-  onDownloadStrips,
-}: ScanPhoneRouteProps) {
-  const t = useTranslation();
-  return (
-    <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        ref={backButtonRef}
-        onClick={onBack}
-        leftIcon={<ArrowLeftIcon size="xs" />}
-        className="self-start"
-      >
-        {t('binDesigner.cutouts.scanImport.back')}
-      </Button>
-      {scan.phase === 'unavailable' || scan.phase === 'expired' ? (
-        <p className="text-sm text-content-secondary">
-          {t(
-            scan.phase === 'expired'
-              ? 'binDesigner.cutouts.scanImport.expired'
-              : 'binDesigner.cutouts.scanImport.unavailable'
-          )}
-        </p>
-      ) : scan.phase === 'waiting' && scan.url ? (
-        <>
-          <ScanQrCode url={scan.url} alt={t('binDesigner.cutouts.scanImport.qrAlt')} />
-          <p className="text-sm text-content-secondary">
-            {t('binDesigner.cutouts.scanImport.hint')}
-          </p>
-          {/* Fallback if the QR can't be scanned/rendered: the link itself. */}
-          <p className="max-w-full break-all font-mono text-micro text-content-tertiary">
-            {scan.url}
-          </p>
-          <p className="flex items-center gap-2 text-xs text-content-tertiary">
-            <Spinner size="sm" />
-            {t('binDesigner.cutouts.scanImport.waiting')}
-          </p>
-          <div className="flex w-full flex-col items-center gap-1 rounded-lg border border-stroke-subtle bg-surface-elevated px-3 py-2.5">
-            <Button type="button" variant="ghost" size="sm" onClick={onDownloadSheet}>
-              {t('binDesigner.cutouts.scanImport.calibrationSheet')}
-            </Button>
-            <p className="text-xs text-content-tertiary">
-              {t('binDesigner.cutouts.scanImport.calibrationSheetHelp')}
-            </p>
-            <Button type="button" variant="ghost" size="sm" onClick={onDownloadStrips}>
-              {t('binDesigner.cutouts.scanImport.measuringStrips')}
-            </Button>
-            <p className="text-xs text-content-tertiary">
-              {t('binDesigner.cutouts.scanImport.measuringStripsHelp')}
-            </p>
-          </div>
-          <PrivacyHint text={t('scan.capture.privacy')} />
-        </>
-      ) : (
-        <p className="flex items-center gap-2 py-6 text-sm text-content-secondary">
-          <Spinner size="sm" />
-          {t('binDesigner.cutouts.scanImport.waiting')}
-        </p>
-      )}
-    </>
-  );
-}
-
-function PrivacyHint({ text }: { readonly text: string }) {
-  return (
-    <span className="flex items-center justify-center gap-1.5 text-label text-content-tertiary">
-      <svg
-        width="12"
-        height="12"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-        className="shrink-0"
-      >
-        <rect x="3" y="11" width="18" height="11" rx="2" />
-        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-      </svg>
-      {text}
-    </span>
   );
 }

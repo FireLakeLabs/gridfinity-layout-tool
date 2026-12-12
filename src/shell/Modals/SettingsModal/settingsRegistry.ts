@@ -16,6 +16,8 @@ export interface SettingsRegistryEntry {
    * might type that don't appear in the label). Optional.
    */
   keywordsKey?: string;
+  /** The section shows only while Ask AI can show for this reader, and search lists it only then. */
+  needsAskAi?: boolean;
 }
 
 /**
@@ -49,6 +51,13 @@ export const SETTINGS_REGISTRY: SettingsRegistryEntry[] = [
     keywordsKey: 'settings.search.keywords.updateSummaries',
   },
   {
+    id: 'ask-ai',
+    tabId: 'general',
+    labelKey: 'settings.askAi.show',
+    keywordsKey: 'settings.search.keywords.askAi',
+    needsAskAi: true,
+  },
+  {
     id: 'install-app',
     tabId: 'general',
     labelKey: 'settings.general.installApp',
@@ -69,6 +78,12 @@ export const SETTINGS_REGISTRY: SettingsRegistryEntry[] = [
   },
   { id: 'accent', tabId: 'appearance', labelKey: 'settings.accentColor' },
   { id: 'density', tabId: 'appearance', labelKey: 'settings.uiDensity' },
+  {
+    id: 'preview-background',
+    tabId: 'appearance',
+    labelKey: 'settings.previewBackground',
+    keywordsKey: 'settings.search.keywords.previewBackground',
+  },
   // Accessibility
   {
     id: 'motion',
@@ -101,6 +116,12 @@ export const SETTINGS_REGISTRY: SettingsRegistryEntry[] = [
     tabId: 'print',
     labelKey: 'settings.printEstimates',
     keywordsKey: 'settings.search.keywords.print',
+  },
+  {
+    id: 'print-splitting',
+    tabId: 'print',
+    labelKey: 'settings.splitting',
+    keywordsKey: 'settings.search.keywords.splitting',
   },
   // Categories & Bins
   { id: 'default-categories', tabId: 'categories', labelKey: 'settings.defaultCategories' },

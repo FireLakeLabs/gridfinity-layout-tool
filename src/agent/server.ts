@@ -2,9 +2,43 @@ export { drawerFitInput } from './contract/drawerFit';
 export type { DrawerFitInput } from './contract/drawerFit';
 export type { DrawerFitOutput, PlanLayoutOutput, ToolContext, ToolOutput } from './contract/tool';
 export { MARGIN_NOTE, runDrawerFit } from './tools/drawerFit';
-export { planLayoutInput, publicPlanLayoutInput } from './contract/planLayout';
+export { mcpPlanLayoutInput, planLayoutInput, publicPlanLayoutInput } from './contract/planLayout';
 export type { PlanLayoutInput, PlanView } from './contract/planLayout';
-export { planHandle, runPlanLayout } from './tools/planLayout';
+export { runPlanLayout } from './tools/planLayout';
+export { planForSave } from './tools/saveLayout';
+export { err, isOk, ok } from '@/core/result';
+export type { Result } from '@/core/result';
+export { planDrawersData, planDrawersInput } from './contract/planDrawers';
+export type { PlanDrawersData, PlanDrawersInput } from './contract/planDrawers';
+export { runPlanDrawers } from './tools/planDrawers';
+export type { PlanDrawersOutput } from './tools/planDrawers';
+export { checkLayoutData, checkLayoutInput } from './contract/layoutFile';
+export type { CheckLayoutData, CheckLayoutInput } from './contract/layoutFile';
+export { runCheckLayout } from './tools/layoutFile';
+export {
+  PHOTO_SCAN_LIMITS,
+  READ_PHOTO_SCAN_DESCRIPTION,
+  START_PHOTO_SCAN_DESCRIPTION,
+  START_PHOTO_UPLOAD_DESCRIPTION,
+  readPhotoScanData,
+  readPhotoScanInput,
+  startPhotoScanData,
+  startPhotoScanInput,
+  startPhotoUploadData,
+  startPhotoUploadInput,
+} from './contract/photoScan';
+export type { PageStep } from './contract/photoScan';
+export { runReadPhotoScan } from './tools/photoScan';
+export type { StoredPhotoScan } from './tools/photoScan';
+export {
+  SAVE_CUTOUTS_DESCRIPTION,
+  saveCutoutsInput,
+  savedCutoutsData,
+} from './contract/saveCutouts';
+export { cutoutsForLibrary } from './tools/saveCutouts';
+export type { LibraryCutouts } from './tools/saveCutouts';
+export type { CheckLayoutOutput } from './tools/layoutFile';
+export { PLAN_MAP_FONT, planMapSvg } from '@/shared/plan/planMapSvg';
 export { PLAN_LINK_VERSION } from '@/shared/plan/planLink';
 export {
   READER_LIMITS,
@@ -18,7 +52,17 @@ export {
   readMyLayoutData,
   readMyLayoutInput,
   readMySettingsInput,
+  readSavedLayoutInput,
 } from './contract/reader';
+export { listStoredLayouts, readStoredLayout } from './changes/storedLayouts';
+export type { StoredLayout } from './changes/storedLayouts';
+export { listStoredDesigns, readStoredDesign } from './changes/storedDesigns';
+export { folderRefs, listStoredFolders } from './changes/storedFolders';
+export type { StoredFolder } from './changes/storedFolders';
+export { formatFolderPath, listMyFoldersInput, myFoldersData } from './contract/folders';
+export type { FolderRef } from './contract/folders';
+export type { StoredDesign } from './changes/storedDesigns';
+export { readStoredBaseplate } from './changes/storedBaseplate';
 export type {
   MyLayoutData,
   MyLayoutsData,
@@ -38,6 +82,8 @@ export {
   readMyBaseplateInput,
   readMyDesignData,
   readMyDesignInput,
+  readSavedBaseplateInput,
+  readSavedDesignInput,
 } from './contract/designReader';
 export type {
   DesignReaderToolName,
@@ -47,6 +93,15 @@ export type {
   ReadMyBaseplateData,
   ReadMyDesignData,
 } from './contract/designReader';
+export {
+  APPEARANCE_CHANGES_DECLINED,
+  APPEARANCE_CHANGES_UNAVAILABLE,
+  PROPOSE_APPEARANCE_CHANGES,
+  formatProposeAppearanceChanges,
+  proposeAppearanceChangesData,
+  proposeAppearanceChangesInput,
+} from './contract/appearanceChanges';
+export type { ProposeAppearanceChangesData } from './contract/appearanceChanges';
 export {
   BASEPLATE_CHANGES_DECLINED,
   BASEPLATE_CHANGES_UNAVAILABLE,
@@ -81,15 +136,18 @@ export {
 } from './contract/cutoutChanges';
 export type { ProposeCutoutChangesData, ProposeCutoutChangesInput } from './contract/cutoutChanges';
 export {
-  CUTOUT_READER_LIMITS,
-  POCKET_SHAPES,
-  READ_MY_CUTOUTS,
   formatReadMyCutouts,
-  myCutoutsData,
   readMyCutoutsData,
   readMyCutoutsInput,
 } from './contract/cutoutReader';
 export type { MyCutoutsData, PocketSummary, ReadMyCutoutsData } from './contract/cutoutReader';
+export {
+  READ_PHOTO_OUTLINES,
+  formatReadPhotoOutlines,
+  readPhotoOutlinesData,
+  readPhotoOutlinesInput,
+} from './contract/photoOutlines';
+export type { ReadPhotoOutlinesData } from './contract/photoOutlines';
 export { binSizeForInput, printEstimateInput, splitPlanInput } from './contract/calculators';
 export { askCommand } from './contract/commands';
 export { PHOTO_MAX_BYTES, PHOTO_MAX_EDGE_PX } from '@/shared/photo/downscalePhoto';
@@ -106,3 +164,63 @@ export {
   proposeChangesInput,
 } from './contract/changes';
 export type { ProposeChangesData, ProposeChangesInput } from './contract/changes';
+export {
+  binSizeForData,
+  drawerFitData,
+  planLayoutData,
+  savedLayoutData,
+  printEstimateData,
+  splitPlanData,
+} from './contract/results';
+export type {
+  BinSizeForData,
+  DrawerFitData,
+  PlanLayoutData,
+  PrintEstimateData,
+  SplitPlanData,
+} from './contract/results';
+export { designBinData, designBinInput, savedDesignData } from './contract/designBin';
+export { DESIGN_BINS_MAX, designBinsData, designBinsInput } from './contract/designBins';
+export type { DesignBinsData, DesignBinsInput } from './contract/designBins';
+export { runDesignBins } from './tools/designBins';
+export type { DesignBinsOutput } from './tools/designBins';
+export type { DesignBinData, DesignBinInput } from './contract/designBin';
+export { runDesignBin } from './tools/designBin';
+export {
+  PROPOSAL_LIMITS,
+  describeProposal,
+  formatProposals,
+  listProposalsInput,
+  mcpProposeChangesInput,
+  mcpProposeDesignChangesInput,
+  proposalsData,
+  proposedChangesData,
+  storedProposal,
+} from './contract/proposals';
+export type { StoredProposal } from './contract/proposals';
+export { prepareLayoutProposal } from './changes/layoutProposal';
+export type { RefusalWords } from './changes/layoutProposal';
+export {
+  appliedChangesData,
+  describeVersion,
+  formatVersions,
+  listVersionsInput,
+  renameItemInput,
+  deleteLayoutInput,
+  MAKER_IN_APP,
+  appVersionOf,
+  moveLayoutInput,
+  movedLayoutData,
+  restoredVersionData,
+  restoreVersionInput,
+  tagDesignInput,
+  taggedDesignData,
+  versionMoment,
+  versionsData,
+} from './contract/edits';
+export { prepareDesignProposal } from './tools/designProposal';
+export { baseplateSetupData, baseplateSetupInput } from './contract/baseplateSetup';
+export type { BaseplateSetupData, BaseplateSetupInput } from './contract/baseplateSetup';
+export { runBaseplateSetup } from './tools/baseplateSetup';
+export { FEEDBACK_NOTE_MAX, FEEDBACK_REASONS } from './contract/feedback';
+export type { FeedbackDetail, FeedbackReason } from './contract/feedback';

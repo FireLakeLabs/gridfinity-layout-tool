@@ -14,6 +14,61 @@ import type { WhatsNewEntry } from './types';
  */
 export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
   {
+    id: 'taper-draft',
+    date: '2026-12-10',
+    kind: 'new',
+    featured: true,
+    title: { en: 'Lean a wall out at an exact angle' },
+    body: {
+      en: 'Is your case or drawer wider at the top? In the bin designer, turn on Overhang, then Taper walls, and pick Draft. Set the lean of each wall in degrees, from 0 to 45. The wall leans in a straight line from the base to the rim, and it keeps its angle when you change the height. In a layout, select a bin at a drawer edge and pick Draft under Taper walls in the inspector. It works on an edge with no padding too.',
+    },
+    action: { kind: 'openTool', tool: 'designer' },
+  },
+  {
+    id: 'preview-background',
+    date: '2026-12-10',
+    kind: 'new',
+    featured: false,
+    title: { en: 'Pick a background color for the 3D preview' },
+    body: {
+      en: 'Open Color on the 3D preview of a bin or a baseplate, and pick a color under Background. Pick a preset, type a hex color, or pick any color. The labels and the grid lines change so that you can read them. You can also set it in Settings, under Appearance. Library thumbnails keep the theme background.',
+    },
+    action: { kind: 'openTool', tool: 'designer' },
+  },
+  {
+    id: 'ask-ai-for-everyone',
+    date: '2026-12-09',
+    kind: 'new',
+    featured: true,
+    title: { en: 'Ask AI is out of Labs' },
+    body: {
+      en: 'Ask AI now sits at the top of Layout, Bins and Baseplate. Ask it to plan a drawer from its size, add or move bins, change a bin design, or cut a pocket from a photo of a tool. It shows each change first, and one Undo takes it back. It reads your work only with your OK. Type / for commands such as /plan and /check. Not for you? Turn off Show Ask AI in Settings.',
+    },
+    action: { kind: 'askAi' },
+  },
+  {
+    id: 'stl-imprint-outline',
+    date: '2026-12-08',
+    kind: 'new',
+    featured: false,
+    title: { en: 'Use an STL imprint as an outline you can edit' },
+    body: {
+      en: 'In the cutout editor, an STL imprint now has a Use as outline button under Shape and in the right-click menu. It changes the imprint to a pocket with a flat floor and the outline of the model as seen from above. Then you can edit its points and split it into two depths. Undo brings back the 3D shape.',
+    },
+    action: { kind: 'openTool', tool: 'designer' },
+  },
+  {
+    id: 'phone-scan-preview',
+    date: '2026-12-06',
+    kind: 'improved',
+    featured: false,
+    title: { en: 'See a phone scan on your bin before you add it' },
+    body: {
+      en: 'Scan a tool with your phone, and the dialog on your computer follows each step: connect, photo, trace, send. When the outline arrives, you see it on the floor of your bin with its size. Click Add to bin, and the bin grows to fit. A new scan lands beside the cutouts that you already have. The phone is simpler too: three short steps to take the photo, and one button to send it.',
+    },
+    action: { kind: 'scanTool' },
+  },
+  {
     id: 'cutout-keep-apart',
     date: '2026-12-03',
     kind: 'new',
@@ -95,9 +150,9 @@ export const WHATS_NEW_ENTRIES: WhatsNewEntry[] = [
     featured: true,
     title: { en: 'Ask AI, inside the app' },
     body: {
-      en: 'Ask a question in any tool. With your OK, Ask AI reads your layout or bin, suggests changes, and shows each one before you apply it. One Undo takes it back. Try it from Labs.',
+      en: 'Ask a question in any tool. With your OK, Ask AI reads your layout or bin, suggests changes, and shows each one before you apply it. One Undo takes it back.',
     },
-    labs: 'ask_ai',
+    action: { kind: 'askAi' },
   },
   {
     id: 'start-where-you-left-off',

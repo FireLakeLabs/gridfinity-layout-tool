@@ -89,8 +89,9 @@ export const bin: ComponentType = {
     };
   },
   async load(raw) {
-    const { parseDesignJSON, validateImportedBinParams } =
-      await import('@/features/bin-designer/utils/designJson');
+    const { parseDesignJSON } = await import('@/features/bin-designer/utils/designJson');
+    const { validateImportedBinParams } =
+      await import('@/features/bin-designer/utils/importedParams');
     const { binDesign } = createValidators();
     const schemaIssues: CliIssue[] = binDesign(raw)
       ? []

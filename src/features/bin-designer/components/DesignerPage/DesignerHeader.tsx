@@ -5,9 +5,12 @@
  * Mobile/Tablet: Compact ToolSwitcher + name (tap=list, long-press=rename) | save status + action buttons
  */
 
-import { Button, IconButton, Input, Menu } from '@/design-system';
+import { Button, IconButton, Input, Menu, cn } from '@/design-system';
 import { ToolSwitcher } from '@/shared/components/ToolSwitcher';
 import { HeaderSupportLinks } from '@/shared/components/HeaderSupportLinks';
+import { useCompactHeaderLinks } from '@/shared/hooks/useCompactHeaderLinks';
+import { HEADER_FIT_ROW } from '@/shared/hooks/useHeaderFit';
+import { PHONE_ACTIONS, REDO_GIVES_WAY } from '@/shared/utils/phoneHeader';
 import type { AskAiSlots } from '@/shared/types/askAiSlots';
 import { useDesignerStore } from '@/features/bin-designer/store/designer';
 import { useCommunityPublishEntry } from '@/features/bin-designer/hooks/useCommunityPublish';
@@ -54,6 +57,7 @@ export function DesignerHeader({
   AskAiButton,
 }: DesignerHeaderProps) {
   const t = useTranslation();
+  const compactLinks = useCompactHeaderLinks();
   const saveStatus = useDesignerStore((s) => s.saveStatus);
   const designName = useDesignerStore((s) => s.designName);
   const setDesignListOpen = useDesignerStore((s) => s.setDesignListOpen);
@@ -81,9 +85,8 @@ export function DesignerHeader({
   const exportDisabled = !canExport || previewActive;
   const publishHint = previewActive ? previewBlocked : t('community.publish.form.preparingPreview');
 
-  // A phone header has room for the name and four buttons. Export is also on
-  // the panel's Print page and the name opens the design list, so on a phone
-  // these fold into the menu.
+  // A phone header has room for the name and four buttons. The name opens the
+  // design list, so on a phone these fold into the menu.
   const phoneMenuItems = (
     <>
       <Menu.Item
@@ -143,7 +146,8 @@ export function DesignerHeader({
                 aria-label={t('binDesigner.designName')}
                 size="sm"
                 wrapperClassName="max-w-[200px] border-accent shadow-[0_0_0_3px_var(--color-primary-muted)]"
-                className="text-sm"
+                // The field takes the width of its text, as the name does, so the start of an edit moves nothing.
+                className="text-sm field-sizing-content min-w-12 flex-none max-w-full"
               />
             ) : (
               <Button
@@ -229,8 +233,8 @@ export function DesignerHeader({
             </Button>
           </div>
 
-          <div className="flex items-center gap-1 flex-shrink-0">
-            <SaveStatusIndicator status={saveStatus} />
+          <div className={HEADER_FIT_ROW}>
+            <SaveStatusIndicator status={saveStatus} hold={!compactLinks} />
 
             <div className="flex items-center">
               <IconButton
@@ -277,10 +281,12 @@ export function DesignerHeader({
                 <VersionsIcon />
               </IconButton>
             </div>
-            {AskAiButton && <AskAiButton />}
-
             <div className="w-px h-6 bg-stroke-subtle mx-2" />
-            <HeaderSupportLinks />
+            <HeaderSupportLinks
+              compact={compactLinks}
+              keepKofi
+              askAi={AskAiButton && <AskAiButton />}
+            />
           </div>
         </>
       ) : (
@@ -334,7 +340,7 @@ export function DesignerHeader({
             </Button>
           )}
 
-          <div className="flex items-center gap-0.5 flex-shrink-0">
+          <div className={cn('flex items-center gap-0.5 flex-shrink-0', PHONE_ACTIONS)}>
             <SaveStatusIndicator status={saveStatus} compact />
 
             {!isMobile && (
@@ -431,6 +437,7 @@ export function DesignerHeader({
               variant="ghost"
               onClick={redo}
               disabled={!canRedo}
+              className={REDO_GIVES_WAY}
               aria-label={t('header.redo', { mod: MOD_KEY })}
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">

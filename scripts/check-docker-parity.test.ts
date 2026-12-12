@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToRegexp } from 'path-to-regexp';
 import { describe, expect, it } from 'vitest';
-import { ErrorCode } from '../api/lib/shared';
+import { ErrorCode } from '../api/_lib/shared';
 import { CONTENT_LOCALES, CONTENT_SLUGS, DOCS_PREFIX } from './contentRoutes';
 
 const ROOT = join(import.meta.dirname, '..');
@@ -76,8 +76,19 @@ const allSources = [
   ...headerEntries.map((h) => h.source),
 ];
 
-// The API has no counterpart in the image, so its CORS headers have none either.
-const UNMIRRORED = new Set(['/api/mcp', '/api/((?!mcp$).*)']);
+// The API has no counterpart in the image, so its CORS headers and its rewrites have none either.
+const UNMIRRORED = new Set([
+  '/api/mcp',
+  '/api/mcp/account',
+  '/api/((?!mcp(?:/account)?$|oauth/(?:token|metadata)$).*)',
+  '/api/oauth/token',
+  '/api/oauth/metadata',
+  '/.well-known/oauth-(.*)',
+  '/.well-known/oauth-protected-resource',
+  '/.well-known/oauth-protected-resource/api/mcp/account',
+  '/.well-known/oauth-authorization-server',
+  '/connect',
+]);
 
 /** The nginx regex of a `location ~ "..."` line, or the exact literal as an anchored regex. */
 function locationRegex(line: string): RegExp {

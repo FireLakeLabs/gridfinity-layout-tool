@@ -1,4 +1,5 @@
-import type { AskCommand, PlanView } from '@/agent/contract';
+import type { AskCommand, FeedbackDetail, PlanView } from '@/agent/contract';
+import type { Conversation, Decided } from './history';
 
 export type StepKind = 'read' | 'search' | 'check' | 'plan' | 'yours' | 'change';
 
@@ -11,6 +12,8 @@ export interface Step {
   /** The label as a key and its values, for a panel that translates it. */
   readonly key?: string;
   readonly vars?: Readonly<Record<string, string>>;
+  /** For a change set of a stored turn: what the reader did with it, as the turn tells. */
+  readonly decided?: Decided;
 }
 
 /**
@@ -73,7 +76,11 @@ export interface ReaderRequest {
 export type NoticeCode =
   | 'refusal'
   | 'truncated'
+  /** The answer ended with no text, for example after the turn ran out of steps. */
+  | 'unfinished'
   | 'resting'
+  /** This reader used the questions of one day. */
+  | 'dailyLimit'
   | 'rateLimited'
   | 'tooLong'
   | 'busy'
@@ -115,9 +122,31 @@ export interface Exchange {
   stored: boolean;
 }
 
+/**
+ * A resume whose changes applied but whose answer failed, kept so that Retry
+ * can send it again without applying or asking anything again.
+ */
+export interface HeldResume {
+  readonly pending: unknown;
+  readonly results: readonly CallResult[];
+  readonly messages: readonly unknown[];
+}
+
+/** Why Ask AI takes no question, and until when, as the server said it. */
+export interface Rest {
+  /** This reader used the questions of one day. False: all readers wait for the next day. */
+  readonly own: boolean;
+  /** The questions that one reader gets in a day, with `own`. */
+  readonly limit: number | null;
+  /** When Ask AI takes a question again, in epoch ms. Null: the server gave no time. */
+  readonly backAt: number | null;
+}
+
 /** What the session writes. A panel may hold it in a reactive object of its own. */
 export interface SessionState {
   resting: boolean;
+  /** The detail of `resting`, from the last refusal. */
+  rest?: Rest | null;
   /** How full the chat is, from 0 to 1, by the server's last count. Null before the first answer. */
   fill: number | null;
   /** The server is condensing the earlier messages into a summary. */
@@ -137,6 +166,8 @@ export interface SessionHost {
   /** The sessionStorage key of this panel's chat. */
   readonly storageKey: string;
   readonly storage: () => Pick<Storage, 'getItem' | 'setItem'> | null;
+  /** Called with a chat each time it changes, for a host that keeps a history. A chat that only opens did not change. */
+  readonly kept?: (conversation: Conversation) => void;
   readonly settings: () => { readonly analytics: boolean; readonly locale: string };
   /** Runs each call in the browser. It must resolve, with a call marked unavailable when it cannot run. */
   readonly prepareCalls: (calls: readonly BrowserCall[]) => Promise<PreparedCall[]>;
@@ -152,6 +183,13 @@ export interface SessionHost {
  * yes, so Apply on a change never shares the reader's data with the model.
  * A kind without a yes goes back declined.
  */
+/**
+ * How a compaction ended. `none`: the chat had nothing to condense. `ended`: Stop, New chat, a
+ * restart or a resting server ended it, and the panel shows that by itself. `failed`: nothing
+ * else tells the reader, so the panel must.
+ */
+export type CompactEnd = 'done' | 'none' | 'ended' | 'failed';
+
 export interface RequestAnswer {
   /** Allow: send the reads that the panel showed. */
   readonly reads?: boolean;
@@ -169,15 +207,24 @@ export interface Session {
   ask(question: string, page: string, command?: AskCommand, photo?: AskPhoto): Promise<boolean>;
   answerRequest(target: Exchange, answer: RequestAnswer): Promise<void>;
   stop(): void;
-  retry(page: string): Promise<void>;
-  newChat(): void;
   /**
-   * Condenses all but the last few questions and answers into one summary
-   * that the server writes. True when the chat was condensed.
+   * Asks the last question again, or goes on with its unanswered request.
+   * `refresh` reads a command's facts again first, such as the findings of a
+   * check, because the app can change after the first ask. When it resolves
+   * null, nothing is asked and the answer stays.
    */
-  compact(focus?: string): Promise<boolean>;
+  retry(page: string, refresh?: (command: AskCommand) => Promise<AskCommand | null>): Promise<void>;
+  newChat(): void;
+  /** Shows another chat in place of this one, such as one from a history, and goes on with it. */
+  open(conversation: Conversation): void;
+  /** The id of the chat that it shows, which a history knows it by. */
+  chatId(): string;
+  /** Condenses all but the last few questions and answers into one summary that the server writes. */
+  compact(focus?: string): Promise<CompactEnd>;
   /** The chat has questions and answers that compaction would condense. */
   canCompact(): boolean;
-  sendFeedback(target: Exchange, value: 1 | -1): void;
+  /** With a detail: why the thumb went down, which goes only after that thumb. */
+  /** Resolves true when the server took the thumb, or its reason and note. */
+  sendFeedback(target: Exchange, value: 1 | -1, detail?: FeedbackDetail): Promise<boolean>;
   busy(): boolean;
 }

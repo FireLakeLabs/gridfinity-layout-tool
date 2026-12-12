@@ -1,10 +1,13 @@
 import { beforeAll, vi } from 'vitest';
 import type { BrowserCall, PreparedCall } from '@/agent/client/session';
 import {
+  APPEARANCE_SETTINGS,
+  PROPOSE_APPEARANCE_CHANGES,
   PROPOSE_BASEPLATE_CHANGES,
   PROPOSE_CHANGES,
   PROPOSE_CUTOUT_CHANGES,
   PROPOSE_DESIGN_CHANGES,
+  proposeAppearanceChangesData,
   proposeBaseplateChangesData,
   proposeChangesData,
   proposeCutoutChangesData,
@@ -14,9 +17,13 @@ import { DEFAULT_BASEPLATE_PARAMS } from '@/core/baseplateDefaults';
 import { commandBus } from '@/core/cqrs';
 import { createCqrsMutations } from '@/core/cqrs/integration/mutationsAdapter';
 import { useHistoryStore } from '@/core/cqrs/undo/historyStore';
-import { useLayoutStore, useLibraryStore } from '@/core/store';
+import { useLayoutStore, useLibraryStore, useSettingsStore } from '@/core/store';
 import { binId, gridUnits, layoutId, mm } from '@/core/types';
 import type { Layout, StoredBaseplateParams } from '@/core/types';
+import {
+  applyAppearanceCall,
+  showAppearancePreview,
+} from '@/features/ask-ai/utils/appearanceCalls';
 import { applyBaseplateCall } from '@/features/ask-ai/utils/baseplateCalls';
 import { applyChange, prepareCalls } from '@/features/ask-ai/utils/browserCalls';
 import { useBaseplatePageStore } from '@/features/baseplate/store/baseplatePageStore';
@@ -24,13 +31,17 @@ import { useDesignerStore } from '@/features/bin-designer';
 import { DEFAULT_BIN_PARAMS } from '@/features/bin-designer/constants/defaults';
 import { closeDesignerDb } from '@/features/bin-designer/storage/DesignerStorage';
 import type { Mutations } from '@/shared/contexts';
+import { registerLinkedSlantResolver } from '@/shared/utils/placedSlant';
+import { isAppearancePreviewShown, setAppearancePreview } from '@/shared/hooks/appearancePreview';
 import { describeHostileProposals } from '@/test/hostileProposals';
 import type { HostileSubject, ProposalEdit, ProposalRun } from '@/test/hostileProposals';
 import { createTestBin, createTestLayout, resetAllStores } from '@/test/testUtils';
+import { useProposedBins } from '@/features/grid-editor/store/proposedBins';
 import { baseplateAdapter } from './baseplateAdapter';
+import { endLayoutPreview, showLayoutPreview } from './layoutPreview';
 import { applyDesignCall, prepareDesignCall, previewDesignCall } from './designerChanges';
 import { applyCutoutCall, prepareCutoutCall, previewCutoutCall } from './cutoutChanges';
-import { pocketPath } from '@/agent/reader/settingsPatch';
+import { pocketPath } from '@/agent/changes/settingsPatch';
 import type * as DesignPreview from '@/features/bin-designer/utils/designPreview';
 import type * as BinDesigner from '@/features/bin-designer';
 
@@ -184,6 +195,7 @@ const addBin = {
   items: ['nuts'],
 };
 const updateBin = { op: 'updateBin', bin: { id: 'pliers' }, set: { height: 4, label: 'Pliers' } };
+const setGridSize = { op: 'setGridSize', width: 11, depth: 8.5 };
 
 /** The input at a dotted path, as own keys, as JSON.parse would make them. */
 function put(target: unknown, keys: readonly string[], value: unknown): unknown {
@@ -210,11 +222,12 @@ const layoutSubject: HostileSubject = {
   valid: [
     { path: 'ops.0', value: addBin },
     { path: 'ops.1.set', value: { height: 5, label: 'Big pliers' } },
+    { path: 'ops.1.set.design', value: 'tray' },
   ],
   input: (edits, extra = {}) => ({
     ...(edits.reduce<unknown>((input, edit) => put(input, edit.path.split('.'), edit.value), {
       summary: 'Add a bin',
-      ops: [addBin, updateBin],
+      ops: [addBin, updateBin, setGridSize],
     }) as object),
     ...extra,
   }),
@@ -238,26 +251,44 @@ const layoutSubject: HostileSubject = {
     { path: 'ops.0.height' },
     { path: 'ops.1.set.width', step: 0.5 },
     { path: 'ops.1.set.height' },
+    { path: 'ops.2.width', step: 0.5 },
+    { path: 'ops.2.depth', step: 0.5 },
   ],
   lists: [
     { path: 'ops.0.items', item: 'nuts', indexed: false },
     { path: 'ops', item: addBin, indexed: false },
   ],
   objects: ['ops.0.layer', 'ops.1.bin', 'ops.1.set'],
-  scalars: ['ops.0.label', 'ops.0.op', 'ops.1.bin.id'],
-  texts: ['ops.0.label', 'ops.0.ref', 'ops.1.bin.id', 'ops.0.items.0'],
+  scalars: ['ops.0.label', 'ops.0.op', 'ops.1.bin.id', 'ops.1.set.design', 'ops.2.op'],
+  texts: ['ops.0.label', 'ops.0.ref', 'ops.1.bin.id', 'ops.0.items.0', 'ops.1.set.design'],
   otherTargets: [{ layoutId: 'garage' }, { baseRev: 'r1' }],
   reset: () => {
+    endLayoutPreview();
     resetAllStores();
     useHistoryStore.getState().clear();
     openLayout(createTestLayout({ bins: [createTestBin({ id: binId('pliers') })] }));
+    // The one design that this reader has, at the size that the update leaves the bin.
+    registerLinkedSlantResolver((id) =>
+      id === 'tray' ? { width: 1, depth: 1, height: 4 } : undefined
+    );
     resetCounts();
   },
   run: (calls, beforeApply) =>
-    panelRun(calls, { preview: () => {}, apply: (card, m) => applyChange(card, m) }, beforeApply),
+    panelRun(
+      calls,
+      {
+        preview: (card) => showLayoutPreview(card),
+        // As the panel does: the ghosts end before the write.
+        apply: (card, m) => {
+          endLayoutPreview();
+          return applyChange(card, m);
+        },
+      },
+      beforeApply
+    ),
   retarget: () => useLayoutStore.setState({ activeLayoutId: layoutId('garage') }),
   writes: () => counts.writes,
-  previews: () => counts.previews,
+  previews: () => counts.previews + (useProposedBins.getState().proposal ? 1 : 0),
 };
 
 const plate: StoredBaseplateParams = {
@@ -318,6 +349,61 @@ const baseplateSubject: HostileSubject = {
   retarget: () => useLayoutStore.setState({ activeLayoutId: layoutId('garage') }),
   writes: () => counts.writes,
   previews: () => counts.previews + (useBaseplatePageStore.getState().previewParams ? 1 : 0),
+};
+
+let appearanceWrites = 0;
+let stopAppearanceWatch: (() => void) | null = null;
+
+const APPEARANCE_PATHS = ['theme', 'accentColor', 'uiDensity', 'previewBackground'];
+
+const appearanceSubject: HostileSubject = {
+  tool: PROPOSE_APPEARANCE_CHANGES,
+  neighbour: PROPOSE_BASEPLATE_CHANGES,
+  output: proposeAppearanceChangesData,
+  valid: [
+    { path: 'theme', value: 'light' },
+    { path: 'accentColor', value: 'sky' },
+    { path: 'uiDensity', value: 'compact' },
+    { path: 'previewBackground', value: '#3d5a80' },
+  ],
+  input: settingsInput({}),
+  named: settingNamed,
+  at: pathOf,
+  numbers: [],
+  lists: [],
+  objects: [],
+  scalars: APPEARANCE_PATHS,
+  texts: APPEARANCE_PATHS,
+  otherTargets: [],
+  reset: () => {
+    resetAllStores();
+    setAppearancePreview(null);
+    useSettingsStore.getState().updateSettings({
+      theme: 'dark',
+      accentColor: 'amber',
+      uiDensity: 'default',
+      previewBackground: 'theme',
+    });
+    resetCounts();
+    appearanceWrites = 0;
+    stopAppearanceWatch?.();
+    stopAppearanceWatch = useSettingsStore.subscribe((state, before) => {
+      if (APPEARANCE_SETTINGS.some((key) => state.settings[key] !== before.settings[key])) {
+        appearanceWrites += 1;
+      }
+    });
+  },
+  run: (calls, beforeApply) =>
+    panelRun(
+      calls,
+      {
+        preview: (card) => showAppearancePreview(card),
+        apply: (card) => Promise.resolve(applyAppearanceCall(card)),
+      },
+      beforeApply
+    ),
+  writes: () => counts.writes + appearanceWrites,
+  previews: () => counts.previews + (isAppearancePreviewShown() ? 1 : 0),
 };
 
 function deleteDb(name: string): Promise<void> {
@@ -556,6 +642,7 @@ describe('label sizes on a label that is off', () => {
 
 describeHostileProposals(layoutSubject);
 describeHostileProposals(baseplateSubject);
+describeHostileProposals(appearanceSubject);
 describeHostileProposals(designSubject);
 describeHostileProposals(newDesignSubject);
 describeHostileProposals(cutoutSubject);

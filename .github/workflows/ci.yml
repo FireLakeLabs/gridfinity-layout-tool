@@ -196,6 +196,7 @@ jobs:
           # The size of the test-selfhosted matrix.
           SELF_HOSTED_SHARDS: '2'
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REF: ${{ github.head_ref }}
         run: node scripts/route-generators.ts
 
   # The cloud pool for a PR's generator shards. Main runs the generators inside
@@ -273,8 +274,9 @@ jobs:
   # `route` sends every new run to the cloud, no code change needed. The
   # head_repo comparison is the security boundary — a fork PR must never execute
   # on self-hosted hardware, where it would run as a real user on a real machine
-  # with a persistent workspace. It stays here as well as in `route`, because
-  # the route script comes from the PR under test.
+  # with a persistent workspace. The `daiku/` check keeps the factory worker's
+  # agent code off it for the same reason. Both stay here as well as in
+  # `route`, because the route script comes from the PR under test.
   test-selfhosted:
     name: Unit Tests SH (${{ matrix.name }})
     needs: [route]
@@ -282,7 +284,8 @@ jobs:
       ${{ needs.route.outputs.target == 'self'
       && !startsWith(github.head_ref, 'release-please--')
       && github.event_name == 'pull_request'
-      && github.event.pull_request.head.repo.full_name == github.repository }}
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && !startsWith(github.head_ref, 'daiku/') }}
     runs-on: [self-hosted, gflt-ci]
     # A wedged WASM kernel would otherwise hold a runner indefinitely, and the
     # pool is two, so every PR behind it waits on the one that is left.
@@ -344,6 +347,39 @@ jobs:
         env:
           REDIS_TEST_URL: redis://localhost:6379
         run: pnpm vitest run --project=integration
+
+  # The bin designer panel's layout guard needs a real browser: jsdom performs
+  # no layout. Its own job, outside the unit test gate, so the ruleset can
+  # require it or not on its own.
+  panel-layout:
+    name: Panel layout
+    if: ${{ !startsWith(github.head_ref, 'release-please--') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm + Node and install dependencies
+        uses: ./.github/actions/setup-pnpm
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Build
+        run: pnpm run build
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Check the designer panel layout
+        run: pnpm exec playwright test e2e/bin-designer/panel-layout.spec.ts --project=chromium
+
+      - name: Upload traces on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: panel-layout-traces
+          path: test-results/
+          retention-days: 7
 
   # Single stable gate that passes only if every Unit Tests shard passed.
   # Branch protection requires this one context instead of the individual
@@ -523,9 +559,10 @@ jobs:
           restore-keys: |
             eslint-${{ runner.os }}-${{ hashFiles('eslint.config.js', 'pnpm-lock.yaml') }}-
 
-      - name: Generate the agent server bundle
-        # api/lib/agent imports it, and type-aware lint rules read its types.
-        run: pnpm run build:agent-server
+      - name: Generate the server bundles
+        # api/_lib/agent and api/_lib/binFiles import them, and type-aware lint
+        # rules read their types.
+        run: pnpm run build:agent-server && pnpm run build:bin-files-server
 
       - name: Lint
         id: lint

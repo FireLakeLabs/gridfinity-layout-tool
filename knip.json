@@ -1,11 +1,11 @@
 {
   "$schema": "https://unpkg.com/knip@latest/schema.json",
   "ignoreDependencies": ["axe-core", "postcss", "events", "@posthog/cli"],
-  "ignoreBinaries": ["ffmpeg"],
+  "ignoreBinaries": ["ffmpeg", "cwebp"],
   "exclude": ["exports", "types", "duplicates"],
   "workspaces": {
     ".": {
-      "entry": ["api/**/*.ts", "scripts/**/*.ts"],
+      "entry": ["src/agent/server.ts", "api/**/*.ts", "scripts/**/*.ts"],
       "project": ["src/**/*.{ts,tsx}", "api/**/*.ts", "scripts/**/*.ts"],
       "ignore": ["src/test/**", "**/*.test.{ts,tsx}", "**/index.ts"],
       "vite": {

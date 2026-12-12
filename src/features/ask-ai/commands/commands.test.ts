@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ASK_AI_CHECK } from '@/shared/askAi/askAiEntry';
 import { ASK_AI_COMMANDS, commandsFor, menuCommands, parseCommand, planArgs } from './commands';
 
 const host = () => ({
   newChat: vi.fn(),
   showHelp: vi.fn(),
+  showHistory: vi.fn(() => true),
   compact: vi.fn(() => true),
   ask: vi.fn(),
   check: vi.fn(),
@@ -22,6 +24,14 @@ describe('/check', () => {
     const commands = host();
     expect(named('check').run('', '/check', commands)).toBeNull();
     expect(commands.check).toHaveBeenCalledWith('/check');
+  });
+
+  it('is the command that a link on a failed check puts in the question field', () => {
+    const typed = parseCommand(ASK_AI_CHECK);
+    expect(typed).toEqual({ name: 'check', args: '' });
+    for (const mode of ['layout', 'designer', 'baseplate'] as const) {
+      expect(commandsFor(mode).map((command) => command.name)).toContain(typed?.name);
+    }
   });
 });
 
@@ -46,6 +56,7 @@ describe('the command registry', () => {
     expect(commandsFor('layout').map((command) => command.name)).toEqual([
       'new',
       'compact',
+      'history',
       'help',
       'plan',
       'check',
@@ -53,6 +64,7 @@ describe('the command registry', () => {
     expect(commandsFor('designer').map((command) => command.name)).toEqual([
       'new',
       'compact',
+      'history',
       'help',
       'check',
       'arrange',
@@ -60,7 +72,7 @@ describe('the command registry', () => {
     ]);
     expect(commandsFor('layout').map((command) => command.name)).not.toContain('arrange');
     expect(commandsFor('layout').map((command) => command.name)).not.toContain('smooth');
-    expect(menuCommands('/', 'layout')).toHaveLength(5);
+    expect(menuCommands('/', 'layout')).toHaveLength(6);
     expect(menuCommands('/c', 'layout').map((command) => command.name)).toEqual([
       'compact',
       'check',
@@ -83,6 +95,15 @@ describe('the command registry', () => {
     expect(on.newChat).toHaveBeenCalledOnce();
     named('help').run('', '/help', on);
     expect(on.showHelp).toHaveBeenCalledOnce();
+    expect(on.ask).not.toHaveBeenCalled();
+  });
+
+  it('opens the saved chats with /history, and says when there are none', () => {
+    const on = host();
+    expect(named('history').run('', '/history', on)).toBeNull();
+    expect(on.showHistory).toHaveBeenCalledOnce();
+    on.showHistory.mockReturnValue(false);
+    expect(named('history').run('', '/history', on)).toBe('askAi.command.historyNothing');
     expect(on.ask).not.toHaveBeenCalled();
   });
 
@@ -131,6 +152,7 @@ describe('/arrange and /smooth', () => {
     const host = {
       newChat: () => undefined,
       showHelp: () => undefined,
+      showHistory: () => false,
       compact: () => false,
       ask: (question: string, command?: unknown) => asked.push([question, command]),
       check: () => undefined,

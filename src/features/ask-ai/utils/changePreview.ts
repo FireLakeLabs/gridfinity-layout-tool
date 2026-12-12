@@ -3,9 +3,12 @@ import type { ProposeChangesInput } from '@/agent/contract';
 import { prepareChanges } from '@/agent/reader/changes';
 import type { OpenLayout } from '@/agent/reader/changes';
 import { STAGING_ID } from '@/core/constants';
-import type { Bin, Layout } from '@/core/types';
+import type { Bin, BinId, Layout } from '@/core/types';
 import type { TFunction } from '@/i18n';
 import { unitList } from './listFormat';
+
+/** The name of each design that a set links a bin to, by its id. */
+export type DesignNames = Readonly<Record<string, string>>;
 
 export interface PreviewBin {
   readonly label: string;
@@ -48,7 +51,13 @@ type ChangeOp = ProposeChangesInput['ops'][number];
  * change. Walk the ops in order with `note`, so a later op sees what an
  * earlier one did.
  */
-export function opNames(input: ProposeChangesInput, layout: Layout, t: TFunction, locale: string) {
+export function opNames(
+  input: ProposeChangesInput,
+  layout: Layout,
+  t: TFunction,
+  locale: string,
+  designs: DesignNames = {}
+) {
   const labels = new Map(layout.bins.map((bin) => [`id:${bin.id}`, bin.label]));
   const sizes = new Map<string, readonly [number, number]>(
     layout.bins.map((bin) => [`id:${bin.id}`, [bin.width, bin.depth]])
@@ -104,6 +113,11 @@ export function opNames(input: ProposeChangesInput, layout: Layout, t: TFunction
       }
       if (set.category !== undefined) changes.push(category(set.category));
       if (set.items !== undefined) changes.push(items(set.items));
+      if (set.design === null) changes.push(t('askAi.change.noDesign'));
+      else if (set.design !== undefined) {
+        const name = Object.hasOwn(designs, set.design) ? designs[set.design] : set.design;
+        changes.push(t('askAi.change.design', { name }));
+      }
       return changes;
     },
     /** Records what the op adds or renames, for the ops after it. */
@@ -134,9 +148,10 @@ export function describeOps(
   input: ProposeChangesInput,
   layout: Layout,
   t: TFunction,
-  locale: string
+  locale: string,
+  designs?: DesignNames
 ): string[] {
-  const on = opNames(input, layout, t, locale);
+  const on = opNames(input, layout, t, locale, designs);
   return input.ops.map((op) => {
     const line = describeOp(op, on, t);
     on.note(op);
@@ -183,6 +198,8 @@ function describeOp(op: ChangeOp, on: ReturnType<typeof opNames>, t: TFunction):
       return t('askAi.change.addCategory', { name: op.name });
     case 'addLayer':
       return t('askAi.change.addLayer');
+    case 'setGridSize':
+      return t('askAi.change.setGridSize', { width: n(op.width), depth: n(op.depth) });
     default: {
       const _exhaustive: never = op;
       return String(_exhaustive);
@@ -190,7 +207,8 @@ function describeOp(op: ChangeOp, on: ReturnType<typeof opNames>, t: TFunction):
   }
 }
 
-// What the card outlines: a set that clears or replaces the items changes the bin too.
+// What the card outlines: a set that clears or replaces the items, or that
+// links the bin to a design, changes the bin too.
 const placeOf = (bin: Bin): string =>
   JSON.stringify([
     bin.layerId,
@@ -202,7 +220,54 @@ const placeOf = (bin: Bin): string =>
     bin.label,
     bin.category,
     (bin.items ?? []).map((item) => [item.name, item.qty ?? null, item.note ?? null]),
+    bin.linkedDesignId ?? null,
   ]);
+
+const footprintOf = (bin: Bin): string =>
+  JSON.stringify([bin.layerId, bin.x, bin.y, bin.width, bin.depth]);
+
+export interface PlaceChanges {
+  /** Each bin on a layer that a set adds or changes, as it ends up. */
+  readonly bins: readonly Bin[];
+  /** The bins on a layer that leave their place: moved, resized, stashed or deleted. */
+  readonly leaving: readonly BinId[];
+}
+
+/** What a set changes on the grid, from the layout before it and the layout after it. */
+export function placeChanges(before: Layout, after: Layout): PlaceChanges {
+  const was = new Map(before.bins.map((bin) => [bin.id, bin]));
+  const ends = new Map(after.bins.map((bin) => [bin.id, bin]));
+  const onLayer = (bin: Bin): boolean => bin.layerId !== STAGING_ID;
+  return {
+    bins: after.bins.filter((bin) => {
+      const prior = was.get(bin.id);
+      return onLayer(bin) && (prior === undefined || placeOf(prior) !== placeOf(bin));
+    }),
+    leaving: before.bins
+      .filter((bin) => {
+        const end = ends.get(bin.id);
+        return onLayer(bin) && (end === undefined || footprintOf(end) !== footprintOf(bin));
+      })
+      .map((bin) => bin.id),
+  };
+}
+
+/**
+ * How much of `changes` the grid can show, one layer at a time: all on the open
+ * layer, a part on other layers of the layout, or a part on a layer that the
+ * set adds, which no one can open before Apply.
+ */
+export type GridReach = 'open' | 'layers' | 'newLayer';
+
+export function gridReach(changes: PlaceChanges, before: Layout, layerId: string): GridReach {
+  const live = new Set<string>(before.layers.map((layer) => layer.id));
+  if (changes.bins.some((bin) => !live.has(bin.layerId))) return 'newLayer';
+  const leaves = new Set<string>(changes.leaving);
+  const past =
+    changes.bins.some((bin) => bin.layerId !== layerId) ||
+    before.bins.some((bin) => leaves.has(bin.id) && bin.layerId !== layerId);
+  return past ? 'layers' : 'open';
+}
 
 /**
  * The set run on the layout as it is now, for the card: what each op does,
@@ -212,18 +277,22 @@ export function previewChanges(
   open: OpenLayout | null,
   input: unknown,
   t: TFunction,
-  locale: string
+  locale: string,
+  designs?: DesignNames
 ): ChangePreview {
   const parsed = proposeChangesInput.safeParse(input);
-  const lines = parsed.success && open ? describeOps(parsed.data, open.layout, t, locale) : [];
+  const lines =
+    parsed.success && open ? describeOps(parsed.data, open.layout, t, locale, designs) : [];
   const prepared = prepareChanges(open, input);
   if (prepared.kind === 'unavailable') return { kind: 'unavailable', lines };
   if (prepared.kind === 'refused') {
     const reason = prepared.data.outcome === 'refused' ? prepared.data.reason : '';
     return { kind: 'refused', lines, reason };
   }
-  const before = new Map((open?.layout.bins ?? []).map((bin) => [bin.id, placeOf(bin)]));
   const after = prepared.result.layout;
+  const changed = new Set(
+    (open ? placeChanges(open.layout, after).bins : after.bins).map((bin) => bin.id)
+  );
   const layerOf = new Map(after.layers.map((layer, i) => [layer.id, i + 1]));
   const colorOf = new Map(after.categories.map((category) => [category.id, category.color]));
   return {
@@ -240,7 +309,7 @@ export function previewChanges(
         depth: bin.depth,
         layer: layerOf.get(bin.layerId) ?? 1,
         color: colorOf.get(bin.category) ?? '#94a3b8',
-        changed: before.get(bin.id) !== placeOf(bin),
+        changed: changed.has(bin.id),
       })),
     stashed: after.bins.filter((bin) => bin.layerId === STAGING_ID).length,
     after,

@@ -1,7 +1,7 @@
 export type { DrawerFitOutput, PlanLayoutOutput, ToolContext, ToolOutput } from './tool';
 export { drawerFitInput } from './drawerFit';
 export type { DrawerFitInput } from './drawerFit';
-export { planLayoutInput, publicPlanLayoutInput } from './planLayout';
+export { mcpPlanLayoutInput, planLayoutInput, publicPlanLayoutInput } from './planLayout';
 export type { PlanLayoutInput, PlanView } from './planLayout';
 export {
   READER_LIMITS,
@@ -45,6 +45,24 @@ export type {
   ReadMyDesignData,
 } from './designReader';
 export {
+  ACCENT_COLORS,
+  APPEARANCE_CHANGES_DECLINED,
+  APPEARANCE_CHANGES_UNAVAILABLE,
+  APPEARANCE_SETTINGS,
+  PROPOSE_APPEARANCE_CHANGES,
+  THEMES,
+  UI_DENSITIES,
+  formatProposeAppearanceChanges,
+  proposeAppearanceChangesData,
+  proposeAppearanceChangesInput,
+} from './appearanceChanges';
+export type {
+  AppearanceChange,
+  AppearanceSetting,
+  ProposeAppearanceChangesData,
+  ProposeAppearanceChangesInput,
+} from './appearanceChanges';
+export {
   BASEPLATE_CHANGES_DECLINED,
   BASEPLATE_CHANGES_UNAVAILABLE,
   PROPOSE_BASEPLATE_CHANGES,
@@ -79,6 +97,7 @@ export {
   CUTOUT_READER_LIMITS,
   POCKET_SHAPES,
   READ_MY_CUTOUTS,
+  formatPocketLine,
   formatReadMyCutouts,
   myCutoutsData,
   readMyCutoutsData,
@@ -86,17 +105,56 @@ export {
 } from './cutoutReader';
 export type { MyCutoutsData, PocketSummary, ReadMyCutoutsData } from './cutoutReader';
 export {
+  PHOTO_OUTLINE_LIMITS,
+  PHOTO_SCALES,
+  READ_PHOTO_OUTLINES,
+  formatReadPhotoOutlines,
+  readPhotoOutlinesData,
+  readPhotoOutlinesInput,
+} from './photoOutlines';
+export type { PhotoScale, PhotoTool, ReadPhotoOutlinesData } from './photoOutlines';
+export {
+  PAGE_STEPS,
+  PHOTO_SCAN_LIMITS,
+  READ_PHOTO_SCAN_DESCRIPTION,
+  START_PHOTO_SCAN_DESCRIPTION,
+  START_PHOTO_UPLOAD_DESCRIPTION,
+  readPhotoScanData,
+  readPhotoScanInput,
+  startPhotoScanData,
+  startPhotoScanInput,
+  startPhotoUploadData,
+  startPhotoUploadInput,
+} from './photoScan';
+export type {
+  PageStep,
+  ReadPhotoScanData,
+  ReadPhotoScanInput,
+  ScanPhoto,
+  StartPhotoScanData,
+  StartPhotoUploadData,
+  StartPhotoUploadInput,
+} from './photoScan';
+export { PHOTO_SCAN_ID, SCAN_TRACE_REF } from './photoScanRef';
+export {
   CUTOUT_CHANGES_DECLINED,
   CUTOUT_CHANGES_UNAVAILABLE,
   ARRANGE_OPS,
   CUTOUT_CHANGE_LIMITS,
   POCKET_FIELDS,
+  POCKET_OPTIONS,
+  pocketOpenSides,
+  pocketRepeat,
+  pocketScoop,
+  pocketSplit,
   PROPOSE_CUTOUT_CHANGES,
   applyFixOp,
+  fingerAccessOp,
   smoothOp,
   arrangeOps,
   SIZED_POCKET_SHAPES,
   formatProposeCutoutChanges,
+  newPathPocket,
   newPocket,
   newToolSet,
   proposeCutoutChangesData,
@@ -106,6 +164,8 @@ export type {
   ArrangeOp,
   ArrangeOpKind,
   BinRoom,
+  NewPathPocket,
+  PocketOption,
   NewPocket,
   NewToolSet,
   ProposeCutoutChangesData,
@@ -126,3 +186,23 @@ export {
 } from './changes';
 export type { ProposeChangesData, ProposeChangesInput } from './changes';
 export type { BinSizeForInput, PrintEstimateInput, SplitPlanInput } from './calculators';
+export {
+  binSizeForData,
+  drawerFitData,
+  planLayoutData,
+  printEstimateData,
+  splitPlanData,
+} from './results';
+export type {
+  BinSizeForData,
+  DrawerFitData,
+  PlanLayoutData,
+  PrintEstimateData,
+  SplitPlanData,
+} from './results';
+export { baseplateSetupData, baseplateSetupInput } from './baseplateSetup';
+export type { BaseplateSetupData, BaseplateSetupInput } from './baseplateSetup';
+export { designBinData, designBinInput } from './designBin';
+export type { DesignBinData, DesignBinInput } from './designBin';
+export { FEEDBACK_NOTE_MAX, FEEDBACK_REASONS, feedbackDetail } from './feedback';
+export type { FeedbackDetail, FeedbackReason } from './feedback';

@@ -15,7 +15,7 @@ import { useResponsive } from '@/shared/hooks/useResponsive';
 import { useMeasureUnit } from '@/shared/hooks/useMeasureUnit';
 import { formatCompactMm } from '@/features/bin-designer/utils/compartmentDimensions';
 import { AssembledHeightBreakdown } from '../AssembledHeightBreakdown';
-import { FieldLabel, LabelInfo, SubHeader } from '../shared';
+import { FieldLabel, Hint, LabelInfo, SubHeader } from '../shared';
 import { useDimensionsSection } from './useDimensionsSection';
 
 export function DimensionsSection() {
@@ -27,10 +27,11 @@ export function DimensionsSection() {
   return (
     <div className="space-y-3">
       <SubHeader>{t('binDesigner.dimensions')}</SubHeader>
-      {/* Width and Depth on same row with swap button */}
-      <div className="flex items-end gap-2">
-        {/* Width */}
-        <div className="flex min-w-0 flex-1 flex-col">
+      {/* Two steppers and the swap button need about 240 px. In a narrower
+          panel Depth wraps to its own row rather than each stepper squeezing
+          below its buttons' width and painting them over its neighbour. */}
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="flex min-w-min flex-1 flex-col">
           <FieldLabel>{t('common.width')}</FieldLabel>
           <Stepper
             value={state.width}
@@ -38,7 +39,7 @@ export function DimensionsSection() {
             onStep={handlers.handleWidthStep}
             min={state.minWidth}
             floor={state.dimensionFloor}
-            max={DESIGNER_CONSTRAINTS.MAX_DIMENSION}
+            max={state.maxWidth}
             step={state.dimensionStep}
             size={stepperSize}
             fullWidth
@@ -59,8 +60,7 @@ export function DimensionsSection() {
           <ArrowLeftRightIcon size={isMobile ? 'md' : 'xs'} />
         </IconButton>
 
-        {/* Depth */}
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-min flex-1 flex-col">
           <FieldLabel>{t('common.depth')}</FieldLabel>
           <Stepper
             value={state.depth}
@@ -68,7 +68,7 @@ export function DimensionsSection() {
             onStep={handlers.handleDepthStep}
             min={state.minDepth}
             floor={state.dimensionFloor}
-            max={DESIGNER_CONSTRAINTS.MAX_DIMENSION}
+            max={state.maxDepth}
             step={state.dimensionStep}
             size={stepperSize}
             fullWidth
@@ -76,6 +76,7 @@ export function DimensionsSection() {
           />
         </div>
       </div>
+      {state.sizeLimitHint !== undefined && <Hint>{state.sizeLimitHint}</Hint>}
 
       {/* Physical dimensions display — the printed body, excluding the stacking
           lip. AssembledHeightBreakdown below gives the seated height. */}

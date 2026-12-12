@@ -1,37 +1,38 @@
 """The trace service on Modal: a Server with one L4 per container, scaled to
 zero when idle.
 
-Deploy from the repo root: `modal deploy services/trace/modal_app.py`. Set
-`TRACE_MODAL_APP` to deploy another copy under a different name.
+Deploy from the repo root: `pnpm run build:trace-finish`, then
+`modal deploy services/trace/modal_app.py`. Set `TRACE_MODAL_APP` to deploy
+another copy under a different name.
 
 Two Modal secrets, created by hand and never kept in the repo:
 - `huggingface`: `HF_TOKEN` for an account with access to the gated
-  facebook/sam3 weights. Only the image build reads it.
+  facebook/sam3 weights. Only the image step that downloads the weights reads
+  it, and a change to the source or to this file does not run that step again.
 - `gflt-trace`: `TRACE_TOKEN_SECRET`, the value the app's API signs tokens
-  with, and `TRACE_ALLOWED_ORIGINS`, the app's origin. `TRACE_MODAL_SECRET`
-  names another secret for another copy.
+  with, and `TRACE_ALLOWED_ORIGINS`, the app's origin. `TRACE_APP_ORIGIN`, the
+  app that POST /photo sends outlines to, turns that endpoint on.
+  `TRACE_MODAL_SECRET` names another secret for another copy.
 """
 
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import modal
+
+from trace_service import weights
 
 APP_NAME = os.environ.get('TRACE_MODAL_APP', 'gflt-trace')
 SERVICE_SECRET = os.environ.get('TRACE_MODAL_SECRET', 'gflt-trace')
 WEIGHTS = '/weights'
 
-
-def download_weights() -> None:
-    """Both models at their pinned revisions, baked into the image, so a cold
-    start reads them from disk and needs no token."""
-    from huggingface_hub import snapshot_download
-
-    from trace_service import models
-
-    snapshot_download(models.SAM3_REPO, revision=models.SAM3_REVISION)
-    snapshot_download(models.BIREFNET_REPO, revision=models.BIREFNET_REVISION)
+# The app's trace steps, bundled from its TypeScript. The image copies the
+# file, so a deploy without it would serve a /photo that always fails.
+FINISH_SCRIPT = Path(__file__).parent / 'trace_service' / 'finish.mjs'
+if modal.is_local() and not FINISH_SCRIPT.exists():
+    raise RuntimeError('Build the trace steps first: pnpm run build:trace-finish')
 
 
 # The versions the bench measured (runs/full5): the service is pinned to them.
@@ -52,11 +53,17 @@ image = (
         'python-multipart==0.0.34',
         'uvicorn==0.55.0',
         'huggingface-hub==2.5.0',
+        # Node for the app's trace steps: the newest LTS that has a wheel.
+        'nodejs-wheel-binaries==24.19.0',
     )
     .env({'HF_HOME': WEIGHTS})
-    .add_local_python_source('trace_service', copy=True)
-    .run_function(download_weights, secrets=[modal.Secret.from_name('huggingface')])
+    # Only weights.py comes before the download, and the step imports it from
+    # the image, not this file: a change to the source, finish.mjs or this file
+    # would otherwise download the gated weights again.
+    .add_local_file(Path(__file__).parent / 'trace_service' / 'weights.py', '/root/trace_service/weights.py', copy=True)
+    .run_function(weights.download, secrets=[modal.Secret.from_name('huggingface')], include_source=False)
     .env({'HF_HUB_OFFLINE': '1'})
+    .add_local_python_source('trace_service', copy=True, ignore=~modal.FilePatternMatcher('**/*.py', '**/finish.mjs'))
     # Modal imports this file again in each container, where the deploy's
     # environment is gone: the names go into the image so both sides agree.
     .env({'TRACE_MODAL_APP': APP_NAME, 'TRACE_MODAL_SECRET': SERVICE_SECRET})
@@ -67,8 +74,8 @@ app = modal.App(APP_NAME, image=image)
 
 class SharedNonces:
     """Spent token nonces in a Modal Dict that every container shares, so a
-    token starts one trace across all of them. An entry outlives its 5-minute
-    token; Modal drops it after 7 days unused."""
+    token starts one trace across all of them. An entry outlives its
+    10-minute token; Modal drops it after 7 days unused."""
 
     def __init__(self) -> None:
         self.store = modal.Dict.from_name(f'{APP_NAME}-spent-tokens', create_if_missing=True)
@@ -93,8 +100,9 @@ class SharedNonces:
     max_concurrency=4,
     # At most two GPUs, however many scans come at once.
     max_containers=2,
-    # Long enough to outlast a scan from opening it to sending the photo, which
-    # wakes the container (GET /warm).
+    # An open scan pings GET /warm about every 90 s to keep its GPU, so a
+    # container stops 2 minutes after the last scan closes. The app's
+    # SERVICE_IDLE_MS (serverTrace.ts) must not be longer.
     scaledown_window=120,
     # The first boot, with no snapshot yet, loads both models from disk.
     startup_timeout=600,

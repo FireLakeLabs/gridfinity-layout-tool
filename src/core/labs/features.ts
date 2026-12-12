@@ -42,13 +42,6 @@ export const FEATURE_FLAGS = [
     warning:
       'Unfinished. The hinge, catch and magnet fits are still being tuned against test prints, and book boxes stay on this device: they do not sync, share or place in a layout yet.',
   },
-  {
-    // Shows only while the server's app door is open for the reader too (`useAskAiStore`).
-    id: 'ask_ai',
-    nameKey: 'labs.askAi.name',
-    descriptionKey: 'labs.askAi.description',
-    risk: 'low',
-  },
 ] as const satisfies readonly FeatureFlag[];
 
 export type FeatureId = (typeof FEATURE_FLAGS)[number]['id'];

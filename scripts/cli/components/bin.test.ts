@@ -25,6 +25,18 @@ import { renderDesign } from '../commands/render';
 import { validate } from '../commands/validate';
 import { componentNamed } from '../core/registry';
 
+it('returns both schema and importer diagnostics for an invalid bin', async () => {
+  const raw = JSON.parse(await readFile('docs/schemas/examples/bin-design-minimal.json', 'utf8'));
+  raw.params.width = -1;
+  raw.params.compartments.cols = 2;
+  await expect(componentNamed('bin').load(raw)).rejects.toMatchObject({
+    issues: expect.arrayContaining([
+      expect.objectContaining({ path: '/params/width' }),
+      expect.objectContaining({ path: '/params/compartments/cells' }),
+    ]),
+  });
+});
+
 it('dispatches a standalone bin through the app validator, generator and exporters', async () => {
   const output = await mkdtemp(join(tmpdir(), 'gridfinity-bin-cli-'));
   try {

@@ -12,6 +12,7 @@
  * about which bins were moved and why.
  */
 
+import { WALL_TAPER_PROFILES } from '@/core/types';
 import type { Bin, Layout } from '@/core/types';
 import { normalizeDrawerOutline } from './drawerOutline';
 import { dropOrphanedPairs } from './binPairs';
@@ -62,10 +63,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function isMarginTaper(value: unknown): value is NonNullable<Bin['marginTaper']> {
   return (
     isRecord(value) &&
-    (value.profile === 'chamfer' || value.profile === 'fillet') &&
+    WALL_TAPER_PROFILES.some((profile) => profile === value.profile) &&
     isNonNegative(value.bandHeight) &&
     isOptionalBoolean(value.enabled) &&
-    (value.flare === undefined || isNonNegative(value.flare))
+    (value.flare === undefined || isNonNegative(value.flare)) &&
+    (value.angleDeg === undefined || isNonNegative(value.angleDeg))
   );
 }
 
@@ -76,10 +78,11 @@ function hasSides(value: Record<string, unknown>): boolean {
 function isWallTaper(value: unknown): boolean {
   return (
     isRecord(value) &&
-    (value.profile === 'chamfer' || value.profile === 'fillet') &&
+    WALL_TAPER_PROFILES.some((profile) => profile === value.profile) &&
     isNonNegative(value.bandHeight) &&
     hasSides(value) &&
-    isOptionalBoolean(value.enabled)
+    isOptionalBoolean(value.enabled) &&
+    (value.angleDeg === undefined || (isRecord(value.angleDeg) && hasSides(value.angleDeg)))
   );
 }
 

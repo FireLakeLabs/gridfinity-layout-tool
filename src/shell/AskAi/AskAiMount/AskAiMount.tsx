@@ -4,6 +4,7 @@ import type { AskAiMode } from '@/features/ask-ai/utils/askAiMode';
 import { Dialog } from '@/design-system';
 import { getEnglishTranslation, useTranslation } from '@/i18n';
 import { changeLinkFromURL } from '@/shared/changes/changeLinkFragment';
+import { useProposalReviewStore } from '@/shared/changes/proposalReview';
 import { jumpToHelpTarget } from '@/shared/help/helpJumpDispatcher';
 import { useBaseplateRouting } from '@/shared/hooks/useBaseplateRouting';
 import { useDesignerRouting } from '@/shared/hooks/useDesignerRouting';
@@ -11,7 +12,7 @@ import { PanelErrorBoundary } from '@/shared/components/PanelErrorBoundary';
 import { lazyWithRetry, namedExport } from '@/shared/utils/lazyWithRetry';
 import { TabletPanelOverlay } from '@/shell/Tablet/TabletPanelOverlay';
 import { AskAiOfflineBoundary } from '../AskAiOfflineBoundary';
-import { useAskAiAdapter } from '../adapters';
+import { adapterOf, useAskAiAdapter } from '../adapters';
 import { askAiPanel, reloadAskAiPanel } from '../askAiPanelLoader';
 import { findLabelTarget, labelTargetsFor } from '../labelTargets';
 
@@ -19,12 +20,22 @@ const AskAiChangesLink = lazyWithRetry(() =>
   import('@/features/ask-ai/components/AskAiChangesLink').then(namedExport('AskAiChangesLink'))
 );
 
+const AskAiProposalReview = lazyWithRetry(() =>
+  import('@/features/ask-ai/components/AskAiProposalReview').then(
+    namedExport('AskAiProposalReview')
+  )
+);
+
+const DesignProposalReview = lazyWithRetry(() =>
+  import('../DesignProposalReview').then(namedExport('DesignProposalReview'))
+);
+
 const FOCUSABLE =
   'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
 export interface AskAiMountProps {
-  /** desktop: the dock; side: the non-modal sheet below 1280 px. */
-  readonly variant: 'desktop' | 'side' | 'tablet' | 'phone';
+  /** desktop: the dock beside the work. */
+  readonly variant: 'desktop' | 'tablet' | 'phone';
   /** The tool on screen, which the panel names to Ask AI with each question. */
   readonly mode: AskAiMode;
   /** Tablet: the left panel holds the controls that a label shows. */
@@ -34,11 +45,11 @@ export interface AskAiMountProps {
 }
 
 /**
- * Ask AI in each tool of the app: a dock beside the work from 1280 px, a
- * non-modal sheet over its right edge below that, an overlay on a tablet, and
- * a sheet on a phone. The shell mounts it once for all tools, so the chat, the
- * draft and the scroll stay as the reader moves between them. A label in an
- * answer shows its control where the tool has it on screen; a phone shows none.
+ * Ask AI in each tool of the app: a dock beside the work on a desktop, an
+ * overlay on a tablet, and a sheet on a phone. The shell mounts it once for
+ * all tools, so the chat, the draft and the scroll stay as the reader moves
+ * between them. A label in an answer shows its control where the tool has it
+ * on screen; a phone shows none.
  */
 export function AskAiMount({ variant, mode, onShowSidebar, onOpen }: AskAiMountProps) {
   const t = useTranslation();
@@ -50,6 +61,9 @@ export function AskAiMount({ variant, mode, onShowSidebar, onOpen }: AskAiMountP
   const reloadPanel = useCallback(() => setAskAiPanel(() => reloadAskAiPanel()), []);
   // The app reads a link's fragment once, at load, as it does for #plan=.
   const [changesLink] = useState(() => changeLinkFromURL() !== null);
+  const reviewKind = useProposalReviewStore((s) => s.review?.kind ?? null);
+  const reviewing = reviewKind !== null;
+  const layoutReview = reviewKind === 'layout';
 
   useEffect(() => {
     if (open) onOpen?.();
@@ -81,7 +95,8 @@ export function AskAiMount({ variant, mode, onShowSidebar, onOpen }: AskAiMountP
   }, [overlay]);
   useEffect(() => {
     const container = overlayRef.current;
-    if (!overlay || !container) return;
+    // The review of a proposal is a dialog outside the overlay, and it takes the keys.
+    if (!overlay || reviewing || !container) return;
     // The panel focuses its question field when it is loaded; until then the dialog holds the focus.
     if (!container.contains(document.activeElement)) container.focus();
     const wrap = (event: KeyboardEvent): void => {
@@ -115,7 +130,7 @@ export function AskAiMount({ variant, mode, onShowSidebar, onOpen }: AskAiMountP
     // On the document, so a Tab from outside the dialog reaches it too.
     document.addEventListener('keydown', wrap, true);
     return () => document.removeEventListener('keydown', wrap, true);
-  }, [overlay]);
+  }, [overlay, reviewing]);
 
   const findControl = useMemo(() => {
     if (variant === 'phone') return undefined;
@@ -126,21 +141,32 @@ export function AskAiMount({ variant, mode, onShowSidebar, onOpen }: AskAiMountP
     };
   }, [variant, mode, t]);
 
-  const { navigateToPlanner: leaveDesigner } = useDesignerRouting();
-  const { navigateToPlanner: leaveBaseplate } = useBaseplateRouting();
+  const { navigateToPlanner: leaveDesigner, navigateToDesigner } = useDesignerRouting();
+  const { navigateToPlanner: leaveBaseplate, navigateToBaseplate } = useBaseplateRouting();
+  const openTool = useCallback(
+    async (tool: AskAiMode) => {
+      if (tool === 'designer') navigateToDesigner();
+      else if (tool === 'baseplate') navigateToBaseplate();
+      else leaveDesigner();
+      const there = adapterOf(tool);
+      await there.settled?.();
+      return there;
+    },
+    [navigateToDesigner, navigateToBaseplate, leaveDesigner]
+  );
   const onLeave = useCallback(
     (to: 'control' | 'plan') => {
       // A plan opens as a preview in the layout editor, so the reader goes there to see it.
       if (to === 'plan' && mode === 'designer') leaveDesigner();
       if (to === 'plan' && mode === 'baseplate') leaveBaseplate();
-      if (variant === 'desktop' || variant === 'side') return;
+      if (variant === 'desktop') return;
       close();
       if (to === 'control' && variant === 'tablet' && mode === 'layout') onShowSidebar?.();
     },
     [variant, mode, close, onShowSidebar, leaveDesigner, leaveBaseplate]
   );
 
-  const panel = (kind: 'docked' | 'side' | 'overlay' | 'sheet') => (
+  const panel = (kind: 'docked' | 'overlay' | 'sheet') => (
     <PanelErrorBoundary panelName="Ask AI">
       <AskAiOfflineBoundary variant={kind} onClose={close} onOffline={reloadPanel}>
         <Suspense fallback={null}>
@@ -151,6 +177,7 @@ export function AskAiMount({ variant, mode, onShowSidebar, onOpen }: AskAiMountP
             findControl={findControl}
             onLeave={onLeave}
             adapter={adapter}
+            openTool={openTool}
           />
         </Suspense>
       </AskAiOfflineBoundary>
@@ -158,19 +185,28 @@ export function AskAiMount({ variant, mode, onShowSidebar, onOpen }: AskAiMountP
   );
 
   // Changes from Ask AI on the docs apply in the layout editor whether or not Ask AI is on in the app.
-  const handoff = changesLink && mode === 'layout' && (
+  const handoff = (changesLink || layoutReview) && mode === 'layout' && (
     <PanelErrorBoundary panelName="Ask AI changes">
       <Suspense fallback={null}>
-        <AskAiChangesLink />
+        {changesLink && <AskAiChangesLink />}
+        {layoutReview && <AskAiProposalReview />}
+      </Suspense>
+    </PanelErrorBoundary>
+  );
+  const designReview = reviewKind === 'design' && mode === 'designer' && (
+    <PanelErrorBoundary panelName="Ask AI changes">
+      <Suspense fallback={null}>
+        <DesignProposalReview />
       </Suspense>
     </PanelErrorBoundary>
   );
 
-  if (variant === 'desktop' || variant === 'side') {
+  if (variant === 'desktop') {
     return (
       <>
         {handoff}
-        {open && panel(variant === 'side' ? 'side' : 'docked')}
+        {designReview}
+        {open && panel('docked')}
       </>
     );
   }
@@ -178,6 +214,7 @@ export function AskAiMount({ variant, mode, onShowSidebar, onOpen }: AskAiMountP
     return (
       <>
         {handoff}
+        {designReview}
         <TabletPanelOverlay isOpen={open} onClose={close} side="right">
           {open && (
             // Keys in the dialog stay out of the editor shortcuts, as in a design-system dialog.
@@ -202,6 +239,7 @@ export function AskAiMount({ variant, mode, onShowSidebar, onOpen }: AskAiMountP
   return (
     <>
       {handoff}
+      {designReview}
       <Dialog.Root
         open={open}
         onClose={close}

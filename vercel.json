@@ -27,6 +27,24 @@
     "api/docs-ask.ts": {
       "maxDuration": 120,
       "includeFiles": "dist/docs/ask/**"
+    },
+    "api/mcp.ts": {
+      "maxDuration": 30,
+      "includeFiles": "{dist/docs/ask/corpus.json,dist/docs/ask/labels/en.json,public/schema/*.schema.json,skills/**,src/shared/fonts/assets/AtkinsonHyperlegible-Regular.ttf}"
+    },
+    "api/mcp/account.ts": {
+      "maxDuration": 30,
+      "includeFiles": "{dist/docs/ask/corpus.json,dist/docs/ask/labels/en.json,public/schema/*.schema.json,skills/**,src/shared/fonts/assets/AtkinsonHyperlegible-Regular.ttf}"
+    },
+    "api/sync/export.ts": {
+      "maxDuration": 300
+    },
+    "api/bin-files/[id].ts": {
+      "maxDuration": 300,
+      "includeFiles": "{api/_lib/binFiles/_generated/occt-wasm.wasm,src/shared/fonts/assets/*.ttf}"
+    },
+    "api/**/*.ts": {
+      "maxDuration": 60
     }
   },
   "headers": [
@@ -76,7 +94,7 @@
         },
         {
           "key": "Access-Control-Allow-Headers",
-          "value": "Content-Type, Accept, Authorization, Mcp-Protocol-Version, Mcp-Session-Id"
+          "value": "Content-Type, Accept, Authorization, Mcp-Protocol-Version, Mcp-Session-Id, Mcp-Method, Mcp-Name"
         },
         {
           "key": "Access-Control-Expose-Headers",
@@ -85,7 +103,79 @@
       ]
     },
     {
-      "source": "/api/((?!mcp$).*)",
+      "source": "/api/mcp/account",
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        },
+        {
+          "key": "Access-Control-Allow-Methods",
+          "value": "POST, OPTIONS"
+        },
+        {
+          "key": "Access-Control-Allow-Headers",
+          "value": "Content-Type, Accept, Authorization, Mcp-Protocol-Version, Mcp-Session-Id, Mcp-Method, Mcp-Name"
+        },
+        {
+          "key": "Access-Control-Expose-Headers",
+          "value": "Mcp-Session-Id, WWW-Authenticate, Retry-After"
+        }
+      ]
+    },
+    {
+      "source": "/.well-known/oauth-(.*)",
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        },
+        {
+          "key": "Access-Control-Allow-Methods",
+          "value": "GET, OPTIONS"
+        },
+        {
+          "key": "Access-Control-Allow-Headers",
+          "value": "Content-Type, Mcp-Protocol-Version"
+        }
+      ]
+    },
+    {
+      "source": "/api/oauth/token",
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        },
+        {
+          "key": "Access-Control-Allow-Methods",
+          "value": "POST, OPTIONS"
+        },
+        {
+          "key": "Access-Control-Allow-Headers",
+          "value": "Content-Type, Mcp-Protocol-Version"
+        }
+      ]
+    },
+    {
+      "source": "/api/oauth/metadata",
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        },
+        {
+          "key": "Access-Control-Allow-Methods",
+          "value": "GET, OPTIONS"
+        },
+        {
+          "key": "Access-Control-Allow-Headers",
+          "value": "Content-Type, Mcp-Protocol-Version"
+        }
+      ]
+    },
+    {
+      "source": "/api/((?!mcp(?:/account)?$|oauth/(?:token|metadata)$).*)",
       "headers": [
         {
           "key": "Access-Control-Allow-Origin",
@@ -565,6 +655,18 @@
   ],
   "rewrites": [
     {
+      "source": "/.well-known/oauth-protected-resource",
+      "destination": "/api/oauth/metadata?doc=resource"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource/api/mcp/account",
+      "destination": "/api/oauth/metadata?doc=resource"
+    },
+    {
+      "source": "/.well-known/oauth-authorization-server",
+      "destination": "/api/oauth/metadata?doc=server"
+    },
+    {
       "source": "/:slug(what-is-gridfinity|guide|privacy|terms|gridfinity-generator|gridfinity-bin-generator|gridfinity-baseplate-generator|gridfinity-calculator|gridfinity-label-maker|gridfinity-sizes|gridfinity-tool-drawer|gridfinity-kitchen-drawer|gridfinity-software|gridfinity-cutout-generator|gridfinity-drawers|gridfinity-ikea-alex|gridfinity-milwaukee-packout|gridfinity-ikea-kallax|gridfinity-ikea-malm|gridfinity-ikea-helmer)",
       "destination": "/:slug/index.html"
     },
@@ -586,6 +688,10 @@
     },
     {
       "source": "/your-2026",
+      "destination": "/"
+    },
+    {
+      "source": "/connect",
       "destination": "/"
     },
     {

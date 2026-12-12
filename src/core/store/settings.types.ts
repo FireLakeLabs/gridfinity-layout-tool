@@ -3,6 +3,8 @@ import type { Category } from '@/core/types';
 import type { PrintSettings } from '@/shared/printSettings';
 import { DEFAULT_PRINT_SETTINGS } from '@/shared/printSettings';
 import type { LengthUnit } from '@/shared/utils/lengthUnit';
+import type { SplitMode } from '@/shared/utils/splitPositions';
+import type { PreviewBackground } from '@/shared/utils/previewBackground';
 
 // STL Search Sites Configuration
 
@@ -261,6 +263,8 @@ export interface UserSettings {
    * stops the interruption only: the sidebar still badges unseen highlights.
    */
   showUpdateSummaries: boolean;
+  /** Off: Ask AI has no button, no shortcut and no other way in. */
+  showAskAi: boolean;
 
   /**
    * The tool that the first load of the bare `/` in a tab opens. 'last' opens
@@ -273,6 +277,12 @@ export interface UserSettings {
    * Used by both bin designer and print export for time/cost estimates.
    */
   printSettings: PrintSettings;
+
+  /**
+   * How a bin larger than the print bed is cut, for every design that does not
+   * choose for itself (`BinParams.splitMode` absent) and every plain layout bin.
+   */
+  splitMode: SplitMode;
 
   // Appearance preferences
   /** Color theme: 'dark', 'light', or 'system' (follows OS preference). */
@@ -290,6 +300,9 @@ export interface UserSettings {
 
   /** Filament color for the baseplate 3D preview. */
   baseplateFilamentColor: string;
+
+  /** Backdrop of the bin designer and baseplate 3D previews. */
+  previewBackground: PreviewBackground;
 
   /**
    * One-time UI hints that have been dismissed.
@@ -407,6 +420,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   // 3D preview - banana for scale
   showBananaScale: false,
   showUpdateSummaries: true,
+  showAskAi: true,
   startIn: 'last',
 
   // Bin designer - collapsed to a single assembled-height total by default
@@ -414,6 +428,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
 
   // Print estimation settings
   printSettings: { ...DEFAULT_PRINT_SETTINGS },
+  splitMode: 'equal',
 
   // Appearance
   theme: 'dark',
@@ -425,6 +440,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
 
   // Baseplate 3D preview
   baseplateFilamentColor: '#d4d8dc',
+  previewBackground: 'theme',
 
   dismissedHints: [],
 

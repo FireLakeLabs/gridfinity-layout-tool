@@ -26,27 +26,35 @@ import {
   type Conversation,
 } from './history';
 import type { AskCommand } from '@/agent/contract/commands';
+import type { FeedbackDetail } from '@/agent/contract/feedback';
 import {
   STREAM_NOTICES,
   dropRequest,
   errorNotice,
   exchange,
   answeredSteps,
+  arrived,
   failed,
+  feedbackToSend,
+  noteRest,
   photoField,
   isCall,
+  keptTurn,
+  passRequests,
   restoredExchanges,
   resultOf,
   sendable,
   settleSteps,
-  signedTurn,
   statusOf,
+  unavailableCall,
 } from './exchange';
+import type { PassedRequest } from './exchange';
 import { readEvents } from './stream';
 import type {
   AskPhoto,
-  CallResult,
+  CompactEnd,
   Exchange,
+  HeldResume,
   NoticeCode,
   PreparedCall,
   RequestAnswer,
@@ -104,24 +112,18 @@ export function createSession(host: SessionHost): Session {
 
   const inChat = (target: Exchange): boolean => state.exchanges.includes(target);
 
-  // A resume whose changes applied but whose answer failed, kept so that
-  // Retry can send it again without applying or asking anything again.
-  interface Resume {
-    readonly pending: unknown;
-    readonly results: readonly CallResult[];
-    readonly messages: readonly unknown[];
-  }
-  const unanswered = new Map<number, Resume>();
+  const unanswered = new Map<number, HeldResume>();
 
   function chat(): Conversation {
     conversation ??= loadConversation(host.storage(), host.storageKey, host.newId);
     return conversation;
   }
 
-  function keep(next: Conversation): void {
+  function keep(next: Conversation, changed = true): void {
     conversation = next;
     state.fill = chatFill(next);
     saveConversation(host.storage(), host.storageKey, next);
+    if (changed) host.kept?.(next);
   }
 
   // A full chat of a few huge turns condenses too: the server keeps fewer of them.
@@ -144,7 +146,7 @@ export function createSession(host: SessionHost): Session {
   // request or a saved envelope signed, so neither can go on after it.
   function abandonOpen(): void {
     queued = null;
-    abandonRequests();
+    passRequests(state.exchanges);
     for (const id of unanswered.keys()) {
       const target = state.exchanges.find((item) => item.id === id);
       if (target) target.notice = 'appliedNoAnswer';
@@ -152,7 +154,7 @@ export function createSession(host: SessionHost): Session {
     unanswered.clear();
   }
 
-  async function condense(focus: string | undefined, signal: AbortSignal): Promise<boolean> {
+  async function condense(focus: string | undefined, signal: AbortSignal): Promise<CompactEnd> {
     const started = generation;
     abandonOpen();
     const before = chat();
@@ -173,27 +175,27 @@ export function createSession(host: SessionHost): Session {
         signal
       );
       const body: unknown = await response.json().catch(() => null);
-      if (started !== generation || chat() !== before) return false;
-      if ((body as { code?: unknown } | null)?.code === 'RESTING') state.resting = true;
+      if (started !== generation || chat() !== before) return 'ended';
+      noteRest(state, body);
       if (response.status === 409 && (body as { code?: unknown } | null)?.code === 'UNVERIFIED') {
         restart();
-        return false;
+        return 'ended';
       }
       const next = response.ok ? condensedOf(body) : null;
-      if (next === null) return false;
+      if (next === null) return state.resting ? 'ended' : 'failed';
       moveEarlier(state, before.turns.length - next.turns.length);
       keep(condensed(before, next));
-      return true;
+      return 'done';
     } catch {
-      return false;
+      return signal.aborted ? 'ended' : 'failed';
     } finally {
       state.compacting = false;
       changed();
     }
   }
 
-  async function compact(focus?: string): Promise<boolean> {
-    if (!canCompact()) return false;
+  async function compact(focus?: string): Promise<CompactEnd> {
+    if (!canCompact()) return 'none';
     const abort = new AbortController();
     controller = abort;
     try {
@@ -217,13 +219,7 @@ export function createSession(host: SessionHost): Session {
     try {
       prepared = await host.prepareCalls(asked);
     } catch {
-      prepared = asked.map((call) => ({
-        id: call.id,
-        title: '',
-        preview: null,
-        data: null,
-        unavailable: true,
-      }));
+      prepared = asked.map(unavailableCall);
     }
     if (started !== generation || !inChat(current)) return;
     const request = current.request;
@@ -240,7 +236,8 @@ export function createSession(host: SessionHost): Session {
   async function consume(
     current: Exchange,
     body: ReadableStream<Uint8Array>,
-    messages: unknown[]
+    messages: unknown[],
+    passed: PassedRequest | null = null
   ): Promise<void> {
     current.status = 'streaming';
     changed();
@@ -276,11 +273,19 @@ export function createSession(host: SessionHost): Session {
         if (hasToolCall(payload.content)) current.text = '';
       } else if (event === 'notice' && typeof payload.code === 'string') {
         current.notice = STREAM_NOTICES.has(payload.code) ? (payload.code as NoticeCode) : null;
-        if (payload.code === 'resting') state.resting = true;
+        noteRest(state, payload);
         if (payload.code === 'tooLong') overBudget = true;
       } else if (event === 'error') {
         current.status = 'error';
         current.notice = errorNotice(500, payload.code);
+      } else if (event === 'closed' && passed) {
+        // The server signed the passed request's turn, which comes before this one.
+        const turn = payload.turn as Record<string, unknown> | undefined;
+        if (turn && typeof turn.signature === 'string') {
+          const { target, request } = passed;
+          keep(withTurn(chat(), keptTurn(target, turn, turn.signature, request.messages)));
+          target.stored = true;
+        }
       } else if (event === 'pending') {
         current.status = 'asking';
         current.request = {
@@ -298,19 +303,7 @@ export function createSession(host: SessionHost): Session {
         const size = reportedSize(payload.size, overBudget);
         const sized = (next: Conversation): Conversation => (size ? { ...next, size } : next);
         if (turn && typeof turn.signature === 'string') {
-          keep(
-            // The turn goes back whole, as the server signed it, so a field that a newer
-            // server adds survives a page that an older deploy loaded.
-            sized(
-              withTurn(chat(), {
-                ...turn,
-                ...signedTurn(turn, turn.signature, messages),
-                ...(current.personal ? { personal: true as const } : {}),
-                ...(current.traceId ? { traceId: current.traceId } : {}),
-                ...(Object.keys(current.plans).length > 0 ? { plans: { ...current.plans } } : {}),
-              })
-            )
-          );
+          keep(sized(withTurn(chat(), keptTurn(current, turn, turn.signature, messages))));
           current.stored = true;
         } else if (size) {
           keep(sized(chat()));
@@ -322,14 +315,6 @@ export function createSession(host: SessionHost): Session {
       current.status = 'error';
       current.notice = errorNotice(500, null);
       changed();
-    }
-  }
-
-  // A new question leaves an unanswered request behind: the server never
-  // hears back, and its envelope expires.
-  function abandonRequests(): void {
-    for (const earlier of state.exchanges) {
-      if (earlier.status === 'asking') dropRequest(earlier);
     }
   }
 
@@ -355,7 +340,7 @@ export function createSession(host: SessionHost): Session {
     if (full) await compact();
     // New chat during the compaction ends this question too.
     if (busy() || started !== generation) return false;
-    abandonRequests();
+    const passed = passRequests(state.exchanges);
     const current = push(text, page, command, photo);
     const { analytics, locale } = host.settings();
     const before = chat();
@@ -382,6 +367,8 @@ export function createSession(host: SessionHost): Session {
           turns: sendable(now.turns),
           ...(command === undefined ? {} : { command }),
           ...photoField(photo),
+          // Condensing moves the head that the envelope signed.
+          ...(passed && now === before ? { passed: passed.request.pending } : {}),
           analytics,
         },
         abort.signal
@@ -393,14 +380,14 @@ export function createSession(host: SessionHost): Session {
       if (
         response.status === 413 &&
         chat().turns.length > 0 &&
-        (await condense(undefined, abort.signal))
+        (await condense(undefined, abort.signal)) === 'done'
       )
         response = await send();
       if (!response.ok || !response.body) {
         await failed(state, current, response, false);
         return true;
       }
-      await consume(current, response.body, []);
+      await consume(current, response.body, [], passed);
     } catch {
       // A stopped question takes no answer for a request that it had asked.
       if (abort.signal.aborted) dropRequest(current);
@@ -439,7 +426,7 @@ export function createSession(host: SessionHost): Session {
     await resume(target, { pending: request.pending, results, messages: request.messages }, abort);
   }
 
-  async function resume(target: Exchange, sent: Resume, abort: AbortController): Promise<void> {
+  async function resume(target: Exchange, sent: HeldResume, abort: AbortController): Promise<void> {
     target.status = 'waiting';
     target.notice = null;
     const { analytics } = host.settings();
@@ -492,17 +479,22 @@ export function createSession(host: SessionHost): Session {
     controller?.abort();
   }
 
-  function restore(): void {
-    if (state.exchanges.length > 0) return;
-    const restored = chat();
-    state.fill = chatFill(restored);
-    const shown = restoredExchanges(restored, () => nextId++);
+  function show(shownChat: Conversation): void {
+    state.fill = chatFill(shownChat);
+    const shown = restoredExchanges(shownChat, () => nextId++);
     state.earlier = shown.earlier;
     state.exchanges = shown.exchanges;
     changed();
   }
 
-  async function retry(page: string): Promise<void> {
+  function restore(): void {
+    if (state.exchanges.length === 0) show(chat());
+  }
+
+  async function retry(
+    page: string,
+    refresh?: (command: AskCommand) => Promise<AskCommand | null>
+  ): Promise<void> {
     const last = state.exchanges.at(-1);
     if (!last || controller) return;
     const sent = unanswered.get(last.id);
@@ -513,32 +505,37 @@ export function createSession(host: SessionHost): Session {
     }
     // Its question asked again could propose the same changes again, or go without its photo.
     if (last.applied || last.photoGone) return;
+    const command = last.command && refresh ? await refresh(last.command) : last.command;
+    if (command === null || state.exchanges.at(-1) !== last || busy()) return;
     if (last.stored) keep(withoutLastTurn(chat()));
     state.exchanges.pop();
-    await ask(last.question, page, last.command, last.photo);
+    await ask(last.question, page, command, last.photo);
   }
 
-  function newChat(): void {
+  function open(next: Conversation): void {
     stop();
     unanswered.clear();
-    keep(newConversation(host.newId));
-    state.earlier = [];
-    state.exchanges = [];
-    changed();
+    keep(next, false);
+    show(next);
   }
 
-  function sendFeedback(target: Exchange, value: 1 | -1): void {
-    if (!target.traceId || target.feedback === value) return;
-    target.feedback = value;
-    changed();
+  const newChat = (): void => open(newConversation(host.newId));
+
+  function sendFeedback(
+    target: Exchange,
+    value: 1 | -1,
+    detail?: FeedbackDetail
+  ): Promise<boolean> {
+    const sending = feedbackToSend(target, value, detail);
+    if (!sending) return Promise.resolve(false);
+    if (!sending.why) {
+      target.feedback = value;
+      changed();
+    }
     const { analytics } = host.settings();
-    void post({
-      op: 'feedback',
-      sessionId: chat().sessionId,
-      traceId: target.traceId,
-      value,
-      analytics,
-    }).catch(() => undefined);
+    const { sessionId } = chat();
+    const { traceId, why } = sending;
+    return arrived(post({ op: 'feedback', sessionId, traceId, value, analytics, ...why }));
   }
 
   return {
@@ -548,6 +545,8 @@ export function createSession(host: SessionHost): Session {
     stop,
     retry,
     newChat,
+    open,
+    chatId: () => chat().sessionId,
     compact,
     canCompact,
     sendFeedback,

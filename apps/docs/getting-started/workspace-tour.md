@@ -35,19 +35,21 @@ From left to right, the layout editor header has these controls:
 | Layout menu                         | The button next to the name. It has <Ui k="layouts.newLayout" /> and <Ui k="header.manageLayouts" />. |
 | <Ui k="header.print" />             | Opens a paper plan of the drawer to print.                                                            |
 | <Ui k="header.export" />            | Downloads a ZIP of each linked bin and the baseplate.                                                 |
-| <Ui k="header.saved" />             | Shows that the Layout Tool saved your last change.                                                    |
-| <Ui k="header.saveFailed" />        | Shows that a save failed. The Layout Tool tries again by itself.                                      |
+| <Ui k="header.saved" />             | Shows that the Layout Tool saved your last change. In a narrower window it is a check mark.           |
+| <Ui k="header.saveFailed" />        | Shows that a save failed. The Layout Tool tries again by itself. In a narrower window it is a cross.  |
 | Undo and redo                       | Undo or redo your last change.                                                                        |
 | <Ui k="share.button.shareLayout" /> | Makes a share link for the layout.                                                                    |
-| <Ui k="header.changeLanguage" />    | Sets the language of the Layout Tool.                                                                 |
-| <Ui k="header.sendFeedback" />      | Opens the issue tracker to report a bug or another problem.                                           |
-| <Ui k="header.docs" />              | Opens these docs in a new tab. On most screens it shows as a book icon.                               |
+| **Ask AI**                          | Opens [Ask AI](./ask-ai), a chat beside your work that answers questions and can make changes.        |
+| <Ui k="header.docs" />              | Opens these docs in a new tab.                                                                        |
 | <Ui k="header.help" />              | Opens help and the list of keyboard shortcuts.                                                        |
+| <Ui k="header.sendFeedback" />      | Opens the issue tracker to report a bug or another problem.                                           |
+| <Ui k="header.starOnGithubLong" />  | Opens the source code on GitHub.                                                                      |
+| <Ui k="common.redditCommunity" />   | Opens the Gridfinity community on Reddit.                                                             |
+| <Ui k="header.changeLanguage" />    | Sets the language of the Layout Tool.                                                                 |
 | <Ui k="sidebar.settings" />         | Opens the settings window (the gear icon).                                                            |
-| <Ui k="header.moreLinks" />         | Links to these docs, the source code and the Gridfinity community.                                    |
 | <Ui k="header.supportOnKofi" />     | Opens the page to support the project.                                                                |
 
-On narrow screens, some buttons show only an icon. Hover over an icon to see its name.
+In a narrow window, some buttons show only an icon. Hover over an icon to see its name. When the window is narrower still, the feedback, GitHub and Reddit links move into the <Ui k="header.moreLinks" /> menu.
 
 ## The left sidebar
 
@@ -116,13 +118,13 @@ The bin designer header starts with the tool switcher and the design name. Then 
 
 The bin designer panel puts its settings in five groups. Click a group to open it or close it.
 
-| Group                                  | What you set there                                                        |
-| -------------------------------------- | ------------------------------------------------------------------------- |
-| <Ui k="binDesigner.group.shape" />     | Size, footprint, slant, walls, wall cutouts, and the fit on the print bed |
-| <Ui k="binDesigner.group.lid" />       | Lid, pull tab and handles                                                 |
-| <Ui k="binDesigner.group.interior" />  | Compartments, dividers, label tabs, finger scoop and more                 |
-| <Ui k="binDesigner.group.base" />      | Feet, stacking lip, magnets and screws                                    |
-| <Ui k="binDesigner.group.finishing" /> | Text, colors, wall and floor patterns, and physical units                 |
+| Group                                  | What you set there                                                      |
+| -------------------------------------- | ----------------------------------------------------------------------- |
+| <Ui k="binDesigner.group.shape" />     | Size, footprint, slant, walls, wall cutouts, handles, pull tab, bed fit |
+| <Ui k="binDesigner.group.top" />       | Stacking lip and lid                                                    |
+| <Ui k="binDesigner.group.interior" />  | Compartments, dividers, label tabs, label slots, finger scoop and more  |
+| <Ui k="binDesigner.group.base" />      | Feet, magnets, screws and drainage holes                                |
+| <Ui k="binDesigner.group.finishing" /> | Text, colors, wall patterns and physical units                          |
 
 This is the <Ui k="binDesigner.panel.viewAsScroll" /> view, the default, and every bin designer page in these docs uses it. A switch next to the search field at the top of the panel also offers <Ui k="binDesigner.panel.viewAsRail" />, a more compact view of the same settings.
 
