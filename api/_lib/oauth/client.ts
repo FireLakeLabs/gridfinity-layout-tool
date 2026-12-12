@@ -234,14 +234,20 @@ async function resolveAll(host: string): Promise<string[]> {
 function pinnedGet(url: URL, address: string, timeoutMs: number): Promise<DocumentResponse> {
   return new Promise((resolve, reject) => {
     const req = request(
-      url,
       {
+        // Dial only the vetted IP. Keep the original DNS name for certificate
+        // verification, SNI and virtual hosting. Never reuse another connection.
+        hostname: address,
+        agent: false,
+        servername: url.hostname,
+        path: url.pathname,
         method: 'GET',
-        headers: { Accept: 'application/json', 'User-Agent': 'gridfinity-layout-tool-oauth' },
-        timeout: timeoutMs,
-        lookup: (_host, _options, callback) => {
-          callback(null, [{ address, family: isIP(address) }]);
+        headers: {
+          Host: url.hostname,
+          Accept: 'application/json',
+          'User-Agent': 'gridfinity-layout-tool-oauth',
         },
+        timeout: timeoutMs,
       },
       (res) => {
         const chunks: Buffer[] = [];

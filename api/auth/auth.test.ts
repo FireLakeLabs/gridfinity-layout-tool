@@ -12,6 +12,10 @@ import type { OAuthProvider, ProviderProfile } from './_providers/index';
 import type * as ProvidersModule from './_providers/index';
 import { createHash } from 'node:crypto';
 
+function stateCookie(state: string): string {
+  return '__Host-gflt_oauth_state=' + createHash('sha256').update(state).digest('hex');
+}
+
 const mockGoogleProvider = {
   buildAuthorizationUrl: vi.fn(),
   exchangeCode: vi.fn(),
@@ -211,7 +215,7 @@ describe('login/[provider]', () => {
     expect(res._redirect?.url).toContain('accounts.google.com');
     expect(mockGoogleProvider.buildAuthorizationUrl).toHaveBeenCalledWith('state-fixed');
     const arr = setCookies(res);
-    expect(arr.some((c) => c.startsWith('__Host-gflt_oauth_state=state-fixed'))).toBe(true);
+    expect(arr.some((c) => c.startsWith(stateCookie('state-fixed')))).toBe(true);
     expect(arr.some((c) => c.startsWith('__Host-gflt_oauth_verifier=verifier-fixed'))).toBe(true);
   });
 
@@ -221,7 +225,7 @@ describe('login/[provider]', () => {
     await handler(makeReq({ query: { provider: 'github' } }), res as unknown as VercelResponse);
     expect(res._redirect?.url).toContain('github.com');
     const arr = setCookies(res);
-    expect(arr.some((c) => c.includes('__Host-gflt_oauth_state=state-fixed'))).toBe(true);
+    expect(arr.some((c) => c.includes(stateCookie('state-fixed')))).toBe(true);
     expect(arr.some((c) => c.includes('__Host-gflt_oauth_verifier='))).toBe(false);
   });
 
@@ -310,7 +314,7 @@ describe('callback/[provider]', () => {
     await handler(
       makeReq({
         query: { provider: 'google', code: 'authcode', state: 'S' },
-        cookie: '__Host-gflt_oauth_state=S; __Host-gflt_oauth_verifier=V',
+        cookie: stateCookie('S') + '; __Host-gflt_oauth_verifier=V',
       }),
       res as unknown as VercelResponse
     );
@@ -349,7 +353,7 @@ describe('callback/[provider]', () => {
     await handler(
       makeReq({
         query: { provider: 'github', code: 'authcode', state: 'S' },
-        cookie: '__Host-gflt_oauth_state=S',
+        cookie: stateCookie('S'),
       }),
       res as unknown as VercelResponse
     );
@@ -379,7 +383,7 @@ describe('callback/[provider]', () => {
       await handler(
         makeReq({
           query: { provider: 'github', code: 'authcode', state: 'S' },
-          cookie: '__Host-gflt_oauth_state=S',
+          cookie: stateCookie('S'),
         }),
         res as unknown as VercelResponse
       );
@@ -440,7 +444,7 @@ describe('callback/[provider]', () => {
     await handler(
       makeReq({
         query: { provider: 'google', code: 'c', state: 'S' },
-        cookie: '__Host-gflt_oauth_state=S; __Host-gflt_oauth_verifier=V',
+        cookie: stateCookie('S') + '; __Host-gflt_oauth_verifier=V',
       }),
       res as unknown as VercelResponse
     );

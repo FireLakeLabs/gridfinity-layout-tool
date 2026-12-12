@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { request } from 'node:https';
 import type { Redis } from 'ioredis';
 import {
   DocumentTooLargeError,
@@ -11,6 +12,15 @@ import {
   resolveClient,
 } from './client';
 import type { ClientDeps, OAuthClient } from './client';
+
+vi.mock('node:dns/promises', () => ({
+  lookup: async () => [{ address: PUBLIC, family: 4 }],
+}));
+vi.mock('node:https', () => ({
+  request: vi.fn(() => {
+    throw new Error('Stop before opening a socket');
+  }),
+}));
 
 const CLIENT_ID = 'https://client.test/oauth/metadata.json';
 const PUBLIC = '93.184.216.34';
@@ -293,6 +303,20 @@ describe('clientFromDocument', () => {
 });
 
 describe('fetchClient', () => {
+  it('connects to the checked IP while preserving the client identity for TLS and HTTP', async () => {
+    expect(await fetchClient(CLIENT_ID)).toEqual({ ok: false, error: 'unreachable' });
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hostname: PUBLIC,
+        agent: false,
+        servername: 'client.test',
+        path: '/oauth/metadata.json',
+        headers: expect.objectContaining({ Host: 'client.test' }),
+      }),
+      expect.any(Function)
+    );
+  });
+
   it('fetches the document from the address that passed the check', async () => {
     const d = deps();
     expect((await fetchClient(CLIENT_ID, d)).ok).toBe(true);

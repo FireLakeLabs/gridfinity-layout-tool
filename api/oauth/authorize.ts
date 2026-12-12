@@ -7,12 +7,11 @@ import { accountAccessEnabled, accountResource } from '../_lib/oauth/metadata.js
 import {
   STATE_MAX_LENGTH,
   browserCookieTag,
-  browserSecret,
+  createBrowserBinding,
   createPendingRequest,
   isCodeChallenge,
   parseScopes,
 } from '../_lib/oauth/request.js';
-import { hashSecret } from '../_lib/oauth/store.js';
 import { checkRateLimit, getClientIP, getRedis } from '../_lib/rateLimit.js';
 
 type PageError =
@@ -97,7 +96,7 @@ export default async function handler(
     const scopes = scope === undefined ? (['library:read'] as const) : parseScopes(scope);
     if (scopes === null) return refuse('invalid_scope');
 
-    const browser = browserSecret();
+    const browser = createBrowserBinding();
     const request = await createPendingRequest(redis, {
       clientId,
       clientName: client.name,
@@ -107,9 +106,9 @@ export default async function handler(
       resource: accountResource(origin),
       codeChallenge,
       state,
-      browser: hashSecret(browser),
+      browser: browser.digest,
     });
-    setConsentBrowserCookie(res, browserCookieTag(request), browser);
+    setConsentBrowserCookie(res, browserCookieTag(request), browser.cookie);
     return toPage(res, { request });
   } catch (error) {
     logger.error('oauth/authorize failed', {

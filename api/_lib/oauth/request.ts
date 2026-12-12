@@ -20,8 +20,10 @@ export interface PendingRequest {
   readonly browser: string;
 }
 
-export function browserSecret(): string {
-  return randomBytes(32).toString('base64url');
+/** Pair the one-use browser nonce with the only value that may enter Redis. */
+export function createBrowserBinding(): { cookie: string; digest: string } {
+  const cookie = randomBytes(32).toString('base64url');
+  return { cookie, digest: hashSecret(cookie) };
 }
 
 /** The part of the cookie name that is the request's own. It does not give the id away. */

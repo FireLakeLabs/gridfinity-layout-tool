@@ -11,6 +11,7 @@ import { logger } from '../../_lib/logger.js';
 import { checkRateLimit, getClientIP, getRedis } from '../../_lib/rateLimit.js';
 import {
   clearOAuthCookies,
+  oauthStateDigest,
   readOAuthStateCookie,
   readOAuthVerifierCookie,
   setSessionCookie,
@@ -75,7 +76,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
   const code = singleParam(req.query.code);
   const state = singleParam(req.query.state);
   const cookieState = readOAuthStateCookie(req);
-  if (!code || !state || !cookieState || state !== cookieState) {
+  if (!code || !state || !cookieState || oauthStateDigest(state) !== cookieState) {
     clearOAuthCookies(res);
     sendError(res, 400, ErrorCode.VALIDATION_ERROR, 'Invalid OAuth state');
     return;

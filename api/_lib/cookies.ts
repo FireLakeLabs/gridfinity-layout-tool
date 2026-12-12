@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
 /**
@@ -8,7 +9,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
  *      Holds the opaque session token; verified by KV lookup, not signature.
  *   2. OAuth state     — `__Host-gflt_oauth_state` (prod) / `gflt_oauth_state`
  *      (dev). Short-lived (10 min). CSRF token for the OAuth round-trip;
- *      compared byte-for-byte against the provider's `state` param on callback.
+ *      holds only the SHA-256 digest of the provider state for callback verification.
  *   3. PKCE verifier   — `__Host-gflt_oauth_verifier` (prod) /
  *      `gflt_oauth_verifier` (dev). Short-lived (10 min). Only set for
  *      providers that use PKCE (Google). GitHub doesn't use PKCE.
@@ -41,7 +42,7 @@ const CONSENT_BROWSER_COOKIE_NAME_PROD = '__Host-gflt_consent_browser';
 const CONSENT_BROWSER_COOKIE_NAME_DEV = 'gflt_consent_browser';
 
 const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 30 days
-const OAUTH_TEMP_MAX_AGE_SECONDS = 10 * 60; // 10 minutes
+const TEMP_COOKIE_TTL_SECONDS = 10 * 60; // 10 minutes
 
 function isSecureContext(): boolean {
   return process.env.VERCEL_ENV === 'production' || process.env.VERCEL_ENV === 'preview';
@@ -98,17 +99,23 @@ export function clearSessionCookie(res: VercelResponse): void {
   appendSetCookie(res, buildClearCookie(getSessionCookieName()));
 }
 
+export function oauthStateDigest(state: string): string {
+  return createHash('sha256').update(state).digest('hex');
+}
+
 export function setOAuthStateCookie(res: VercelResponse, state: string): void {
   appendSetCookie(
     res,
-    buildCookie(getStateCookieName(), state, { maxAgeSeconds: OAUTH_TEMP_MAX_AGE_SECONDS })
+    buildCookie(getStateCookieName(), oauthStateDigest(state), {
+      maxAgeSeconds: TEMP_COOKIE_TTL_SECONDS,
+    })
   );
 }
 
 export function setOAuthVerifierCookie(res: VercelResponse, verifier: string): void {
   appendSetCookie(
     res,
-    buildCookie(getVerifierCookieName(), verifier, { maxAgeSeconds: OAUTH_TEMP_MAX_AGE_SECONDS })
+    buildCookie(getVerifierCookieName(), verifier, { maxAgeSeconds: TEMP_COOKIE_TTL_SECONDS })
   );
 }
 
@@ -130,7 +137,7 @@ export function setConsentBrowserCookie(res: VercelResponse, tag: string, value:
   appendSetCookie(
     res,
     buildCookie(getConsentBrowserCookieName(tag), value, {
-      maxAgeSeconds: OAUTH_TEMP_MAX_AGE_SECONDS,
+      maxAgeSeconds: TEMP_COOKIE_TTL_SECONDS,
     })
   );
 }

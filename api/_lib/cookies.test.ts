@@ -129,7 +129,8 @@ describe('cookies — set/clear/read roundtrip', () => {
     setOAuthVerifierCookie(res as unknown as VercelResponse, 'VR');
     const cookies = setCookies(res);
     expect(cookies).toHaveLength(2);
-    expect(cookies[0]).toContain('gflt_oauth_state=ST');
+    expect(cookies[0]).toMatch(/^__Host-gflt_oauth_state=[a-f0-9]{64};/);
+    expect(cookies[0]).not.toContain('=ST;');
     expect(cookies[1]).toContain('gflt_oauth_verifier=VR');
   });
 
