@@ -1,6 +1,11 @@
-import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { useAskAiEntry } from '@/shared/askAi/askAiEntry';
 import { SplitWarning } from '@/features/bin-inspector';
+
+afterEach(() => {
+  useAskAiEntry.setState({ ask: null });
+});
 
 describe('SplitWarning', () => {
   const defaultProps = {
@@ -67,6 +72,19 @@ describe('SplitWarning', () => {
       expect(screen.getByText('Oversized for print bed')).toBeInTheDocument();
     });
 
+    it('takes the sizes to Ask AI from the full warning, not from the fit line', () => {
+      const ask = vi.fn();
+      useAskAiEntry.setState({ ask });
+      const { rerender } = render(<SplitWarning {...defaultProps} />);
+      expect(screen.queryByRole('button', { name: 'Ask AI' })).not.toBeInTheDocument();
+      rerender(<SplitWarning {...oversizedProps} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Ask AI' }));
+      expect(ask).toHaveBeenCalledWith({
+        way: 'warning',
+        text: 'My bin is 336 × 168 mm and my print bed is 256 × 256 mm. What are my options to print it?',
+      });
+    });
+
     it('calculates pieces correctly for width overflow', () => {
       render(<SplitWarning {...oversizedProps} compact />);
 
@@ -81,6 +99,20 @@ describe('SplitWarning', () => {
       // 12 width / 6 max = 2 pieces wide, 10 depth / 6 max = 2 pieces deep
       // Total: 2 * 2 = 4 pieces
       expect(screen.getByText('4 pieces needed')).toBeInTheDocument();
+    });
+
+    it('counts the pieces the capacity carries when its design cuts along grid lines', () => {
+      // A hollow 9-wide bin on a 4.5-unit chunk: grid lines take three pieces.
+      render(
+        <SplitWarning
+          {...defaultProps}
+          binWidth={9}
+          binDepth={1}
+          maxGridUnits={{ width: 4.5, depth: 4.5, pieces: { widths: [3, 3, 3], depths: [1] } }}
+          compact
+        />
+      );
+      expect(screen.getByText('3 pieces needed')).toBeInTheDocument();
     });
 
     it('shows max piece size info', () => {
@@ -132,6 +164,43 @@ describe('SplitWarning', () => {
 
       expect(screen.getByText('Exceeds print size, prints in one piece')).toBeInTheDocument();
       expect(screen.queryByText(/pieces needed/)).not.toBeInTheDocument();
+    });
+  });
+
+  describe('when a slant keeps the bin whole', () => {
+    const slantedProps = {
+      ...defaultProps,
+      binWidth: 6,
+      binDepth: 6,
+      maxGridUnits: { width: 6, depth: 6, keptWhole: { width: 6, depth: 5.5 }, slanted: true },
+      overhangMm: { width: 0, depth: 21.3649 },
+    } as const;
+
+    it('names the slant as the reason, not a switch of the design', () => {
+      render(<SplitWarning {...slantedProps} />);
+
+      expect(screen.getByText('Oversized for print bed')).toBeInTheDocument();
+      expect(
+        screen.getByText('This slanted bin is too big for your 256 × 256 mm print bed.')
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "A slanted bin can't be split, so lower the angle or make the bin smaller."
+        )
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/turns splitting off/)).not.toBeInTheDocument();
+    });
+
+    it('takes the size with the lean to Ask AI, to one decimal', () => {
+      const ask = vi.fn();
+      useAskAiEntry.setState({ ask });
+      render(<SplitWarning {...slantedProps} />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Ask AI' }));
+      expect(ask).toHaveBeenCalledWith({
+        way: 'warning',
+        text: 'My bin is 252 × 273.4 mm and my print bed is 256 × 256 mm. What are my options to print it?',
+      });
     });
   });
 

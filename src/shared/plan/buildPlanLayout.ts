@@ -33,7 +33,7 @@ const USE_RANK = { everyday: 0, occasional: 2 } as const;
  */
 export const PLAN_WORK_BUDGET = 40_000_000;
 
-export type StashReason = 'too-tall' | 'no-room' | 'no-support';
+export type StashReason = 'too-tall' | 'stack-too-tall' | 'no-room' | 'no-support';
 
 /**
  * `zones` gives each category one block of rows, never puts an occasional bin
@@ -113,6 +113,13 @@ const toMm = (value: number, unit: keyof typeof MM_PER_UNIT): number =>
 
 function baseLayout(input: PlanInput, categories: Category[], layers: Layer[], half: boolean) {
   const name = input.title ?? DEFAULT_TITLE;
+  const bed =
+    input.bed === undefined
+      ? undefined
+      : {
+          width: toMm(input.bed.width, input.bed.unit),
+          depth: toMm(input.bed.depth ?? input.bed.width, input.bed.unit),
+        };
   const base: Layout = {
     version: '1.0',
     name,
@@ -121,7 +128,8 @@ function baseLayout(input: PlanInput, categories: Category[], layers: Layer[], h
       depth: gridUnits(input.grid?.depth ?? 1),
       height: heightUnits(input.grid?.height ?? DEFAULT_DRAWER_HEIGHT),
     },
-    printBedSize: mm(CONSTRAINTS.PRINT_BED_MM_DEFAULT),
+    printBedSize: mm(bed?.width ?? CONSTRAINTS.PRINT_BED_MM_DEFAULT),
+    ...(bed !== undefined && bed.depth !== bed.width ? { printBedDepth: mm(bed.depth) } : {}),
     gridUnitMm: mm(GRID_UNIT_MM),
     heightUnitMm: mm(HEIGHT_UNIT_MM),
     categories,
@@ -248,11 +256,14 @@ export function placePlanBins(
   ): StashReason => {
     if (unit.bin.height > layout.drawer.height) return 'too-tall';
     const on = layout.layers[unit.layer - 1].id;
-    const { width, depth, height } = unit.bin;
-    return unit.layer > 1 &&
-      findFirstFit(layout, on, width, depth, heightUnits(height), { step, prefilter }) !== null
-      ? 'no-support'
-      : 'no-room';
+    const { width, depth, height, turn } = unit.bin;
+    const fits = (d: Layout, f = prefilter): boolean =>
+      findFirstFit(d, on, width, depth, heightUnits(height), { step, prefilter: f, turn }) !== null;
+    if (unit.layer === 1) return 'no-room';
+    if (fits(layout)) return 'no-support';
+    // The prefilter holds the real drawer height, so the open drawer goes without it.
+    const open = { ...layout.drawer, height: heightUnits(Number.MAX_SAFE_INTEGER) };
+    return fits({ ...layout, drawer: open }, () => true) ? 'stack-too-tall' : 'no-room';
   };
   const planned = (unit: Unit, rect: FitRect): PlannedBin => ({
     label: unit.bin.label,
@@ -295,7 +306,7 @@ export function placePlanBins(
     for (const unit of order) {
       const { bin, layer } = unit;
       const on = layout.layers[layer - 1].id;
-      const sizeKey = `${layer}:${bin.width}x${bin.depth}x${bin.height}`;
+      const sizeKey = `${layer}:${bin.width}x${bin.depth}x${bin.height}:${bin.turn !== false}`;
       const current = layout;
       const search = bin.height <= layout.drawer.height && !failed.has(sizeKey);
       // Both tables refuse only spots that canPlaceBin or the support check
@@ -307,6 +318,7 @@ export function placePlanBins(
         ? null
         : findFirstFit(layout, on, bin.width, bin.depth, heightUnits(bin.height), {
             step,
+            turn: bin.turn,
             ...(room && flat
               ? {
                   prefilter: (rect: FitRect) => room(rect) && flat(rect),
@@ -359,6 +371,7 @@ export function placePlanBins(
         depth: unit.bin.depth / step,
         height: unit.bin.height,
         use: unit.bin.use === undefined ? 1 : USE_RANK[unit.bin.use],
+        ...(unit.bin.turn === false ? { fixed: true as const } : {}),
       }));
     return packZones(items, {
       cols: Math.round(below.drawer.width / step),
@@ -449,8 +462,8 @@ export function placePlanBins(
   // and the cell grid drops each spot that canPlaceBin would refuse anyway.
   const reasons = new Map<string, StashReason>();
   for (const unit of left) {
-    const { width, depth, height } = unit.bin;
-    const key = `${unit.layer}:${width}x${depth}x${height}`;
+    const { width, depth, height, turn } = unit.bin;
+    const key = `${unit.layer}:${width}x${depth}x${height}:${turn !== false}`;
     const reason =
       reasons.get(key) ??
       reasonFor(

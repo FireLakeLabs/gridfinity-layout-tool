@@ -1,11 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { isErr, isOk } from '@/core/result';
 import { STAGING_ID } from '@/core/constants';
-import { binId, gridUnits, heightUnits, layerId } from '@/core/types';
+import { binId, designId, gridUnits, heightUnits, layerId } from '@/core/types';
 import type { Bin, Layout } from '@/core/types';
 import { createTestLayout } from '@/test/testUtils';
 import { produce } from 'immer';
 import { applyChangeSetEvents, simulateChangeSet } from './simulate';
+import { placedSlant, registerLinkedSlantResolver } from '@/shared/utils/placedSlant';
+import type { LinkedSlantFacts } from '@/shared/utils/placedSlant';
+import { changeOpSchema, plainChangeOpSchema } from './schema';
 import type { ChangeOp, ChangeSet } from './schema';
 import { layoutRevision } from './revision';
 
@@ -142,6 +145,146 @@ describe('simulateChangeSet', () => {
   });
 });
 
+describe('a grid resize', () => {
+  it('grows the grid, so a later op in the set can place a bin in the new room', () => {
+    const add = {
+      op: 'addBin',
+      layer: { id: 'layer1' },
+      x: 10,
+      y: 0,
+      width: 2,
+      depth: 2,
+      height: 3,
+    } as const;
+    expect(isErr(simulateChangeSet(layout, set([add])))).toBe(true);
+
+    const result = simulateChangeSet(
+      layout,
+      set([{ op: 'setGridSize', width: 12, depth: 8.5 }, add])
+    );
+    expect(isOk(result)).toBe(true);
+    if (!isOk(result)) return;
+    expect(result.value.layout.drawer).toMatchObject({ width: 12, depth: 8.5 });
+    expect(result.value.layout.bins).toHaveLength(3);
+  });
+
+  it('stashes the bins that no longer fit, and the events replay to the same layout', () => {
+    const result = simulateChangeSet(layout, set([{ op: 'setGridSize', width: 3, depth: 8 }]));
+    expect(isOk(result)).toBe(true);
+    if (!isOk(result)) return;
+    const placed = (one: Layout, id: string) => one.bins.find((b) => b.id === id)?.layerId;
+    expect(placed(result.value.layout, 'a')).toBe('layer1');
+    expect(placed(result.value.layout, 'b')).toBe(STAGING_ID);
+    const replayed = produce(layout, (draft) => {
+      applyChangeSetEvents(draft, result.value.events);
+    });
+    expect(replayed).toEqual(result.value.layout);
+  });
+
+  it('refuses a size under the floor of a custom drawer shape, and names the floor', () => {
+    const U = 42;
+    const shaped: Layout = {
+      ...layout,
+      bins: [],
+      drawer: {
+        ...layout.drawer,
+        width: gridUnits(6),
+        depth: gridUnits(4),
+        outline: {
+          vertices: [
+            { x: 0, y: 0 },
+            { x: 6 * U, y: 0 },
+            { x: 6 * U, y: 2 * U },
+            { x: 4 * U, y: 2 * U },
+            { x: 4 * U, y: 4 * U },
+            { x: 0, y: 4 * U },
+          ],
+        },
+      },
+    };
+    const result = simulateChangeSet(shaped, {
+      ...set([{ op: 'setGridSize', width: 5, depth: 4 }]),
+      baseRev: layoutRevision(shaped),
+    });
+    expect(isErr(result)).toBe(true);
+    if (!isErr(result)) return;
+    expect(result.error).toMatchObject({ opIndex: 0, op: 'setGridSize' });
+    expect(result.error.reason).toContain('at least 6 x 4');
+  });
+
+  it('refuses a resize that leaves out a bin that the set added, moved or grew, and names it', () => {
+    const shrink = { op: 'setGridSize', width: 4, depth: 8 } as const;
+    const cases: [ChangeOp, string][] = [
+      [
+        {
+          op: 'addBin',
+          ref: 'new',
+          layer: { id: 'layer1' },
+          x: 4,
+          y: 0,
+          width: 2,
+          depth: 2,
+          height: 3,
+        },
+        '{ ref: "new" }',
+      ],
+      [{ op: 'moveBin', bin: { id: 'a' }, layer: { id: 'layer1' }, x: 4, y: 2 }, '"a"'],
+      [{ op: 'updateBin', bin: { id: 'b' }, set: { width: 3 } }, '"b"'],
+    ];
+    for (const [placing, name] of cases) {
+      const result = simulateChangeSet(layout, set([placing, shrink]));
+      expect(isErr(result)).toBe(true);
+      if (!isErr(result)) continue;
+      expect(result.error).toMatchObject({ opIndex: 1, op: 'setGridSize' });
+      expect(result.error.reason).toContain(name);
+      expect(result.error.reason).toContain('Put setGridSize before');
+    }
+  });
+
+  it('lets a resize stash the bins that the set did not place, and keeps a moved bin that still fits', () => {
+    const result = simulateChangeSet(
+      layout,
+      set([
+        { op: 'moveBin', bin: { id: 'a' }, layer: { id: 'layer1' }, x: 0, y: 2 },
+        { op: 'setGridSize', width: 3, depth: 8 },
+      ])
+    );
+    expect(isOk(result)).toBe(true);
+    if (!isOk(result)) return;
+    expect(result.value.layout.bins.find((b) => b.id === 'a')).toMatchObject({
+      layerId: 'layer1',
+      y: 2,
+    });
+    expect(result.value.layout.bins.find((b) => b.id === 'b')?.layerId).toBe(STAGING_ID);
+  });
+
+  it('takes the set that follows the refusal: the resize first, then the bin inside the new grid', () => {
+    const result = simulateChangeSet(
+      layout,
+      set([
+        { op: 'setGridSize', width: 4, depth: 8 },
+        { op: 'addBin', layer: { id: 'layer1' }, x: 2, y: 2, width: 2, depth: 2, height: 3 },
+      ])
+    );
+    expect(isOk(result)).toBe(true);
+    if (!isOk(result)) return;
+    expect(result.value.layout.bins.filter((b) => b.layerId === 'layer1')).toHaveLength(3);
+  });
+
+  it('takes whole or half units in the grid range, in the app ops and the plain ops', () => {
+    for (const schema of [changeOpSchema, plainChangeOpSchema]) {
+      expect(schema.safeParse({ op: 'setGridSize', width: 7.5, depth: 50 }).success).toBe(true);
+      for (const [width, depth] of [
+        [7.25, 4],
+        [0, 4],
+        [4, 50.5],
+      ]) {
+        expect(schema.safeParse({ op: 'setGridSize', width, depth }).success).toBe(false);
+      }
+    }
+  });
+});
+
 describe('layoutRevision', () => {
   it('changes with an edit and ignores key order', () => {
     const reordered: Layout = {
@@ -156,5 +299,169 @@ describe('layoutRevision', () => {
     expect(layoutRevision({ ...layout, gridUnitMm: 40 as Layout['gridUnitMm'] })).not.toBe(
       layoutRevision(layout)
     );
+  });
+});
+
+describe('a link from a bin to a design', () => {
+  const designs: Readonly<Record<string, LinkedSlantFacts>> = {
+    square: { width: 2, depth: 2, height: 3 },
+    long: { width: 1, depth: 2, height: 3 },
+    tall: { width: 2, depth: 2, height: 6 },
+    model: { blocked: true },
+  };
+  beforeEach(() => {
+    registerLinkedSlantResolver((id) => (Object.hasOwn(designs, id) ? designs[id] : undefined));
+  });
+  afterEach(() => registerLinkedSlantResolver(null));
+
+  const link = (design: string | null, extra: object = {}): ChangeOp => ({
+    op: 'updateBin',
+    bin: { id: 'a' },
+    set: { design, ...extra },
+  });
+  const linkOf = (result: ReturnType<typeof simulateChangeSet>, id = 'a'): unknown =>
+    isOk(result) ? result.value.layout.bins.find((b) => b.id === id)?.linkedDesignId : 'refused';
+  const reasonOf = (result: ReturnType<typeof simulateChangeSet>): string =>
+    isErr(result) ? result.error.reason : '';
+
+  it('links a bin to a design of its size, and null removes the link', () => {
+    const linked = simulateChangeSet(layout, set([link('square')]));
+    expect(linkOf(linked)).toBe('square');
+    if (!isOk(linked)) return;
+    const applied = produce(layout, (draft) => applyChangeSetEvents(draft, linked.value.events));
+    expect(applied.bins.find((b) => b.id === 'a')?.linkedDesignId).toBe('square');
+
+    const unlinked = simulateChangeSet(applied, { ...set([link(null)]), baseRev: 'x' });
+    expect(linkOf(unlinked)).toBeUndefined();
+  });
+
+  it('takes a design whose footprint is a quarter turn of the bin', () => {
+    const wide = createTestLayout({
+      bins: [bin('a', 0, 0, { width: gridUnits(2), depth: gridUnits(1) })],
+    });
+    expect(linkOf(simulateChangeSet(wide, set([link('long')])))).toBe('long');
+  });
+
+  it('links a bin that the same set adds', () => {
+    const result = simulateChangeSet(
+      layout,
+      set([
+        {
+          op: 'addBin',
+          ref: 'n',
+          layer: { id: 'layer1' },
+          x: 4,
+          y: 0,
+          width: 2,
+          depth: 2,
+          height: 3,
+        },
+        { op: 'updateBin', bin: { ref: 'n' }, set: { design: 'square' } },
+      ])
+    );
+    expect(isOk(result) && result.value.layout.bins.at(-1)?.linkedDesignId).toBe('square');
+  });
+
+  it('refuses a design that this device does not hold, by the name of the tool that lists them', () => {
+    const result = simulateChangeSet(layout, set([link('gone')]));
+    expect(reasonOf(result)).toContain('No saved design has the id "gone"');
+    expect(reasonOf(result)).toContain('list_my_designs');
+    // An id that is a key of every object names no design either.
+    expect(linkOf(simulateChangeSet(layout, set([link('constructor')])))).toBe('refused');
+  });
+
+  it('refuses a design of another size, and the update that its advice names then links', () => {
+    const refused = simulateChangeSet(layout, set([link('tall')]));
+    expect(reasonOf(refused)).toContain('The design is 2 x 2 x 6, and the bin is 2 x 2 x 3');
+    expect(reasonOf(refused)).toContain('Set width, depth and height in this updateBin');
+
+    const followed = simulateChangeSet(
+      layout,
+      set([link('tall', { width: 2, depth: 2, height: 6 })])
+    );
+    expect(linkOf(followed)).toBe('tall');
+  });
+
+  it('refuses a later update in the set that takes the bin off the size of its design', () => {
+    const taller: ChangeOp = { op: 'updateBin', bin: { id: 'a' }, set: { height: 6 } };
+    const refused = simulateChangeSet(layout, set([link('square'), taller]));
+    expect(isErr(refused) && refused.error.opIndex).toBe(1);
+    expect(reasonOf(refused)).toContain('The design is 2 x 2 x 3, and the bin is 2 x 2 x 6');
+    // A later update that keeps the size, or that removes the link first, passes.
+    const renamed: ChangeOp = { op: 'updateBin', bin: { id: 'a' }, set: { label: 'Tray' } };
+    expect(linkOf(simulateChangeSet(layout, set([link('square'), renamed])))).toBe('square');
+    expect(linkOf(simulateChangeSet(layout, set([link('square'), link(null), taller])))).toBe(
+      undefined
+    );
+  });
+
+  describe('to a design that leans', () => {
+    const lean = (side: 'left' | 'right'): LinkedSlantFacts => ({
+      width: 2,
+      depth: 2,
+      height: 6,
+      config: { angleDeg: 45, side, endSupport: true },
+    });
+    const tall = (id: string, x: number): Bin => bin(id, x, 0, { height: heightUnits(6) });
+    const leaning = createTestLayout({ bins: [tall('a', 0), tall('b', 2)] });
+    const on = (target: string, design: string): ChangeSet => ({
+      ...set([{ op: 'updateBin', bin: { id: target }, set: { design } }]),
+      baseRev: layoutRevision(leaning),
+    });
+
+    beforeEach(() => {
+      registerLinkedSlantResolver((id) =>
+        id === 'left' ? lean('left') : id === 'right' ? lean('right') : undefined
+      );
+    });
+
+    it('links a bin whose end support has free cells in the drawer', () => {
+      const linked = simulateChangeSet(leaning, on('b', 'right'));
+      expect(linkOf(linked, 'b')).toBe('right');
+      // The fixture must reserve cells, or the refusals below prove nothing.
+      const after = isOk(linked) ? linked.value.layout : leaning;
+      const b = after.bins.find((each) => each.id === 'b');
+      expect(b && placedSlant(b, after)?.support).toEqual({ x: 4, y: 0, width: 1, depth: 2 });
+    });
+
+    it('refuses a design whose end support is outside the drawer', () => {
+      const refused = simulateChangeSet(leaning, on('a', 'left'));
+      expect(reasonOf(refused)).toContain('The bin has no room for this design where it is');
+    });
+
+    it('refuses a design whose end support is on another bin', () => {
+      const refused = simulateChangeSet(leaning, on('a', 'right'));
+      expect(reasonOf(refused)).toContain('The bin has no room for this design where it is');
+    });
+  });
+
+  it('refuses a design with no size of its own, such as an imported model', () => {
+    expect(reasonOf(simulateChangeSet(layout, set([link('model')])))).toContain(
+      'is not a bin design with a size'
+    );
+  });
+
+  it('refuses each link when the app has no list of designs, as on a server', () => {
+    registerLinkedSlantResolver(null);
+    expect(linkOf(simulateChangeSet(layout, set([link('square')])))).toBe('refused');
+    // To remove a link needs no design.
+    const linked = createTestLayout({
+      bins: [bin('a', 0, 0, { linkedDesignId: designId('square') })],
+    });
+    expect(linkOf(simulateChangeSet(linked, set([link(null)])))).toBeUndefined();
+  });
+
+  it('takes a design id only in the form that the app makes, and not at all in the plain ops', () => {
+    const op = (design: unknown) => ({ op: 'updateBin', bin: { id: 'a' }, set: { design } });
+    expect(changeOpSchema.safeParse(op('design_1796867416747_pe5kfz')).success).toBe(true);
+    expect(changeOpSchema.safeParse(op(null)).success).toBe(true);
+    for (const bad of ['', 'a b', '../x', 'x'.repeat(65), 7, {}]) {
+      expect(changeOpSchema.safeParse(op(bad)).success).toBe(false);
+    }
+    expect(plainChangeOpSchema.safeParse(op('square')).success).toBe(false);
+    expect(
+      plainChangeOpSchema.safeParse({ op: 'updateBin', bin: { id: 'a' }, set: { label: 'x' } })
+        .success
+    ).toBe(true);
   });
 });

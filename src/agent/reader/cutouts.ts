@@ -2,7 +2,12 @@ import { CUTOUT_READER_LIMITS, POCKET_SHAPES } from '@/agent/contract/cutoutRead
 import type { PocketSummary, ReadMyCutoutsData } from '@/agent/contract/cutoutReader';
 import { DESIGN_READER_LIMITS } from '@/agent/contract/designReader';
 import type { BinParams, Cutout } from '@/shared/types/bin';
-import { binDimensions, resolveCutoutLeanDeg } from '@/shared/types/bin';
+import {
+  DEFAULT_POLYGON_SIDES,
+  binDimensions,
+  isCradle,
+  resolveCutoutLeanDeg,
+} from '@/shared/types/bin';
 import { visibleMeshImprintCutouts } from '@/shared/generation/meshAsset';
 import { meshAssetOutlines } from '@/shared/generation/meshOutlines';
 import { expandCutoutArray } from '@/shared/utils/cutoutArray';
@@ -15,10 +20,49 @@ import {
 } from '@/shared/utils/cutoutCutPlan';
 import type { CutoutCutUnit } from '@/shared/utils/cutoutCutPlan';
 import { cutoutDepthFrame, cutoutDepthMode, cutterDepth } from '@/shared/utils/cutoutDepth';
-import { clearedProfile } from '@/shared/utils/cutoutFit';
+import { clearedProfile, cutoutEntryProfile, entryChamferWidth } from '@/shared/utils/cutoutFit';
+import { openSideChannels } from '@/shared/utils/cutoutOpenSides';
+import { resolveScoop } from '@/shared/utils/cutoutScoopHelpers';
 import { shallowerDepth } from '@/shared/utils/cutoutSplit';
-import { resolveTrapezoidTaper } from '@/shared/utils/cutoutTrapezoid';
+import { fingerBottom } from '@/shared/utils/fingerAccess';
+import { resolveTrapezoidTaper, trapezoidMaxCornerRadius } from '@/shared/utils/cutoutTrapezoid';
 import type { OpenDesign } from './designs';
+
+// The builder sizes the edge of a split pocket by its shallow side, and gives a cradle
+// plain edges and square ends.
+function optionsOf(
+  c: Cutout,
+  shallow: number
+): Pick<PocketSummary, 'cornerRadius' | 'chamferWidth' | 'entryProfile' | 'keepApart' | 'finger'> {
+  const radius = isCradle(c) ? 0 : bounded(cutRadius(c), 0, 10_000);
+  const chamfer = bounded(entryChamferWidth({ ...c, cutDepth: shallow }), 0, 10_000);
+  const finger = fingerBottom(c);
+  return {
+    ...(radius > 0 ? { cornerRadius: radius } : {}),
+    ...(chamfer > 0 ? { chamferWidth: chamfer, entryProfile: cutoutEntryProfile(c) } : {}),
+    ...(typeof c.keepApart === 'boolean' ? { keepApart: c.keepApart } : {}),
+    ...(finger === null ? {} : { finger }),
+  };
+}
+
+function floorOf(c: Cutout, deep: number, facts: Facts): Pick<PocketSummary, 'cradle' | 'scoop'> {
+  if (isCradle(c)) return { cradle: true };
+  if (facts.through || c.shape === 'mesh' || c.shape === 'text') return {};
+  const { w, d, edges } = resolveScoop(c, deep);
+  // w rounds the left and right edges, d the front and back, each only where its flag is on.
+  // An edge that two shapes of a group share rounds by their radii alone, so those keep theirs.
+  const across = !facts.alone || edges.left || edges.right ? w : 0;
+  const along = !facts.alone || edges.front || edges.back ? d : 0;
+  const scoop = bounded(Math.max(across, along), 0, 10_000);
+  return scoop > 0 ? { scoop } : {};
+}
+
+/** The corner radius that the builder cuts, which the size of the pocket holds. */
+function cutRadius(c: Cutout): number {
+  const radius = Number.isFinite(c.cornerRadius) ? Math.max(0, c.cornerRadius) : 0;
+  if (c.shape === 'rectangle') return Math.min(radius, Math.min(c.width, c.depth) / 2);
+  return c.shape === 'trapezoid' ? Math.min(radius, trapezoidMaxCornerRadius(c)) : 0;
+}
 
 type Raw = Record<string, unknown>;
 
@@ -47,6 +91,8 @@ interface Facts {
   readonly through: boolean;
   readonly groupOp: PocketSummary['groupOp'];
   readonly front: boolean;
+  /** No other shape cuts with this one, so no floor edge has a second owner. */
+  readonly alone: boolean;
   /** For a mesh imprint: the mesh stage has its model, so it cuts. */
   readonly modelled: boolean;
   /**
@@ -101,8 +147,14 @@ function pocketOf(copy: Cutout, facts: Facts): PocketSummary {
     splitDepth: shallow < deep ? bounded(shallow, 0, 10_000) : null,
     depthMode: facts.through ? 'through' : mode === 'floor' ? 'floor' : 'fixed',
     clearance: bounded(clearedProfile(copy).clearance, 0, 10_000),
+    // Left out at the defaults: each field costs bytes on every pocket of a long list.
+    ...optionsOf(copy, shallow),
+    ...floorOf(copy, deep, facts),
     leanDeg: bounded(resolveCutoutLeanDeg(copy), -90, 90),
     taper: copy.shape === 'trapezoid' ? resolveTrapezoidTaper(copy.taper) : null,
+    ...(copy.shape === 'polygon'
+      ? { sides: bounded(Math.round(copy.sides ?? DEFAULT_POLYGON_SIDES), 3, 12) }
+      : {}),
     label: typeof copy.label === 'string' ? copy.label.slice(0, CUTOUT_READER_LIMITS.LABEL) : '',
     group: typeof copy.groupId === 'string' ? copy.groupId.slice(0, 64) : null,
     uncut: uncutOf(copy, facts),
@@ -126,6 +178,7 @@ function unitPockets(unit: CutoutCutUnit, fill: number): PocketSummary[] {
         through: unit.through,
         groupOp: null,
         front: false,
+        alone: true,
         modelled: false,
         meshTop: 0,
         fill,
@@ -134,7 +187,8 @@ function unitPockets(unit: CutoutCutUnit, fill: number): PocketSummary[] {
   }
   const front = subtractFront(unit);
   // With fewer than two shapes that cut, `combineGroupSolids` cuts the one shape whole.
-  const groupOp = unit.members.filter(hasCutSize).length < 2 ? 'union' : unit.op;
+  const alone = unit.members.filter(hasCutSize).length < 2;
+  const groupOp = alone ? 'union' : unit.op;
   return copies.flatMap((copy, i) =>
     copy.map((placed, j) =>
       pocketOf(placed, {
@@ -143,6 +197,7 @@ function unitPockets(unit: CutoutCutUnit, fill: number): PocketSummary[] {
         through: false,
         groupOp,
         front: unit.members[j] === front,
+        alone,
         modelled: false,
         meshTop: 0,
         fill,
@@ -157,6 +212,7 @@ const stored = (cutout: Cutout, fill: number | null): Facts => ({
   through: false,
   groupOp: null,
   front: false,
+  alone: true,
   modelled: false,
   meshTop: 0,
   fill,
@@ -194,6 +250,43 @@ function pocketsOf(params: BinParams, cutouts: readonly Cutout[], fill: number):
   });
 }
 
+/**
+ * Each pocket with the walls that the builder's own channel plan opens for it.
+ * A channel names its pocket and not the copy, and a repeat can turn each copy,
+ * so each channel goes to the copy whose middle it starts at.
+ */
+function withOpenSides(pockets: PocketSummary[], params: BinParams): PocketSummary[] {
+  const opened = new Map<PocketSummary, NonNullable<PocketSummary['openSides']>>();
+  for (const channel of openSideChannels(params)) {
+    const across = (channel.lo + channel.hi) / 2;
+    const alongX = channel.side === 'left' || channel.side === 'right';
+    const at = alongX ? { x: channel.start, y: across } : { x: across, y: channel.start };
+    let copy: PocketSummary | undefined;
+    let least = Infinity;
+    for (const p of pockets) {
+      if (p.id !== channel.ownerId || p.uncut !== null) continue;
+      const off = Math.hypot(p.x + p.width / 2 - at.x, p.y + p.depth / 2 - at.y);
+      if (off < least) [copy, least] = [p, off];
+    }
+    if (copy === undefined) continue;
+    const sides = opened.get(copy) ?? [];
+    if (sides.some((s) => s.side === channel.side)) continue;
+    opened.set(copy, [
+      ...sides,
+      {
+        side: channel.side,
+        widthMm: bounded(channel.hi - channel.lo, 0, 10_000),
+        tunnel: channel.tunnel,
+      },
+    ]);
+  }
+  if (opened.size === 0) return pockets;
+  return pockets.map((p) => {
+    const openSides = opened.get(p);
+    return openSides ? { ...p, openSides } : p;
+  });
+}
+
 const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
 
 const count = (value: number): number => Math.min(value, 100_000);
@@ -228,7 +321,7 @@ export function readCutouts(open: OpenDesign | null): ReadMyCutoutsData {
   let fillMm: number | null;
   try {
     fillMm = cutoutDepthFrame(params).fillDepthMm;
-    pockets = pocketsOf(params, cutouts, fillMm);
+    pockets = withOpenSides(pocketsOf(params, cutouts, fillMm), params);
   } catch {
     fillMm = null;
     pockets = cutouts.map((cutout) => pocketOf(cutout, stored(cutout, null)));

@@ -32,6 +32,8 @@ export type SmoothStep =
   | { readonly outcome: 'tangled' }
   /** No cleaned outline holds the original, or the one that comes out crosses itself. */
   | { readonly outcome: 'none' }
+  /** The search for an outline that holds the original stopped at its work limit, with none found. */
+  | { readonly outcome: 'slow' }
   /** The pocket cuts away from its group, so a looser outline makes the group's pocket tighter. */
   | { readonly outcome: 'cutsAway'; readonly op: 'subtract' | 'exclude' }
   /** The looser outline thins an island, or reaches further under the stacking lip, past what prints. */
@@ -105,22 +107,27 @@ export function applySmooth(
         path,
         reason: `No cleaned outline of ${named} holds the original at these settings. Try a smaller simplify, or leave curves or straighten off.`,
       };
+    case 'slow':
+      return {
+        path,
+        reason: `The cleanup of ${named} found no outline that holds the original at these settings before it reached its work limit. Try a smaller simplify, or leave curves or straighten off. The cutout editor's Outline section cleans it at any setting.`,
+      };
     case 'uncut':
       return {
         path,
-        reason: `A ring of ${named} crosses itself or has fewer than 3 points, so the builder does not cut it as drawn, and a cleanup could make the pocket tighter. Ask the reader to fix its outline in the cutout editor.`,
+        reason: `A ring of ${named} crosses itself or has fewer than 3 points, so the builder does not cut it as drawn, and a cleanup could make the pocket tighter. Its outline needs a fix in the cutout editor first.`,
       };
     case 'tangled':
       return {
         path,
-        reason: `The islands of ${named} cross or touch its outline or each other, lie outside it, or lie inside another island, so a cleanup cannot hold the pocket as the builder cuts it. Ask the reader to fix the islands in the cutout editor.`,
+        reason: `The islands of ${named} cross or touch its outline or each other, lie outside it, or lie inside another island, so a cleanup cannot hold the pocket as the builder cuts it. The islands need a fix in the cutout editor first.`,
       };
     case 'tooLarge':
       return {
         path,
         reason:
           step.cost > CUTOUT_CHANGE_LIMITS.SMOOTH_COST
-            ? `${named} is too long or too detailed to clean here: its outline and islands run ${Math.round(step.mm)} mm in ${step.points} points as cut. Ask the reader to clean it in the cutout editor's Outline section.`
+            ? `${named} is too long or too detailed to clean here: its outline and islands run ${Math.round(step.mm)} mm in ${step.points} points as cut. The cutout editor's Outline section cleans it.`
             : `Cleaning ${named} too would take this call past what one call cleans. Clean it in a later call.`,
       };
     case 'toolSetPart':

@@ -97,7 +97,7 @@ When the layout has padding, a dashed band around the grid shows the margin to s
 
 ### Extend edge bins into the margin
 
-Want to use that space? A bin that touches a padded edge can grow its walls out into the margin.
+Want to use that space? A bin that touches a padded edge can grow its walls out into the margin. The inside of the bin grows with its walls, so the bin holds more.
 
 1. Select a bin that touches an edge of the grid.
 2. In the inspector, turn on <Ui k="inspector.extendToMargin" />.
@@ -105,6 +105,10 @@ Want to use that space? A bin that touches a padded edge can grow its walls out 
 This works only for a bin that uses a saved design. A bin without one shows <Ui k="inspector.extendToMargin.needsLink" /> under the toggle. Imported bins and Workshop designs keep their saved shape, so they can't extend.
 
 With the toggle on, <Ui k="inspector.taper" /> angles the walls out from the base to the rim. Use it in a drawer with curved sides. Pick <Ui k="inspector.taper.chamfer" /> or <Ui k="inspector.taper.fillet" /> for the profile. Then set the <Ui k="inspector.taper.height" /> and the <Ui k="inspector.taper.flare" />.
+
+For a drawer or case with angled walls, pick <Ui k="inspector.taper.draft" />. Then set the <Ui k="inspector.taper.lean" /> in degrees, from 0 to 45. Each edge that the bin touches leans at that angle. The width at the rim follows from the angle and the height of the bin.
+
+An edge with no padding shows only <Ui k="inspector.taper" />, without <Ui k="inspector.extendToMargin" />. The base stays in its cell, and the wall leans out above it.
 
 ## Shape a drawer that is not a rectangle
 

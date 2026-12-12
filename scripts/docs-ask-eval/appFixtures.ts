@@ -15,7 +15,7 @@ import type {
   ProposeBaseplateChangesData,
   ProposeChangesData,
   ProposeDesignChangesData,
-} from '../../api/lib/agent/index.js';
+} from '../../api/_lib/agent/index.js';
 
 /** A layout as the app stores it; the eval only passes it between these calls. */
 export type AppLayout = { readonly __layout: unique symbol };
@@ -89,10 +89,10 @@ interface BaseplateCode {
 // Computed paths, so the type-check of this folder does not follow them.
 const SOURCES = ['src/shared/plan/buildPlanLayout.ts', 'src/agent/reader/readers.ts'];
 const CHANGES = 'src/agent/reader/changes.ts';
-const BASEPLATE = ['src/agent/reader/baseplateChanges.ts', 'src/agent/reader/layoutChecks.ts'];
+const BASEPLATE = ['src/agent/changes/baseplateChanges.ts', 'src/agent/changes/layoutChecks.ts'];
 const DESIGN_CHANGES = [
-  'src/agent/reader/designChanges.ts',
-  'src/shell/AskAi/adapters/designRules.ts',
+  'src/agent/changes/designChanges.ts',
+  'src/features/bin-designer/utils/designRules.ts',
   'src/i18n/locales/en.ts',
 ];
 const DESIGNS = [

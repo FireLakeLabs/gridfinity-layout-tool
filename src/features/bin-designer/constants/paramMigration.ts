@@ -99,9 +99,12 @@ import type { LegacyCutoutFields } from './paramMigrationCutouts';
 import { migrateSurfaceText, migrateWallLabelSlots } from './paramMigrationText';
 import {
   migrateBentoCompartmentFields,
+  migrateCompartmentTexts,
   migrateInteriorFilletMm,
 } from './paramMigrationCompartments';
 import { migrateSlant, normalizeSlant } from '@/shared/utils/slantPlan';
+import { withClampedDraftAngles, withSyncedWallDraft } from '@/shared/utils/wallDraft';
+import { isSplitMode } from '@/shared/utils/splitPositions';
 export { migrateWalls } from './paramMigrationWalls';
 export type { LegacyWallConfig } from './paramMigrationWalls';
 
@@ -188,10 +191,12 @@ export function migrateParams(params: MigrateParamsInput): BinParams {
   // Migrate old DividerConfig to CompartmentConfig
   let compartmentsConfig = DEFAULT_BIN_PARAMS.compartments;
   if (params.compartments !== undefined) {
-    compartmentsConfig = migrateBentoCompartmentFields({
-      ...DEFAULT_BIN_PARAMS.compartments,
-      ...params.compartments,
-    });
+    compartmentsConfig = migrateCompartmentTexts(
+      migrateBentoCompartmentFields({
+        ...DEFAULT_BIN_PARAMS.compartments,
+        ...params.compartments,
+      })
+    );
   } else if (params.dividers !== undefined) {
     // Legacy format: DividerConfig → CompartmentConfig
     const { x, y, thickness } = params.dividers;
@@ -416,6 +421,7 @@ export function migrateParams(params: MigrateParamsInput): BinParams {
     slide: _slideHandled,
     interiorFilletMm: rawInteriorFillet,
     splitToFitBed: rawSplitToFitBed,
+    splitMode: rawSplitMode,
     ...rest
   } = params as Record<string, unknown>;
 
@@ -596,9 +602,12 @@ export function migrateParams(params: MigrateParamsInput): BinParams {
     // Spread rather than assigned: an absent radius must stay an absent key.
     ...optionalInteriorFillet(rawInteriorFillet),
     ...(rawSplitToFitBed === false ? { splitToFitBed: false } : {}),
+    ...(isSplitMode(rawSplitMode) ? { splitMode: rawSplitMode } : {}),
     slant: migrateSlant((rest as Record<string, unknown>).slant),
   });
-  return withResolvedCutoutDepths(normalizeSlant(migrated));
+  return withResolvedCutoutDepths(
+    withSyncedWallDraft(withClampedDraftAngles(normalizeSlant(migrated)))
+  );
 }
 
 function optionalInteriorFillet(raw: unknown): Pick<BinParams, 'interiorFilletMm'> {

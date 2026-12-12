@@ -163,6 +163,19 @@ describe('createSession', () => {
     expect(state.exchanges[0]).toMatchObject({ status: 'done', text: '' });
   });
 
+  it('shows the unfinished notice when the turn ends with no text', async () => {
+    fetchMock.mockResolvedValueOnce(
+      sse([
+        ['start', { traceId: '00000000-0000-4000-8000-000000000001' }],
+        ['message', { content: [{ type: 'thinking', thinking: 'One more.', signature: 's' }] }],
+        ['notice', { code: 'unfinished' }],
+        ['done', {}],
+      ])
+    );
+    await session.ask('Q?', '/');
+    expect(state.exchanges[0]).toMatchObject({ status: 'done', text: '', notice: 'unfinished' });
+  });
+
   it('asks, sends what the reader allowed with the envelope, and keeps the whole turn', async () => {
     fetchMock.mockResolvedValueOnce(pending());
     await session.ask('Q?', '/');
@@ -220,6 +233,75 @@ describe('createSession', () => {
     expect(state.exchanges[0]?.steps[0]?.state).toBe('error');
   });
 
+  describe('a request that the reader passes with a new question', () => {
+    const skipped = [{ callId: 'toolu_r', status: 'skipped' }];
+    const closedThen = (text: string): Response =>
+      sse([
+        ['start', { traceId: '00000000-0000-4000-8000-000000000003' }],
+        [
+          'closed',
+          {
+            turn: {
+              question: 'Q?',
+              page: '/',
+              locale: 'en',
+              results: skipped,
+              v: 2,
+              signature: 'c'.repeat(64),
+            },
+          },
+        ],
+        ['message', { content: [{ type: 'text', text }] }],
+        [
+          'done',
+          { turn: { question: 'Other?', page: '/', locale: 'en', signature: 'd'.repeat(64) } },
+        ],
+      ]);
+    const keptTurns = () =>
+      (JSON.parse(storage.getItem(KEY) ?? '{}') as { turns: Record<string, unknown>[] }).turns;
+
+    it('carries the envelope, and keeps the closed turn before the new one', async () => {
+      fetchMock.mockResolvedValueOnce(pending());
+      await session.ask('Q?', '/');
+      await asking();
+      fetchMock.mockResolvedValueOnce(closedThen('Sure.'));
+      await session.ask('Other?', '/');
+      expect(bodyOf(1)).toMatchObject({ question: 'Other?', passed: { n: 1 }, turns: [] });
+      expect(keptTurns()).toMatchObject([
+        { question: 'Q?', messages: [[call]], results: skipped, signature: 'c'.repeat(64) },
+        { question: 'Other?', signature: 'd'.repeat(64) },
+      ]);
+      expect(state.exchanges[0]).toMatchObject({ status: 'stopped', request: null, stored: true });
+
+      fetchMock.mockResolvedValueOnce(answer());
+      await session.ask('Third?', '/');
+      expect(bodyOf(2)).not.toHaveProperty('passed');
+      expect(bodyOf(2).turns).toHaveLength(2);
+    });
+
+    it('sends an envelope with the next question only', async () => {
+      fetchMock.mockResolvedValueOnce(pending());
+      await session.ask('Q?', '/');
+      await asking();
+      fetchMock.mockResolvedValueOnce(answer());
+      await session.ask('Other?', '/');
+      fetchMock.mockResolvedValueOnce(answer());
+      await session.ask('Third?', '/');
+      expect(bodyOf(2)).not.toHaveProperty('passed');
+    });
+
+    it('keeps no closed turn when the question fails before the server closes it', async () => {
+      fetchMock.mockResolvedValueOnce(pending());
+      await session.ask('Q?', '/');
+      await asking();
+      fetchMock.mockResolvedValueOnce(new Response('{}', { status: 500 }));
+      await session.ask('Other?', '/');
+      expect(bodyOf(1)).toHaveProperty('passed');
+      expect(keptTurns() ?? []).toEqual([]);
+      expect(state.exchanges[0]).toMatchObject({ status: 'stopped' });
+    });
+  });
+
   it('gives a code for each failure, for the panel to word', async () => {
     fetchMock.mockResolvedValueOnce(pending());
     await session.ask('Q?', '/');
@@ -233,6 +315,7 @@ describe('createSession', () => {
     await session.ask('Again?', '/');
     expect(state.exchanges[1]?.notice).toBe('resting');
     expect(state.resting).toBe(true);
+    expect(state.rest).toEqual({ own: false, limit: null, backAt: null });
 
     fetchMock.mockResolvedValueOnce(new Response('{}', { status: 429 }));
     await session.ask('Third?', '/');
@@ -291,6 +374,94 @@ describe('createSession', () => {
     });
   });
 
+  it('gives the host a chat each time it changes, so the host can keep a history', async () => {
+    const kept: unknown[] = [];
+    session = start({ kept: (conversation) => void kept.push(conversation) });
+    fetchMock.mockResolvedValueOnce(answer(undefined, 'First.'));
+    await session.ask('Q?', '/');
+    expect(kept).toHaveLength(1);
+    expect(kept.at(-1)).toMatchObject({ sessionId: 'session-0001', turns: [{ question: 'Q?' }] });
+    expect(kept.at(-1)).toEqual(JSON.parse(storage.getItem(KEY) ?? 'null'));
+
+    session.newChat();
+    expect(kept).toHaveLength(1);
+    expect(JSON.parse(storage.getItem(KEY) ?? 'null')).toMatchObject({ turns: [] });
+  });
+
+  describe('a chat from the history', () => {
+    const saved = {
+      sessionId: 'session-saved',
+      turns: [
+        {
+          question: 'How deep is a 3u bin?',
+          page: 'app/layout',
+          locale: 'en',
+          signature: 'b'.repeat(64),
+          messages: [[{ type: 'text', text: 'It is 21 mm.' }]],
+        },
+      ],
+      earlier: [{ question: 'The first one?', text: 'An older answer.' }],
+    };
+
+    it('opens with its answers, in the tab, and goes on with its turns', async () => {
+      const kept: unknown[] = [];
+      session = start({ kept: (conversation) => void kept.push(conversation) });
+      fetchMock.mockResolvedValueOnce(answer(undefined, 'First.'));
+      await session.ask('Q?', '/');
+
+      const first = session.chatId();
+      session.open(saved);
+      expect(first).not.toBe('session-saved');
+      expect(session.chatId()).toBe('session-saved');
+      expect(state.earlier.map((e) => e.question)).toEqual(['The first one?']);
+      expect(state.exchanges.map((e) => [e.question, e.text, e.status])).toEqual([
+        ['How deep is a 3u bin?', 'It is 21 mm.', 'done'],
+      ]);
+      expect(JSON.parse(storage.getItem(KEY) ?? 'null')).toEqual(saved);
+      // A history that heard of it would count the chat as changed, and list it first.
+      expect(kept).toHaveLength(1);
+
+      fetchMock.mockResolvedValueOnce(answer(undefined, 'Second.'));
+      await session.ask('And a 6u bin?', '/');
+      expect(bodyOf(1)).toMatchObject({ sessionId: 'session-saved', turns: saved.turns });
+      expect(kept).toHaveLength(2);
+      expect(kept.at(-1)).toMatchObject({ sessionId: 'session-saved' });
+    });
+
+    it('gives each shown answer an id that no other answer of the page has', async () => {
+      fetchMock.mockResolvedValueOnce(answer(undefined, 'First.'));
+      await session.ask('Q?', '/');
+      const before = state.exchanges.map((e) => e.id);
+
+      session.open(saved);
+      const ids = [...state.earlier, ...state.exchanges].map((e) => e.id);
+      expect(new Set([...before, ...ids]).size).toBe(before.length + ids.length);
+    });
+
+    it('stops the answer that streams, so it does not land in the opened chat', async () => {
+      let release: (response: Response) => void = () => undefined;
+      fetchMock.mockImplementationOnce(
+        (_url, init) =>
+          new Promise<Response>((resolve, reject) => {
+            release = resolve;
+            init?.signal?.addEventListener('abort', () =>
+              reject(new DOMException('Stopped', 'AbortError'))
+            );
+          })
+      );
+      const asked = session.ask('Q?', '/');
+      await vi.waitFor(() => expect(session.busy()).toBe(true));
+
+      session.open(saved);
+      release(answer(undefined, 'Late.'));
+      await asked;
+
+      expect(session.busy()).toBe(false);
+      expect(state.exchanges.map((e) => e.question)).toEqual(['How deep is a 3u bin?']);
+      expect(JSON.parse(storage.getItem(KEY) ?? 'null')).toEqual(saved);
+    });
+  });
+
   it('records where each question was asked, and asks it there again on Retry', async () => {
     fetchMock.mockResolvedValueOnce(answer(undefined, 'First.'));
     await session.ask('Q?', 'app/layout');
@@ -318,6 +489,49 @@ describe('createSession', () => {
       findings: [],
     });
     expect(state.exchanges[1]?.personal).toBe(true);
+  });
+
+  describe('Retry on a command that reads the app', () => {
+    const stale: AskCommand = {
+      name: 'check',
+      mode: 'baseplate',
+      findings: [{ code: 'plateOverDrawer', severity: 'problem', mm: 252 }],
+    };
+    const fresh: AskCommand = { name: 'check', mode: 'baseplate', findings: [] };
+
+    beforeEach(async () => {
+      fetchMock.mockResolvedValueOnce(answer());
+      await session.ask('/check', 'app/baseplate', stale);
+    });
+
+    it('asks with the facts as they are now, not the ones of the first ask', async () => {
+      const refresh = vi.fn((_: AskCommand) => Promise.resolve(fresh));
+      fetchMock.mockResolvedValueOnce(answer());
+      await session.retry('app/baseplate', refresh);
+      expect(refresh).toHaveBeenCalledWith(stale);
+      expect(bodyOf(1)).toMatchObject({ question: '/check', command: fresh });
+      expect(state.exchanges).toHaveLength(1);
+      expect(state.exchanges[0]?.command).toEqual(fresh);
+    });
+
+    it('asks nothing and keeps the answer when the facts cannot be read again', async () => {
+      await session.retry('app/baseplate', () => Promise.resolve(null));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(state.exchanges.map((e) => e.status)).toEqual(['done']);
+    });
+
+    it('asks nothing when the chat moves on while the facts are read', async () => {
+      let release: (command: AskCommand) => void = () => undefined;
+      const retried = session.retry(
+        'app/baseplate',
+        () => new Promise<AskCommand>((resolve) => (release = resolve))
+      );
+      session.newChat();
+      release(fresh);
+      await retried;
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(state.exchanges).toEqual([]);
+    });
   });
 
   it('asks a restored command again on Retry, after a reload', async () => {
@@ -508,14 +722,114 @@ describe('createSession', () => {
     ]);
   });
 
+  it('restores the change sets of each change tool, with what the reader decided on each', () => {
+    const call = (id: string, name: string, summary: string): unknown => ({
+      type: 'tool_use',
+      id,
+      name,
+      input: { summary },
+    });
+    storage.setItem(
+      KEY,
+      JSON.stringify({
+        sessionId: 'session-0010',
+        turns: [
+          {
+            question: 'Change it',
+            page: 'app/designer',
+            locale: 'en',
+            signature: 'a'.repeat(64),
+            messages: [
+              [
+                call('toolu_l', 'propose_changes', 'Layout'),
+                call('toolu_b', 'propose_baseplate_changes', 'Baseplate'),
+                call('toolu_d', 'propose_design_changes', 'Design'),
+                call('toolu_p', 'propose_cutout_changes', 'Pockets'),
+                call('toolu_n', 'propose_design_changes', 'New design'),
+                call('toolu_r', 'propose_changes', 'Refused'),
+                call('toolu_o', 'propose_changes', 'Opened'),
+                { type: 'tool_use', id: 'toolu_x', name: 'read_layout', input: {} },
+              ],
+              [{ type: 'text', text: 'Done.' }],
+            ],
+            results: [
+              { callId: 'toolu_l', status: 'shared', data: { outcome: 'applied' } },
+              { callId: 'toolu_b', status: 'declined' },
+              { callId: 'toolu_d', status: 'shared', data: { outcome: 'applied', created: false } },
+              { callId: 'toolu_n', status: 'shared', data: { outcome: 'applied', created: true } },
+              { callId: 'toolu_r', status: 'shared', data: { outcome: 'refused' } },
+              { callId: 'toolu_o', status: 'shared', data: { outcome: 'opened' } },
+              { callId: 'toolu_x', status: 'shared', data: { outcome: 'applied' } },
+            ],
+          },
+        ],
+      })
+    );
+    start().restore();
+    expect(state.exchanges[0].steps).toEqual([
+      { id: 'toolu_l', kind: 'change', state: 'done', label: 'Layout', decided: 'applied' },
+      { id: 'toolu_b', kind: 'change', state: 'done', label: 'Baseplate', decided: 'declined' },
+      { id: 'toolu_d', kind: 'change', state: 'done', label: 'Design', decided: 'applied' },
+      { id: 'toolu_p', kind: 'change', state: 'done', label: 'Pockets' },
+      { id: 'toolu_n', kind: 'change', state: 'done', label: 'New design', decided: 'created' },
+      { id: 'toolu_r', kind: 'change', state: 'done', label: 'Refused' },
+      { id: 'toolu_o', kind: 'change', state: 'done', label: 'Opened' },
+    ]);
+  });
+
+  it('sends the reason and the note of a thumbs down after the thumb, and not without it', async () => {
+    fetchMock.mockResolvedValueOnce(answer());
+    await session.ask('Q?', '/');
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+    const current = state.exchanges[0];
+    if (!current) throw new Error('no exchange');
+    void session.sendFeedback(current, -1, { reason: 'wrong' });
+    void session.sendFeedback(current, 1);
+    void session.sendFeedback(current, -1, { reason: 'wrong' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    void session.sendFeedback(current, -1);
+    void session.sendFeedback(current, -1, { reason: 'not_asked', note: '  One bin, not two.  ' });
+    void session.sendFeedback(current, -1, { note: '   ' });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(bodyOf(3)).toMatchObject({
+      op: 'feedback',
+      traceId: '00000000-0000-4000-8000-000000000002',
+      value: -1,
+      reason: 'not_asked',
+      note: 'One bin, not two.',
+    });
+    void session.sendFeedback(current, -1, { note: 'x'.repeat(400) });
+    expect((bodyOf(4) as { note: string }).note).toHaveLength(280);
+    expect(bodyOf(4)).not.toHaveProperty('reason');
+    expect(current.feedback).toBe(-1);
+  });
+
+  it('tells whether the server took the feedback', async () => {
+    fetchMock.mockResolvedValueOnce(answer());
+    await session.ask('Q?', '/');
+    const current = state.exchanges[0];
+    if (!current) throw new Error('no exchange');
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    expect(await session.sendFeedback(current, -1)).toBe(true);
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 429 }));
+    expect(await session.sendFeedback(current, -1, { reason: 'wrong' })).toBe(false);
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    expect(await session.sendFeedback(current, -1, { reason: 'wrong' })).toBe(false);
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    expect(await session.sendFeedback(current, -1, { reason: 'wrong' })).toBe(true);
+    // Nothing to send is nothing that arrived.
+    expect(await session.sendFeedback(current, -1, { note: '  ' })).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
   it('sends a thumb once for each value', async () => {
     fetchMock.mockResolvedValueOnce(answer());
     await session.ask('Q?', '/');
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
     const current = state.exchanges[0];
     if (!current) throw new Error('no exchange');
-    session.sendFeedback(current, 1);
-    session.sendFeedback(current, 1);
+    void session.sendFeedback(current, 1);
+    void session.sendFeedback(current, 1);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(bodyOf(1)).toMatchObject({
       op: 'feedback',
@@ -598,7 +912,7 @@ describe('the chat size', () => {
   it('condenses all but the last four turns, and keeps the rest on the device for display', async () => {
     await chat(['A?', 'B?', 'C?', 'D?', 'E?', 'F?']);
     fetchMock.mockResolvedValueOnce(condensedChat(['C?', 'D?', 'E?', 'F?']));
-    expect(await session.compact('the drawer')).toBe(true);
+    expect(await session.compact('the drawer')).toBe('done');
     expect(bodyOf(6)).toMatchObject({ op: 'compact', focus: 'the drawer' });
     expect((bodyOf(6).turns as unknown[]).length).toBe(6);
     expect(state.earlier.map((e) => e.question)).toEqual(['A?', 'B?']);
@@ -669,7 +983,7 @@ describe('the chat size', () => {
     await session.ask('B?', '/');
     expect(bodyOf(1).op).toBe('ask');
     expect(session.canCompact()).toBe(false);
-    expect(await session.compact()).toBe(false);
+    expect(await session.compact()).toBe('none');
     await chat(['C?', 'D?'], 120_000);
     await chat(['E?'], 190_000);
     fetchMock.mockResolvedValueOnce(new Response('{}', { status: 502 }));
@@ -713,6 +1027,30 @@ describe('the chat size', () => {
     expect(state.exchanges.at(-1)).toMatchObject({ question: 'F?', status: 'done', notice: null });
   });
 
+  it('sends a passed envelope with the first try only, because condensing moves its head', async () => {
+    await chat(['A?', 'B?', 'C?', 'D?', 'E?']);
+    fetchMock.mockResolvedValueOnce(pending());
+    await session.ask('Show me?', '/');
+    await asking();
+    fetchMock.mockResolvedValueOnce(new Response('{"code":"SIZE_LIMIT"}', { status: 413 }));
+    fetchMock.mockResolvedValueOnce(condensedChat(['B?', 'C?', 'D?', 'E?']));
+    fetchMock.mockResolvedValueOnce(sized(30_000, 'F?'));
+    await session.ask('F?', '/');
+    expect([bodyOf(6).op, bodyOf(7).op, bodyOf(8).op]).toEqual(['ask', 'compact', 'ask']);
+    expect(bodyOf(6)).toHaveProperty('passed');
+    expect(bodyOf(8)).not.toHaveProperty('passed');
+  });
+
+  it('asks one time when the compaction for a too-long chat fails', async () => {
+    await chat(['A?', 'B?', 'C?', 'D?', 'E?']);
+    fetchMock.mockResolvedValueOnce(new Response('{"code":"SIZE_LIMIT"}', { status: 413 }));
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 502 }));
+    await session.ask('F?', '/');
+    expect(fetchMock).toHaveBeenCalledTimes(7);
+    expect([bodyOf(5).op, bodyOf(6).op]).toEqual(['ask', 'compact']);
+    expect(state.exchanges.at(-1)).toMatchObject({ status: 'error', notice: 'tooLong' });
+  });
+
   it('ends a card that waits for an answer before it condenses, which signs the chain again', async () => {
     await chat(['A?', 'B?', 'C?', 'D?', 'E?']);
     fetchMock.mockResolvedValueOnce(pending());
@@ -720,7 +1058,7 @@ describe('the chat size', () => {
     await asking();
     expect(session.canCompact()).toBe(true);
     fetchMock.mockResolvedValueOnce(condensedChat(['B?', 'C?', 'D?', 'E?']));
-    expect(await session.compact()).toBe(true);
+    expect(await session.compact()).toBe('done');
     expect(bodyOf(6).op).toBe('compact');
     expect(state.exchanges.at(-1)).toMatchObject({
       question: 'Show me?',
@@ -808,7 +1146,7 @@ describe('the chat size', () => {
         headers: { 'content-type': 'application/json' },
       })
     );
-    expect(await session.compact()).toBe(false);
+    expect(await session.compact()).toBe('ended');
     expect(state.exchanges).toEqual([]);
     expect(state.earlier).toHaveLength(5);
     expect(session.canCompact()).toBe(false);
@@ -846,13 +1184,45 @@ describe('the chat size', () => {
   it('shows each exchange once when the server condenses all of a chat that lost a turn', async () => {
     await chat(['A?', 'B?', 'C?', 'D?', 'E?', 'F?']);
     fetchMock.mockResolvedValueOnce(condensedChat([]));
-    expect(await session.compact()).toBe(true);
+    expect(await session.compact()).toBe('done');
     expect(state.earlier.map((e) => e.question)).toEqual(['A?', 'B?', 'C?', 'D?', 'E?', 'F?']);
     expect(state.exchanges).toEqual([]);
     state = { resting: false, fill: null, compacting: false, earlier: [], exchanges: [] };
     start().restore();
     expect(state.earlier.map((e) => e.question)).toEqual(['A?', 'B?', 'C?', 'D?', 'E?', 'F?']);
     expect(state.exchanges).toEqual([]);
+  });
+
+  it('keeps why Ask AI takes no question and until when: all readers wait, or this reader used the day', async () => {
+    const back = '2026-12-09T00:00:00.000Z';
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ code: 'DAILY_LIMIT', limit: 15, backAt: back }), {
+        status: 429,
+      })
+    );
+    await session.ask('One more?', '/');
+    expect(state.exchanges[0]?.notice).toBe('dailyLimit');
+    expect(state.resting).toBe(true);
+    expect(state.rest).toEqual({ own: true, limit: 15, backAt: Date.parse(back) });
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ code: 'RESTING', backAt: back }), { status: 429 })
+    );
+    await session.ask('And now?', '/');
+    expect(state.exchanges[1]?.notice).toBe('resting');
+    expect(state.rest).toEqual({ own: false, limit: null, backAt: Date.parse(back) });
+
+    // The cap can stop a turn between its rounds; the stream then says so, with the time.
+    fetchMock.mockResolvedValueOnce(
+      sse([
+        ['start', { traceId: '00000000-0000-4000-8000-000000000009' }],
+        ['notice', { code: 'resting', backAt: 'not a time' }],
+        ['done', { turn: { question: 'Q?', page: '/', locale: 'en', signature: null } }],
+      ])
+    );
+    state.rest = null;
+    await session.ask('Third?', '/');
+    expect(state.rest).toEqual({ own: false, limit: null, backAt: null });
   });
 
   it('says that Ask AI rests when a compaction meets the daily cap', async () => {
@@ -863,8 +1233,34 @@ describe('the chat size', () => {
         headers: { 'content-type': 'application/json' },
       })
     );
-    expect(await session.compact()).toBe(false);
+    expect(await session.compact()).toBe('ended');
     expect(state.resting).toBe(true);
+  });
+
+  it('says that a compaction failed when nothing else tells the reader', async () => {
+    await chat(['A?', 'B?', 'C?', 'D?', 'E?']);
+    const json = { headers: { 'content-type': 'application/json' } };
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 502, ...json }));
+    expect(await session.compact()).toBe('failed');
+    fetchMock.mockResolvedValueOnce(new Response('{"summary":"not signed"}', json));
+    expect(await session.compact()).toBe('failed');
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    expect(await session.compact('the drawer')).toBe('failed');
+    expect(state).toMatchObject({ compacting: false, resting: false, earlier: [] });
+    expect(state.exchanges).toHaveLength(5);
+    expect(session.canCompact()).toBe(true);
+  });
+
+  it('ends a compaction with no failure when New chat comes during it', async () => {
+    await chat(['A?', 'B?', 'C?', 'D?', 'E?']);
+    let answer: (response: Response) => void = () => undefined;
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => (answer = resolve)));
+    const compacting = session.compact();
+    await vi.waitFor(() => expect(state.compacting).toBe(true));
+    session.newChat();
+    answer(new Response('{}', { status: 502 }));
+    expect(await compacting).toBe('ended');
+    expect(state.exchanges).toEqual([]);
   });
 
   it('ends a compaction on Stop', async () => {
@@ -880,7 +1276,7 @@ describe('the chat size', () => {
     const compacting = session.compact();
     await vi.waitFor(() => expect(state.compacting).toBe(true));
     session.stop();
-    expect(await compacting).toBe(false);
+    expect(await compacting).toBe('ended');
     expect(state).toMatchObject({ compacting: false, earlier: [] });
     expect(session.busy()).toBe(false);
   });
@@ -1108,7 +1504,7 @@ describe('the app door', () => {
       await applyThenFail(503);
       expect(state.exchanges.at(-1)).toMatchObject({ notice: 'appliedRetry' });
       fetchMock.mockResolvedValueOnce(new Response('{}', { status: 502 }));
-      expect(await session.compact()).toBe(false);
+      expect(await session.compact()).toBe('failed');
       expect(bodyOf(2).op).toBe('compact');
       expect(state.exchanges.at(-1)).toMatchObject({ applied: true, notice: 'appliedNoAnswer' });
       await session.retry('app/layout');
@@ -1210,7 +1606,7 @@ describe('the app door', () => {
     await session.ask('Q?', 'app/layout');
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
     const current = state.exchanges[0];
-    if (current) session.sendFeedback(current, 1);
+    if (current) void session.sendFeedback(current, 1);
     expect(bodyOf(1)).toMatchObject({ op: 'feedback', door: 'app', value: 1 });
   });
 

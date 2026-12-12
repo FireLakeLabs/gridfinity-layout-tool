@@ -1,8 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { polygonBoxFromAcrossFlats } from '@/shared/utils/cutoutPolygon';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { err, ok } from '@/core/result';
 import { formatProposeCutoutChanges, proposeCutoutChangesData } from '@/agent/contract';
+import type { NewPathPocket } from '@/agent/contract';
 import type { ToolSetSpec } from '@/shared/types/toolSet';
 import { prepareCutoutChanges } from './cutoutChanges';
 import type { CutoutRules, ToolSetStep } from './cutoutChanges';
+import type { TraceFit, TracedOutline } from './cutoutNew';
 
 type Settings = Record<string, unknown>;
 type Pocket = {
@@ -34,6 +38,35 @@ const rules: CutoutRules = {
     ...params,
     cutouts: [...list(params), { ...pocket, id, zIndex: list(params).length }],
   }),
+  // An editor that puts a finger cut 30 mm above a rectangle.
+  fingerAccess: (params, id, ids) => {
+    const pocket = list(params).find((p) => p.id === id);
+    return pocket?.shape === 'rectangle'
+      ? ok({
+          ...params,
+          cutouts: [
+            ...list(params),
+            { ...pocket, id: ids.id, shape: 'slot', y: (pocket.y ?? 0) + 30, label: ids.groupId },
+          ],
+        })
+      : err('No finger cut here.');
+  },
+  // An editor whose only option control is the clearance of a circle.
+  option: (params, id, field, value) =>
+    field === 'clearance' && list(params).find((p) => p.id === id)?.shape === 'circle'
+      ? ok({
+          ...params,
+          cutouts: list(params).map((p) => (p.id === id ? { ...p, clearance: value } : p)),
+        })
+      : err(`No ${field} here.`),
+  // An editor that cuts an outline of points, and no SVG path data.
+  addPath: (params, pocket, id) =>
+    pocket.points === undefined
+      ? err('No outline.')
+      : ok({
+          ...params,
+          cutouts: [...list(params), { id, shape: 'path', x: pocket.x, y: pocket.y }],
+        }),
   update: (params, id, patch) => ({
     ...params,
     cutouts: list(params).map((p) => (p.id === id ? { ...p, ...patch } : p)),
@@ -79,6 +112,8 @@ const rules: CutoutRules = {
       room: ids.length > 0 ? { width: width + 1, depth: 3 } : null,
       grows: true,
       fits: false,
+      // A pocket up to 30 mm wide fits the floor at another place.
+      movable: ids.filter((id) => (list(params).find((p) => p.id === id)?.width ?? 99) <= 30),
     };
   },
   units: (_params, ids) => ids.length,
@@ -97,11 +132,13 @@ const rules: CutoutRules = {
   smallestBin: () => ({ width: 3, depth: 1 }),
   issues: () => [],
   // The cleanup takes only the path pocket g1, and finds no outline at a simplify of 2.
+  // At 1.95 its search stops at the work limit.
   // A cleanup costs as many mm as the pocket is wide, and cleans it to 31.
   smooth: (params, op, room = Infinity) => {
     const pocket = list(params).find((p) => p.id === op.id);
     if (pocket?.shape !== 'path') return { outcome: 'notPath' };
     if (op.simplify === 2) return { outcome: 'none' };
+    if (op.simplify === 1.95) return { outcome: 'slow' };
     const cost = pocket.width ?? 0;
     if (cost > room) return { outcome: 'tooLarge', cost, mm: cost, points: 0 };
     return {
@@ -152,6 +189,50 @@ describe('prepareCutoutChanges', () => {
     ]);
     expect(Object.keys(done.patch)).toEqual(['cutouts']);
     expect(list(done.params).map((p) => p.id)).toEqual(['p1', 'k1', 'off', 't1', 'n1']);
+  });
+
+  it('adds a pocket with its own outline, and refuses one that the editor does not cut', () => {
+    const square = [
+      [0, 0],
+      [9, 0],
+      [9, 9],
+      [0, 9],
+    ];
+    const drawn = run([{ path: 'new.1', value: { shape: 'path', x: 3, y: 4, points: square } }]);
+    if (drawn.kind !== 'preview') throw new Error(JSON.stringify(drawn));
+    expect(drawn.rows.map((r) => [r.kind, r.after?.shape])).toEqual([['add', 'path']]);
+
+    expect(run([{ path: 'new.1', value: { shape: 'path', x: 3, y: 4, d: 'M0 0' } }])).toMatchObject(
+      { kind: 'refused', data: { path: 'new.1', reason: 'No outline.' } }
+    );
+    expect(
+      run([{ path: 'new.1', value: { shape: 'path', x: 3, y: 4, points: square, width: 9 } }])
+    ).toMatchObject({ kind: 'refused', data: { path: 'new.1' } });
+  });
+
+  it('sets an option through its control, on a pocket that is there and on a new one', () => {
+    const cleared = run([
+      { path: 'new.1', value: { ...pocket, clearance: 0.6 } },
+      { path: 'new.1.clearance', value: 0.8 },
+    ]);
+    expect(cleared).toMatchObject({ kind: 'refused', data: { path: 'new.1.clearance' } });
+
+    const made = run([{ path: 'new.1', value: { ...pocket, clearance: 0.6 } }]);
+    if (made.kind !== 'preview') throw new Error(JSON.stringify(made));
+    expect(list(made.params).at(-1)).toMatchObject({ shape: 'circle', clearance: 0.6 });
+
+    expect(run([{ path: 'p1.clearance', value: 0.6 }])).toMatchObject({
+      kind: 'refused',
+      data: { path: 'p1.clearance', reason: 'No clearance here.' },
+    });
+    expect(run([{ path: 'new.1', value: { ...pocket, cornerRadius: 2 } }])).toMatchObject({
+      kind: 'refused',
+      data: { path: 'new.1', reason: 'No cornerRadius here.' },
+    });
+    expect(run([{ path: 'new.1', value: { ...pocket, clearance: 9 } }])).toMatchObject({
+      kind: 'refused',
+      data: { path: 'new.1' },
+    });
   });
 
   it('refuses a pocket that is not there, a field it does not take, and a second new.<n> of one number', () => {
@@ -240,6 +321,65 @@ describe('prepareCutoutChanges', () => {
     expect(run([{ path: 'new.1', value: { ...pocket, taper: 0.4 } }])).toMatchObject({
       kind: 'refused',
       data: { path: 'new.1', reason: 'Only a trapezoid takes a taper.' },
+    });
+  });
+
+  it('sets the sides of a polygon as the Sides field does, which no other pocket takes', () => {
+    const nut = { id: 'n1', shape: 'polygon', x: 20, y: 5, width: 11.547, depth: 10, sides: 6 };
+    const withNut = { cutouts: [...list(open), { ...nut, rotation: 0, cutDepth: 5 }] };
+    const four = run([{ path: 'n1.sides', value: 4 }], withNut);
+    if (four.kind !== 'preview') throw new Error(JSON.stringify(four));
+    const made = list(four.params).find((p) => p.id === 'n1') as unknown as typeof nut;
+    const box = polygonBoxFromAcrossFlats(4, 10);
+    expect(made).toMatchObject({ sides: 4, depth: 10, y: 5 });
+    expect(made.width).toBeCloseTo(box.width, 6);
+    expect(made.x + made.width / 2).toBeCloseTo(20 + 11.547 / 2, 6);
+
+    expect(run([{ path: 'n1.sides', value: 'six' }], withNut)).toMatchObject({
+      kind: 'refused',
+      data: { path: 'n1.sides', reason: 'sides takes a number.' },
+    });
+    for (const value of [2, 13, 4.5]) {
+      expect(run([{ path: 'n1.sides', value }], withNut)).toMatchObject({
+        kind: 'refused',
+        data: { path: 'n1.sides', reason: 'sides is a whole number, from 3 to 12.' },
+      });
+    }
+    expect(run([{ path: 'p1.sides', value: 5 }])).toMatchObject({
+      kind: 'refused',
+      data: { path: 'p1.sides', reason: 'Only a polygon takes sides.' },
+    });
+    const atWall = { cutouts: [{ ...nut, x: 0, width: 10, sides: 4, rotation: 0, cutDepth: 5 }] };
+    expect(run([{ path: 'n1.sides', value: 6 }], atWall)).toMatchObject({
+      kind: 'refused',
+      data: { path: 'n1.sides', reason: expect.stringContaining('0.77 mm past the floor') },
+    });
+    const square = { ...nut, x: 20, y: 9, width: 30, depth: 30, sides: 4, cutDepth: 5 };
+    const turned = { cutouts: [{ ...square, rotation: 90 }] };
+    expect(run([{ path: 'n1.sides', value: 6 }], turned)).toMatchObject({
+      kind: 'refused',
+      data: { path: 'n1.sides', reason: expect.stringContaining('1.32 mm past the floor') },
+    });
+    expect(
+      run([{ path: 'n1.sides', value: 6 }], { cutouts: [{ ...square, rotation: 0 }] })
+    ).toMatchObject({
+      kind: 'preview',
+    });
+    const array = {
+      mode: 'grid',
+      cols: 2,
+      rows: 1,
+      pitchX: 65,
+      pitchY: 20,
+      count: 2,
+      radius: 10,
+      startAngle: 0,
+      rotateToCenter: false,
+    };
+    const row = { cutouts: [{ ...square, x: 5, y: 5, width: 10, depth: 10, rotation: 0, array }] };
+    expect(run([{ path: 'n1.sides', value: 6 }], row)).toMatchObject({
+      kind: 'refused',
+      data: { path: 'n1.sides', reason: expect.stringContaining('0.77 mm past the floor') },
     });
   });
 
@@ -757,17 +897,207 @@ describe('an arrange op', () => {
     });
   });
 
-  it('runs no arrange check for a change without an op', () => {
+  it("runs no check of an arrangement's pockets for a change without an op", () => {
     let checked = false;
     const watched: CutoutRules = {
       ...rules,
-      offFloor: (params) => {
+      issues: (params) => {
         checked = true;
-        return rules.offFloor(params);
+        return rules.issues(params);
       },
     };
     expect(runOps([{ path: 'p1.x', value: 12 }], watched)).toMatchObject({ kind: 'preview' });
     expect(checked).toBe(false);
+  });
+});
+
+describe('a pocket that a change places', () => {
+  const wide = { shape: 'rectangle', x: 75, y: 5, width: 60, depth: 8 };
+  const place = (set: { path: string; value: unknown }[], with_: CutoutRules = rules) =>
+    prepareCutoutChanges(open, { summary: 'Place', set }, with_);
+
+  it('refuses a new pocket that reaches past the floor, with the room that the bin needs', () => {
+    expect(place([{ path: 'new.1', value: wide }])).toEqual({
+      kind: 'refused',
+      data: {
+        outcome: 'refused',
+        path: 'new.1',
+        reason:
+          'These changes put "new.1" past the floor. The bin needs 2 x 3 grid units, and this tool does not resize the bin.',
+        room: [
+          { path: 'width', value: 2 },
+          { path: 'depth', value: 3 },
+        ],
+      },
+    });
+  });
+
+  it('names no room for a pocket that the floor holds at another place', () => {
+    const small = place([{ path: 'new.1', value: { ...wide, width: 20 } }]);
+    expect(small).toEqual({
+      kind: 'refused',
+      data: {
+        outcome: 'refused',
+        path: 'new.1',
+        reason:
+          'These changes put "new.1" past the floor. The floor is 80 x 40 mm, which holds each of them, so give x and y values that keep the whole pocket on the floor.',
+      },
+    });
+    // One pocket that fits at no place decides for both: "p1" has no width that the floor holds.
+    expect(
+      place([
+        { path: 'new.1', value: { ...wide, width: 20 } },
+        { path: 'p1.x', value: 75 },
+      ])
+    ).toMatchObject({
+      data: {
+        reason: expect.stringContaining('put "p1", "new.1" past the floor. The bin needs'),
+        room: [{ path: 'width' }, { path: 'depth' }],
+      },
+    });
+  });
+
+  it('refuses a change of place or size that puts a pocket past the floor, by its path', () => {
+    expect(place([{ path: 'p1.x', value: 75 }])).toMatchObject({
+      kind: 'refused',
+      data: { path: 'p1.x', reason: expect.stringContaining('"p1" past the floor') },
+    });
+    expect(place([{ path: 'p1.x', value: 60 }])).toMatchObject({ kind: 'preview' });
+  });
+
+  it('keeps a pocket that was past the floor, while the changes leave its place and size', () => {
+    // "off" sits at x 85.
+    expect(place([{ path: 'off.cutDepth', value: 3 }])).toMatchObject({ kind: 'preview' });
+    expect(place([{ path: 'off.y', value: 6 }])).toMatchObject({
+      kind: 'refused',
+      data: { path: 'off.y' },
+    });
+  });
+
+  it('refuses a repeat whose copy reaches past the floor, while the pocket keeps its place', () => {
+    type Repeated = Pocket & { array?: { pitchX: number; labels?: string[] } };
+    const copies = (params: Settings) => list(params) as Repeated[];
+    // An editor whose repeat makes one copy at its pitch, on a floor that ends at 70 mm.
+    const repeating: CutoutRules = {
+      ...rules,
+      option: (params, id, field, value) =>
+        field === 'repeat'
+          ? ok({
+              ...params,
+              cutouts: copies(params).map((p) => (p.id === id ? { ...p, array: value } : p)),
+            })
+          : rules.option(params, id, field, value),
+      offFloor: (params) => {
+        const ids = copies(params)
+          .filter((p) => p.x + (p.array?.pitchX ?? 0) > 70)
+          .map((p) => p.id);
+        return { ...rules.offFloor(params), ids, movable: ids };
+      },
+    };
+    const repeat = (pitchX: number, from: Settings = open, labels?: string[]) =>
+      prepareCutoutChanges(
+        from,
+        {
+          summary: 'Repeat',
+          set: [{ path: 'p1.repeat', value: labels ? { pitchX, labels } : { pitchX } }],
+        },
+        repeating
+      );
+    expect(repeat(70)).toEqual({
+      kind: 'refused',
+      data: {
+        outcome: 'refused',
+        path: 'p1.repeat',
+        reason:
+          'These changes put "p1" past the floor. The floor is 80 x 40 mm, which holds each of them, so give x and y values that keep the whole pocket on the floor. Each copy of a repeat counts, so a smaller pitch or fewer copies also work.',
+      },
+    });
+    expect(repeat(60)).toMatchObject({ kind: 'preview' });
+    // Names for the copies of a repeat that was past the floor move no copy.
+    const far = repeat(60);
+    if (far.kind !== 'preview') throw new Error('refused');
+    const kept = {
+      cutouts: copies(far.params).map((p) => (p.id === 'p1' ? { ...p, array: { pitchX: 70 } } : p)),
+    };
+    expect(repeat(70, kept, ['M3', 'M4'])).toMatchObject({ kind: 'preview' });
+    // The repeat of a pocket on the floor is no way out for another pocket.
+    expect(
+      prepareCutoutChanges(
+        far.params,
+        { summary: 'Move', set: [{ path: 'k1.x', value: 75 }] },
+        repeating
+      )
+    ).toMatchObject({
+      kind: 'refused',
+      data: { path: 'k1.x', reason: expect.not.stringContaining('repeat') },
+    });
+  });
+
+  it('names a way out that fits a bin that cannot grow, and a pocket that no bin holds', () => {
+    const masked: CutoutRules = {
+      ...rules,
+      offFloor: (p) => ({ ...rules.offFloor(p), room: null, grows: false, movable: [] }),
+    };
+    expect(place([{ path: 'new.1', value: wide }], masked)).toMatchObject({
+      data: {
+        path: 'new.1',
+        reason:
+          'These changes put "new.1" past the floor, and this tool cannot grow a bin with a custom footprint. Make the pocket smaller, or give it another x, y or rotation. Only the bin designer makes room in such a bin.',
+      },
+    });
+    const huge: CutoutRules = {
+      ...rules,
+      offFloor: (p) => ({ ...rules.offFloor(p), room: null }),
+    };
+    const none = place([{ path: 'new.1', value: wide }], huge);
+    expect(none).toMatchObject({
+      data: { reason: expect.stringContaining('No bin size that the designer allows holds them') },
+    });
+    expect(none).not.toHaveProperty('data.room');
+  });
+
+  it('names the size at which the same changes go through, not the first size', () => {
+    // The floor ends 5 mm later for each unit of width: x 78 needs 3 units, one grow past the first room.
+    const far = place([{ path: 'new.1', value: { ...wide, x: 78 } }]);
+    expect(far).toMatchObject({
+      data: {
+        room: [
+          { path: 'width', value: 3 },
+          { path: 'depth', value: 3 },
+        ],
+      },
+    });
+  });
+
+  it("leaves a pocket that an op moves to the arrangement's check", () => {
+    expect(
+      place([
+        { path: 'new.1', value: wide },
+        { path: 'arrange.1', value: { ids: ['p1'] } },
+      ])
+    ).toMatchObject({ kind: 'refused', data: { path: 'new.1' } });
+    // The op moves every pocket, the new one with them, into a row from x 0.
+    const all = place([
+      { path: 'new.1', value: wide },
+      { path: 'arrange.1', value: {} },
+    ]);
+    expect(all).toMatchObject({ kind: 'refused', data: { path: 'arrange.1' } });
+  });
+
+  it('answers with a refusal that passes the schema, and that the editor can throw into', () => {
+    const refused = place([{ path: 'new.1', value: wide }]);
+    if (refused.kind !== 'refused') throw new Error('fits');
+    expect(proposeCutoutChangesData.safeParse(refused.data).success).toBe(true);
+    const broken: CutoutRules = {
+      ...rules,
+      offFloor: () => {
+        throw new Error('no board');
+      },
+    };
+    expect(place([{ path: 'new.1', value: wide }], broken)).toMatchObject({
+      kind: 'refused',
+      data: { path: null, reason: 'The cutout editor could not check these changes.' },
+    });
   });
 });
 
@@ -855,6 +1185,38 @@ describe('a fit op', () => {
   });
 });
 
+describe('finger access', () => {
+  const runFinger = (set: { path: string; value: unknown }[]) =>
+    prepareCutoutChanges(open, { summary: 'Finger', set }, rules);
+
+  it('adds the finger cut of the editor under a new id', () => {
+    const done = runFinger([{ path: 'fingerAccess.1', value: { id: 'p1' } }]);
+    if (done.kind !== 'preview') throw new Error(JSON.stringify(done));
+    expect(done.rows.map((r) => [r.kind, r.after?.shape])).toEqual([['add', 'slot']]);
+  });
+
+  it('refuses a pocket with no cut, an unknown id, a field of the op and a second op of one number', () => {
+    expect(runFinger([{ path: 'fingerAccess.1', value: { id: 'k1' } }])).toMatchObject({
+      data: { path: 'fingerAccess.1', reason: 'No finger cut here.' },
+    });
+    expect(runFinger([{ path: 'fingerAccess.1', value: { id: 'zz' } }])).toMatchObject({
+      data: { reason: 'The floor has no pocket with the id "zz".' },
+    });
+    expect(runFinger([{ path: 'fingerAccess.1.id', value: 'p1' }])).toMatchObject({
+      data: { path: 'fingerAccess.1.id', reason: expect.stringContaining('whole op') },
+    });
+    expect(runFinger([{ path: 'fingerAccess.1', value: { id: 'p1', side: 'x' } }])).toMatchObject({
+      data: { path: 'fingerAccess.1' },
+    });
+    expect(
+      runFinger([
+        { path: 'fingerAccess.1', value: { id: 'p1' } },
+        { path: 'fingerAccess.1', value: { id: 'p1' } },
+      ])
+    ).toMatchObject({ data: { reason: expect.stringContaining('already names a finger cut') } });
+  });
+});
+
 describe('an editor fix', () => {
   const runFix = (set: { path: string; value: unknown }[]) =>
     prepareCutoutChanges(open, { summary: 'Fix', set }, rules);
@@ -918,7 +1280,15 @@ describe('an Outline cleanup', () => {
       data: { path: 'smooth.1', reason: expect.stringContaining('not a traced or drawn outline') },
     });
     expect(runSmooth([{ path: 'smooth.1', value: { id: 'g1', simplify: 2 } }])).toMatchObject({
-      data: { path: 'smooth.1', reason: expect.stringContaining('holds the original') },
+      data: { path: 'smooth.1', reason: expect.stringContaining('No cleaned outline') },
+    });
+    // A search that stops early says so, and names what to try: it does not say that no outline holds.
+    const stopped = runSmooth([{ path: 'smooth.1', value: { id: 'g1', simplify: 1.95 } }]);
+    expect(stopped).toMatchObject({
+      data: { path: 'smooth.1', reason: expect.stringContaining('work limit') },
+    });
+    expect(stopped).toMatchObject({
+      data: { reason: expect.stringMatching(/Try a smaller simplify.*Outline section/) },
     });
     expect(
       runSmooth([{ path: 'smooth.1', value: { id: 'g1', simplify: 0, roundInside: 0 } }])
@@ -1008,7 +1378,13 @@ describe('an Outline cleanup', () => {
   it('refuses a cleanup that reaches past the floor, with the off-floor reason even at the corner', () => {
     const past: CutoutRules = {
       ...rules,
-      offFloor: (params) => ({ ids: widened(params), room: null, grows: true, fits: false }),
+      offFloor: (params) => ({
+        ids: widened(params),
+        room: null,
+        grows: true,
+        fits: false,
+        movable: [],
+      }),
     };
     const smoothed = (rulesFor: CutoutRules) =>
       prepareCutoutChanges(
@@ -1040,7 +1416,7 @@ describe('an Outline cleanup', () => {
   it('keeps a pocket that was past the floor before the cleanup, as the corner rule keeps a fault', () => {
     const already: CutoutRules = {
       ...rules,
-      offFloor: () => ({ ids: ['g1'], room: null, grows: true, fits: false }),
+      offFloor: () => ({ ids: ['g1'], room: null, grows: true, fits: false, movable: [] }),
     };
     expect(
       prepareCutoutChanges(
@@ -1159,5 +1535,114 @@ describe('an Outline cleanup', () => {
       },
     });
     expect(smoothed(thin(0.5))).toMatchObject({ kind: 'preview' });
+  });
+});
+
+describe('a pocket with the outline of a photo trace', () => {
+  const hook: TracedOutline['points'] = [
+    [0, 0],
+    [120, 0],
+    [120, 40],
+    [100, 40],
+    [100, 12],
+    [0, 12],
+  ];
+  const kept: Record<string, TracedOutline> = {
+    'aaaaaa.t1': { units: 'mm', long: 120, slack: 0.3, points: hook },
+    'aaaaaa.t2': { units: 'px', long: 120, slack: 0.3, points: hook },
+    'aaaaaa.t3': { units: 'px', long: 10, slack: 0, points: hook },
+  };
+  const cut: NewPathPocket[] = [];
+  const fits: (TraceFit | undefined)[] = [];
+  const tracing: CutoutRules = {
+    ...rules,
+    tracedOutline: (trace) => kept[trace] ?? null,
+    addPath: (params, pocket, id, traced) => {
+      cut.push(pocket);
+      fits.push(traced);
+      return rules.addPath(params, pocket, id);
+    },
+  };
+  const add = (value: Record<string, unknown>, editor: CutoutRules = tracing) =>
+    prepareCutoutChanges(
+      open,
+      {
+        summary: 'Add a pocket',
+        set: [{ path: 'new.1', value: { shape: 'path', x: 3, y: 4, ...value } }],
+      },
+      editor
+    );
+  const refusal = (value: Record<string, unknown>, editor?: CutoutRules): string => {
+    const prepared = add(value, editor);
+    if (prepared.kind !== 'refused' || prepared.data.outcome !== 'refused') {
+      throw new Error('not refused');
+    }
+    expect(prepared.data.path).toBe('new.1');
+    return prepared.data.reason;
+  };
+
+  beforeEach(() => {
+    cut.length = 0;
+    fits.length = 0;
+  });
+
+  it('tells the editor how far the trace can lie outside the points, at the size of the pocket', () => {
+    add({ trace: 'aaaaaa.t1' });
+    add({ trace: 'aaaaaa.t1', lengthMm: 60 });
+    add({ trace: 'aaaaaa.t2', lengthMm: 240 });
+    add({ points: hook });
+
+    expect(fits).toEqual([{ slackMm: 0.3 }, { slackMm: 0.15 }, { slackMm: 0.6 }, undefined]);
+  });
+
+  it('gives the editor the points of the trace at their size, and no trace id', () => {
+    const prepared = add({ trace: 'aaaaaa.t1', label: 'Hook' });
+
+    expect(prepared.kind).toBe('preview');
+    expect(cut).toEqual([{ shape: 'path', x: 3, y: 4, label: 'Hook', points: hook }]);
+  });
+
+  it('sizes the outline by the length that the model gives, with a scale and with none', () => {
+    add({ trace: 'aaaaaa.t1', lengthMm: 60 });
+    add({ trace: 'aaaaaa.t2', lengthMm: 240 });
+
+    expect(cut.map((pocket) => pocket.points)).toEqual([
+      hook.map(([x, y]) => [x / 2, y / 2]),
+      hook.map(([x, y]) => [x * 2, y * 2]),
+    ]);
+    expect(cut.every((pocket) => !('lengthMm' in pocket) && !('trace' in pocket))).toBe(true);
+  });
+
+  it('refuses an outline with no scale until the model gives its length', () => {
+    expect(refusal({ trace: 'aaaaaa.t2' })).toContain('Give lengthMm');
+    expect(cut).toEqual([]);
+  });
+
+  it('refuses a trace that the app does not hold, and says how to get it again', () => {
+    const reason = refusal({ trace: 'bbbbbb.t1' });
+    expect(reason).toContain('call read_photo_outlines again');
+    // An outline that was too rough to keep has no id that works, and a new photo does not help.
+    expect(reason).toContain('too rough');
+    expect(cut).toEqual([]);
+  });
+
+  it('refuses a trace where the tool keeps none, with the way that works there', () => {
+    expect(refusal({ trace: 'aaaaaa.t1' }, rules)).toBe(
+      'This tool keeps no photo traces. Give the outline as points or as d.'
+    );
+  });
+
+  it('refuses an outline that the length makes larger than a pocket can be', () => {
+    expect(refusal({ trace: 'aaaaaa.t3', lengthMm: 500 })).toContain('points');
+    expect(cut).toEqual([]);
+  });
+
+  it('refuses a trace with a second outline, a length with no trace, and an id of another form', () => {
+    expect(refusal({ trace: 'aaaaaa.t1', points: hook })).toContain('one way');
+    expect(refusal({ trace: 'aaaaaa.t1', d: 'M0 0h9v9z' })).toContain('one way');
+    expect(refusal({ points: hook, lengthMm: 50 })).toContain('lengthMm goes with trace');
+    expect(refusal({ trace: 'AAAAAA.t1' })).toContain('trace');
+    expect(refusal({ trace: 'aaaaaa.t1', lengthMm: 1 })).toContain('lengthMm');
+    expect(cut).toEqual([]);
   });
 });

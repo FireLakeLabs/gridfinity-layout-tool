@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { PHONE_ACTIONS, REDO_GIVES_WAY } from '@/shared/utils/phoneHeader';
 import { resetAllStores } from '@/test/testUtils';
 import { useDesignerStore } from '@/features/bin-designer/store';
 import { useDesignPreviewStore } from '@/features/bin-designer/store/designPreview';
@@ -19,6 +20,11 @@ vi.mock('@/shared/components/ToolSwitcher', () => ({
 
 vi.mock('@/shared/components/LanguageSelector', () => ({
   LanguageSelector: () => <div data-testid="language-selector" />,
+}));
+
+const header = vi.hoisted(() => ({ compactLinks: false }));
+vi.mock('@/shared/hooks/useCompactHeaderLinks', () => ({
+  useCompactHeaderLinks: () => header.compactLinks,
 }));
 
 const qualifyingCutout = {
@@ -64,6 +70,7 @@ describe('DesignerHeader', () => {
   beforeEach(() => {
     resetAllStores();
     vi.clearAllMocks();
+    header.compactLinks = false;
     useDesignerStore.setState({
       params: DEFAULT_BIN_PARAMS,
       designName: 'Test Design',
@@ -93,6 +100,14 @@ describe('DesignerHeader', () => {
   it('renders desktop layout with support links', () => {
     render(<DesignerHeader isDesktop isMobile={false} nameEditor={createMockNameEditor()} />);
     expect(screen.getByLabelText('Open settings')).toBeInTheDocument();
+  });
+
+  it('folds the support links into the More links menu on a narrow desktop, keeping Ko-fi', () => {
+    header.compactLinks = true;
+    render(<DesignerHeader isDesktop isMobile={false} nameEditor={createMockNameEditor()} />);
+    expect(screen.queryByLabelText('Open settings')).toBeNull();
+    expect(screen.getByRole('button', { name: 'More links' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Support me on Ko-fi' })).toBeInTheDocument();
   });
 
   it('renders design name on desktop', () => {
@@ -163,6 +178,23 @@ describe('DesignerHeader', () => {
       expect(screen.queryByLabelText(PUBLISH_LABEL)).toBeNull();
       expect(screen.queryByLabelText('Version history')).toBeNull();
       expect(screen.queryByTestId('language-selector')).toBeNull();
+    });
+
+    it('lets Redo give way to Ask AI on the narrowest phones', () => {
+      render(
+        <DesignerHeader
+          isDesktop={false}
+          isMobile
+          nameEditor={createMockNameEditor()}
+          AskAiButton={() => <button type="button">Ask AI</button>}
+        />
+      );
+      const redo = screen.getByLabelText(/Redo/);
+      expect(redo).toHaveClass(REDO_GIVES_WAY);
+      let row = redo.parentElement;
+      while (row && !row.classList.contains(PHONE_ACTIONS)) row = row.parentElement;
+      expect(row).toContainElement(screen.getByRole('button', { name: 'Ask AI' }));
+      expect(screen.getByLabelText(/Undo/)).not.toHaveClass(REDO_GIVES_WAY);
     });
 
     it('moves export, publish and version history into the phone menu', () => {

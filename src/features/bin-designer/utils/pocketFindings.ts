@@ -1,0 +1,125 @@
+import { CHECK_LIMITS } from '@/agent/contract';
+import type { CheckCode, CheckFinding } from '@/agent/contract';
+import { cutoutDepthShortfall } from '../components/panel/CutoutsSection/cutoutDepthShortfall';
+import { checkSpacing } from '../components/panel/CutoutsSection/cutoutSpacing';
+import { binBoard, offFloorIds } from '../components/panel/CutoutsSection/packIntoBin';
+import { checkPockets, type PrintIssueKind } from '../components/panel/CutoutsSection/pocketChecks';
+import type { BinParams, Cutout } from '../types';
+import { binDimensions, cutoutInterior } from './binDimensions';
+import { meshAssetOutlines } from '@/shared/generation/meshOutlines';
+
+const CODES: Readonly<Record<PrintIssueKind, CheckCode>> = {
+  merge: 'pocketsMeet',
+  thin: 'pocketThinWall',
+  wall: 'pocketInWall',
+  lip: 'pocketUnderLip',
+  floor: 'pocketThinFloor',
+  island: 'pocketThinIsland',
+};
+
+interface Found {
+  readonly code: CheckCode;
+  readonly ids: readonly string[];
+  /** Plastic left or the gap; a reach under the lip, into a neighbour or past the wall line; the depth a short cut misses. In mm. */
+  readonly mm: number | null;
+  /** A problem rather than a warning: the cuts meet, a cut breaks through the wall, or a pocket sits past the floor. */
+  readonly through: boolean;
+}
+
+const NAME_MAX = 48;
+
+const GROWS_WORSE: ReadonlySet<CheckCode> = new Set([
+  'pocketUnderLip',
+  'pocketCutShort',
+  'pocketsOverlap',
+  'pocketPastWall',
+]);
+
+const round = (mm: number): number => Math.round(mm * 100) / 100;
+
+/**
+ * The cutout editor's own pocket checks of a solid bin's floor, its keep-apart
+ * rule, the pockets that its board marks past the floor, and the cuts that the
+ * generator stops short, as the workspace counts them. The lid's cutouts stay out.
+ */
+export function pocketFindings(params: BinParams): CheckFinding[] {
+  if (!params.base.solid || params.cutouts.length === 0) return [];
+  const byId = new Map(params.cutouts.map((c) => [c.id, c]));
+  const board = binBoard(params);
+  const found: Found[] = checkPockets(params.cutouts, params, board).map((issue) => ({
+    code: CODES[issue.kind],
+    ids: issue.ids,
+    mm: issue.mm,
+    through: issue.mm <= 0 && (issue.kind === 'merge' || issue.kind === 'wall'),
+  }));
+  // The gap is the reader's own rule, so a pair inside it is a warning, never a problem.
+  for (const issue of checkSpacing(params.cutouts, params, board)) {
+    const wall = issue.kind === 'apartWall';
+    // Below zero, the gap is how far the outline reaches into its neighbour or past the wall line.
+    const gap = round(issue.mm);
+    const code =
+      gap < 0
+        ? wall
+          ? 'pocketPastWall'
+          : 'pocketsOverlap'
+        : wall
+          ? 'pocketNearWall'
+          : 'pocketsTooClose';
+    found.push({ code, ids: issue.ids, mm: Math.abs(gap), through: false });
+  }
+  // The checks read a model's pocket from its outline, which a ref keeps in its mesh file.
+  for (const c of params.cutouts) {
+    if (c.hidden === true || c.shape !== 'mesh') continue;
+    const asset = c.meshId === undefined ? undefined : params.meshAssets?.[c.meshId];
+    // An inline model can be kept with no outline: that gives the checks nothing either.
+    const rings = meshAssetOutlines(asset);
+    if (rings === undefined || !rings.some((ring) => ring.length >= 3)) {
+      found.push({ code: 'pocketsUnchecked', ids: [c.id], mm: null, through: false });
+    }
+  }
+  for (const id of offFloorIds(params)) {
+    found.push({ code: 'pocketOffFloor', ids: [id], mm: null, through: true });
+  }
+  const { innerW, innerD } = cutoutInterior(params);
+  const fill = Math.max(0, binDimensions(params).wallHeight - params.cutoutConfig.topOffset);
+  for (const c of params.cutouts) {
+    if (c.hidden === true) continue;
+    const short = cutoutDepthShortfall(c, innerW, innerD, fill);
+    if (short) {
+      found.push({
+        code: 'pocketCutShort',
+        ids: [c.id],
+        mm: short.requested - short.achievable,
+        through: false,
+      });
+    }
+  }
+  const codes = [...new Set(found.map((f) => f.code))];
+  return codes.map((code): CheckFinding => {
+    const of = found.filter((f) => f.code === code);
+    const measured = of.flatMap((f) => (f.mm === null ? [] : [f.mm]));
+    // A reach and a missed depth grow worse as they grow; the plastic left shrinks.
+    const worst =
+      measured.length === 0
+        ? undefined
+        : GROWS_WORSE.has(code)
+          ? Math.max(...measured)
+          : Math.min(...measured);
+    // A pair check names two pockets, so the count is the pockets, as the names list them.
+    const ids = [...new Set(of.flatMap((f) => f.ids))];
+    const names = ids.slice(0, CHECK_LIMITS.NAMES).map((id) => nameOf(byId.get(id), id));
+    return {
+      code,
+      severity: of.some((f) => f.through) ? 'problem' : 'warning',
+      count: ids.length,
+      ...(worst === undefined ? {} : { mm: round(Math.max(0, worst)) }),
+      names,
+    };
+  });
+}
+
+/** A pocket's label, or its id from read_my_cutouts, so the model can name it in a change. */
+function nameOf(cutout: Cutout | undefined, id: string): string {
+  const label = cutout?.label.trim() ?? '';
+  return (label === '' ? id : label).slice(0, NAME_MAX);
+}

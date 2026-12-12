@@ -1,0 +1,249 @@
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import type { PullSummary, Review } from './gate.core.ts';
+import { intakeSource } from './intake.core.ts';
+import {
+  LABEL,
+  parseDependsOn,
+  type FactoryConfig,
+  type IssueDetail,
+  type IssueSummary,
+  type ThreadComment,
+} from './queue.core.ts';
+import { TIMER_WORKFLOW, parseTimer, planWake, timerAt, type Timer } from './wake.core.ts';
+
+export function env(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set`);
+  return value;
+}
+
+export const repo = (): string => env('GITHUB_REPOSITORY');
+export const runUrl = (): string =>
+  `${env('GITHUB_SERVER_URL')}/${repo()}/actions/runs/${env('GITHUB_RUN_ID')}`;
+
+export function parseJson(text: string, source: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch (error) {
+    throw new Error(`${source} did not return valid JSON`, { cause: error });
+  }
+}
+
+export function gh(args: readonly string[]): string {
+  return execFileSync('gh', args, {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'inherit'],
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+
+export function git(args: readonly string[]): string {
+  return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+}
+
+/** gh prints one JSON value per line with this jq filter, across every page. */
+export function ghLines<T>(path: string, filter: string): T[] {
+  return gh(['api', '--paginate', path, '--jq', `${filter} | tojson`])
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => parseJson(line, `gh api ${path}`) as T);
+}
+
+export function ghJson(args: readonly string[]): unknown {
+  return parseJson(gh(['api', ...args]), `gh api ${args.join(' ')}`);
+}
+
+export function readIfExists(path: string): string | null {
+  return existsSync(path) ? readFileSync(path, 'utf8') : null;
+}
+
+export function note(line: string): void {
+  process.stdout.write(`${line}\n`);
+  const file = process.env.GITHUB_STEP_SUMMARY;
+  if (file) appendFileSync(file, `${line}\n\n`);
+}
+
+export function addLabels(issue: number, labels: readonly string[]): void {
+  if (labels.length === 0) return;
+  gh([
+    'api',
+    '-X',
+    'POST',
+    `repos/${repo()}/issues/${issue}/labels`,
+    ...labels.flatMap((l) => ['-f', `labels[]=${l}`]),
+  ]);
+}
+
+export function removeLabel(issue: number, label: string): void {
+  const path = `repos/${repo()}/issues/${issue}/labels/${encodeURIComponent(label)}`;
+  try {
+    execFileSync('gh', ['api', '-X', 'DELETE', path], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch (error) {
+    if (!((error as { stderr?: string }).stderr ?? '').includes('HTTP 404')) throw error;
+  }
+}
+
+export function postComment(issue: number, body: string): void {
+  gh(['api', '-X', 'POST', `repos/${repo()}/issues/${issue}/comments`, '-f', `body=${body}`]);
+}
+
+export function labeledTimes(issue: number, label: string): string[] {
+  return ghLines<string>(
+    `repos/${repo()}/issues/${issue}/events?per_page=100`,
+    `.[] | select(.event == "labeled" and .label.name == ${JSON.stringify(label)}) | .created_at`
+  );
+}
+
+export function listReviews(pr: number): Review[] {
+  return ghLines<Review>(
+    `repos/${repo()}/pulls/${pr}/reviews?per_page=100`,
+    '.[] | {id, author: (.user.login // ""), state, commitId: (.commit_id // ""), submittedAt: (.submitted_at // "")}'
+  );
+}
+
+export interface PullDetail extends PullSummary {
+  readonly state: string;
+  readonly nodeId: string;
+  /** null until GitHub computes it. */
+  readonly mergeable: boolean | null;
+}
+
+export function fetchPull(pr: number): PullDetail {
+  return ghJson([
+    `repos/${repo()}/pulls/${pr}`,
+    '--jq',
+    '{number, state, mergeable, nodeId: .node_id, author: .user.login, headRef: .head.ref, headSha: .head.sha, headRepo: (.head.repo.full_name // null), labels: [.labels[].name]}',
+  ]) as PullDetail;
+}
+
+interface RestIssue {
+  readonly number: number;
+  readonly title: string;
+  readonly body: string | null;
+  readonly html_url: string;
+  readonly user: { readonly login: string };
+  readonly labels: readonly { readonly name: string }[];
+  readonly created_at: string;
+  readonly state: string;
+  readonly pull_request?: unknown;
+}
+
+interface RestComment {
+  readonly user: { readonly login: string };
+  readonly body: string | null;
+  readonly created_at: string;
+}
+
+function toSummary(issue: RestIssue, bot: string): IssueSummary {
+  return {
+    number: issue.number,
+    author: issue.user.login,
+    labels: issue.labels.map((l) => l.name),
+    createdAt: issue.created_at,
+    state: issue.state === 'closed' ? 'closed' : 'open',
+    isPullRequest: issue.pull_request !== undefined,
+    intakeSource: intakeSource(issue.user.login, issue.body ?? '', bot),
+    dependsOn: parseDependsOn(issue.body ?? ''),
+  };
+}
+
+export function renderMarkdown(text: string): string {
+  return gh([
+    'api',
+    '-X',
+    'POST',
+    'markdown',
+    '-f',
+    `text=${text}`,
+    '-f',
+    'mode=gfm',
+    '-f',
+    `context=${repo()}`,
+  ]);
+}
+
+export function listIssues(
+  config: FactoryConfig,
+  label?: string,
+  state: 'open' | 'closed' = 'open'
+): IssueSummary[] {
+  const filter = label === undefined ? '' : `&labels=${encodeURIComponent(label)}`;
+  return ghLines<RestIssue>(
+    `repos/${repo()}/issues?state=${state}&per_page=100${filter}`,
+    '.[]'
+  ).map((issue) => toSummary(issue, config.bot));
+}
+
+export interface PullState extends PullSummary {
+  readonly merged: boolean;
+}
+
+/**
+ * Open PRs come from every page. Closed PRs come from the first page only, the
+ * 100 updated last, because the repository has thousands.
+ */
+export function listPulls(state: 'open' | 'closed'): PullState[] {
+  const path = `repos/${repo()}/pulls?state=${state}&sort=updated&direction=desc&per_page=100`;
+  const fields =
+    '{number, author: .user.login, headRef: .head.ref, headSha: .head.sha, headRepo: (.head.repo.full_name // null), labels: [.labels[].name], merged: (.merged_at != null)}';
+  return state === 'open'
+    ? ghLines<PullState>(path, `.[] | ${fields}`)
+    : (ghJson([path, '--jq', `[.[] | ${fields}]`]) as PullState[]);
+}
+
+export function listComments(issue: number, since?: string): ThreadComment[] {
+  const after = since === undefined ? '' : `&since=${encodeURIComponent(since)}`;
+  return ghLines<RestComment>(
+    `repos/${repo()}/issues/${issue}/comments?per_page=100${after}`,
+    '.[]'
+  ).map((c) => ({ author: c.user.login, body: c.body ?? '', createdAt: c.created_at }));
+}
+
+export function fetchDetail(issue: number, config: FactoryConfig): IssueDetail {
+  const raw = parseJson(
+    gh(['api', `repos/${repo()}/issues/${issue}`]),
+    'gh api issues'
+  ) as RestIssue;
+  return {
+    ...toSummary(raw, config.bot),
+    title: raw.title,
+    body: raw.body ?? '',
+    url: raw.html_url,
+    comments: listComments(issue),
+  };
+}
+
+function activeTimers(): Timer[] {
+  return ['queued', 'in_progress'].flatMap((status) =>
+    ghLines<{ id: number; title: string }>(
+      `repos/${repo()}/actions/workflows/${TIMER_WORKFLOW}/runs?status=${status}&per_page=100`,
+      '.workflow_runs[] | {id, title: .display_title}'
+    ).flatMap((run) => parseTimer(run.id, run.title) ?? [])
+  );
+}
+
+export function scheduleWake(workflow: string, wantAt: number | null): void {
+  const plan = planWake(activeTimers(), workflow, wantAt, new Date());
+  if (plan.kind === 'keep') return;
+  const at = timerAt(plan.at);
+  gh(['workflow', 'run', TIMER_WORKFLOW, '-f', `workflow=${workflow}`, '-f', `at=${at}`]);
+  note(`${workflow} runs again at ${at}.`);
+  for (const id of plan.cancel) {
+    try {
+      gh(['api', '-X', 'POST', `repos/${repo()}/actions/runs/${id}/cancel`]);
+    } catch {
+      // The timer finished between the list and the cancel.
+    }
+  }
+}
+
+export function lastReportAt(): string | null {
+  const latest = ghJson([
+    `repos/${repo()}/issues?labels=${encodeURIComponent(LABEL.report)}&state=all&per_page=1`,
+  ]) as readonly { created_at: string }[];
+  return latest[0]?.created_at ?? null;
+}

@@ -1,10 +1,12 @@
 import {
   DESIGN_READER_TOOL_NAMES,
+  PROPOSE_APPEARANCE_CHANGES,
   PROPOSE_BASEPLATE_CHANGES,
   PROPOSE_CHANGES,
   PROPOSE_CUTOUT_CHANGES,
   PROPOSE_DESIGN_CHANGES,
   READER_TOOL_NAMES,
+  READ_PHOTO_OUTLINES,
   formatMyDesigns,
   formatMyLayouts,
   formatMySettings,
@@ -12,12 +14,15 @@ import {
   formatReadMyCutouts,
   formatReadMyDesign,
   formatReadMyLayout,
+  proposeChangesInput,
+  readPhotoOutlinesInput,
 } from '@/agent/contract';
 import type {
   DesignReaderToolName,
   MyDesignsData,
   MyLayoutsData,
   MySettingsData,
+  ProposeAppearanceChangesData,
   ProposeBaseplateChangesData,
   ProposeChangesData,
   ProposeCutoutChangesData,
@@ -28,16 +33,17 @@ import type {
   ReadMyLayoutData,
   ReaderToolName,
 } from '@/agent/contract';
-import type { BrowserCall, PreparedCall } from '@/agent/client/session';
+import type { AskPhoto, BrowserCall, Exchange, PreparedCall } from '@/agent/client/session';
 import { SEVERAL_SETS, appliedChanges, prepareChanges } from '@/agent/reader/changes';
 import type { OpenLayout } from '@/agent/reader/changes';
 import { runDesignReaderTool } from '@/agent/reader/designs';
 import { SEVERAL_BASEPLATE_SETS, prepareBaseplateCall } from './baseplateCalls';
+import { prepareAppearanceCall } from './appearanceCalls';
 import type { DesignCallData } from './designCalls';
 import type { DesignReaderSource, OpenDesign } from '@/agent/reader/designs';
 import { runReaderTool } from '@/agent/reader/readers';
 import type { ReaderSource } from '@/agent/reader/readers';
-import { isRealLayoutId } from '@/core/constants';
+import { SHARED_PREVIEW_ID, isRealLayoutId } from '@/core/constants';
 import { designId } from '@/core/types';
 import { err, getUserMessage, isOk, ok, storageUnavailable } from '@/core/result';
 import type { Result } from '@/core/result';
@@ -46,6 +52,8 @@ import { getDesignStorePort } from '@/core/storage/designStorePort';
 import { useLayoutStore, useLibraryStore } from '@/core/store';
 import type { Mutations } from '@/shared/contexts';
 import type { TFunction } from '@/i18n';
+import type { AskAiMode } from './askAiMode';
+import type { DesignNames } from './changePreview';
 
 /** The layout that the editor shows, which a change set must name. */
 export function openLayout(): OpenLayout | null {
@@ -65,6 +73,10 @@ const source: ReaderSource = {
   openId: () => {
     const id = useLayoutStore.getState().activeLayoutId;
     return isRealLayoutId(id) ? id : null;
+  },
+  preview: () => {
+    const { activeLayoutId, layout } = useLayoutStore.getState();
+    return activeLayoutId === SHARED_PREVIEW_ID ? layout : null;
   },
 };
 
@@ -119,8 +131,9 @@ function readTitle(
     return t('askAi.read.layouts', { count: (data as MyLayoutsData).total });
   }
   if (name === 'read_my_layout') {
-    const layout = (data as ReadMyLayoutData).layout;
-    return layout ? t('askAi.read.layout', { name: layout.name }) : t('askAi.read.noLayout');
+    const { layout, preview } = data as ReadMyLayoutData;
+    if (layout === null) return t('askAi.read.noLayout');
+    return t(preview ? 'askAi.read.preview' : 'askAi.read.layout', { name: layout.name });
   }
   return t('askAi.read.settings');
 }
@@ -140,6 +153,25 @@ function readPreview(name: ReaderToolName | DesignReaderToolName, data: unknown)
 export interface ChangeCallData {
   readonly input: unknown;
   readonly layoutId: string | null;
+  /** The name of each design that the set links a bin to, as the card shows it. */
+  readonly designs?: DesignNames;
+}
+
+/** The names of the designs that a set links bins to. A set with no link reads no design. */
+async function linkedNames(input: unknown): Promise<DesignNames | undefined> {
+  const parsed = proposeChangesInput.safeParse(input);
+  if (!parsed.success) return undefined;
+  const ids = new Set(
+    parsed.data.ops.flatMap((op) =>
+      op.op === 'updateBin' && typeof op.set.design === 'string' ? [op.set.design] : []
+    )
+  );
+  if (ids.size === 0) return undefined;
+  const listed = await getDesignStorePort()?.listDesignSummaries({ thumbnails: false });
+  if (listed === undefined || !isOk(listed)) return undefined;
+  return Object.fromEntries(
+    listed.value.filter((design) => ids.has(design.id)).map((design) => [design.id, design.name])
+  );
 }
 
 const summaryOf = (input: unknown): string => {
@@ -169,11 +201,56 @@ function designElsewhere(call: BrowserCall): PreparedCall {
   };
 }
 
+/** The tool of a change that needs nothing open there: a layout or a baseplate change, and a new design. */
+function toolOfChange(call: BrowserCall): AskAiMode | null {
+  if (call.name === PROPOSE_CHANGES) return 'layout';
+  if (call.name === PROPOSE_BASEPLATE_CHANGES) return 'baseplate';
+  const target = (call.input as { target?: unknown } | null)?.target;
+  return call.name === PROPOSE_DESIGN_CHANGES && target === 'new' ? 'designer' : null;
+}
+
+const CHANGES: ReadonlySet<string> = new Set([
+  PROPOSE_CHANGES,
+  PROPOSE_APPEARANCE_CHANGES,
+  PROPOSE_BASEPLATE_CHANGES,
+  PROPOSE_DESIGN_CHANGES,
+  PROPOSE_CUTOUT_CHANGES,
+]);
+
+/**
+ * The tool that the app opens to show the change of a request. Null for a
+ * request with no change, and for one with several: the app refuses those, so
+ * it has no card to show. Null also for a change to the open design, which
+ * names no design: the reader opens it, so the change is for the design they
+ * mean.
+ */
+export function toolToOpen(calls: readonly BrowserCall[]): AskAiMode | null {
+  const changes = calls.filter((call) => CHANGES.has(call.name));
+  return changes.length === 1 ? toolOfChange(changes[0]) : null;
+}
+
+export const newestPhoto = (exchanges: readonly Exchange[]): AskPhoto | null =>
+  exchanges.findLast((exchange) => exchange.photo !== undefined)?.photo ?? null;
+
+async function preparePhotoRead(
+  call: BrowserCall,
+  photo: AskPhoto | null,
+  gone?: (photo: AskPhoto) => AbortSignal
+): Promise<PreparedCall | null> {
+  if (!readPhotoOutlinesInput.safeParse(call.input).success) return null;
+  const { readPhotoOutlines } = await import('./photoTrace');
+  const data = await readPhotoOutlines(photo, photo === null ? undefined : gone?.(photo));
+  // The reader sent the photo to Ask AI, so its trace goes with no second question and no card.
+  return { id: call.id, title: '', preview: null, data, unavailable: false, settled: data };
+}
+
 async function prepareCall(
   call: BrowserCall,
   t: TFunction,
   openDesign: () => OpenDesign | null,
-  prepareChange?: (call: BrowserCall) => Promise<PreparedCall | null>
+  prepareChange?: (call: BrowserCall) => Promise<PreparedCall | null>,
+  photo: () => AskPhoto | null = () => null,
+  gone?: (photo: AskPhoto) => AbortSignal
 ): Promise<PreparedCall> {
   const unavailable: PreparedCall = {
     id: call.id,
@@ -183,6 +260,7 @@ async function prepareCall(
     unavailable: true,
   };
   if (call.name === PROPOSE_BASEPLATE_CHANGES) return prepareBaseplateCall(call);
+  if (call.name === PROPOSE_APPEARANCE_CHANGES) return prepareAppearanceCall(call);
   if (call.name === PROPOSE_DESIGN_CHANGES || call.name === PROPOSE_CUTOUT_CHANGES) {
     try {
       return (await prepareChange?.(call)) ?? designElsewhere(call);
@@ -191,8 +269,13 @@ async function prepareCall(
     }
   }
   if (call.name === PROPOSE_CHANGES) {
+    const designs = await linkedNames(call.input).catch(() => undefined);
     const open = openLayout();
-    const data: ChangeCallData = { input: call.input, layoutId: open?.id ?? null };
+    const data: ChangeCallData = {
+      input: call.input,
+      layoutId: open?.id ?? null,
+      ...(designs === undefined ? {} : { designs }),
+    };
     const change = { ...unavailable, kind: 'change' as const, title: summaryOf(call.input), data };
     const prepared = prepareChanges(open, call.input);
     if (prepared.kind === 'unavailable') return change;
@@ -200,6 +283,9 @@ async function prepareCall(
     if (prepared.kind === 'refused')
       return { ...change, unavailable: false, settled: prepared.data };
     return { ...change, unavailable: false };
+  }
+  if (call.name === READ_PHOTO_OUTLINES) {
+    return (await preparePhotoRead(call, photo(), gone).catch(() => null)) ?? unavailable;
   }
   const name = call.name;
   if (!isReaderTool(name) && !isDesignReaderTool(name)) return unavailable;
@@ -224,12 +310,15 @@ export function prepareCalls(
   calls: readonly BrowserCall[],
   t: TFunction,
   openDesign: () => OpenDesign | null = () => null,
-  prepareChange?: (call: BrowserCall) => Promise<PreparedCall | null>
+  prepareChange?: (call: BrowserCall) => Promise<PreparedCall | null>,
+  photo?: () => AskPhoto | null,
+  gone?: (photo: AskPhoto) => AbortSignal
 ): Promise<PreparedCall[]> {
   // One card applies one set, in one tool, with one Apply; anything more goes back to the model at once.
   const count = (name: string): number => calls.filter((call) => call.name === name).length;
   const kinds = [
     PROPOSE_CHANGES,
+    PROPOSE_APPEARANCE_CHANGES,
     PROPOSE_BASEPLATE_CHANGES,
     PROPOSE_DESIGN_CHANGES,
     PROPOSE_CUTOUT_CHANGES,
@@ -237,6 +326,7 @@ export function prepareCalls(
   const mixed = kinds.length > 1;
   const refusals: Readonly<Record<string, readonly [unknown, unknown]>> = {
     [PROPOSE_CHANGES]: [MIXED_LAYOUT_SETS, SEVERAL_SETS],
+    [PROPOSE_APPEARANCE_CHANGES]: [MIXED_APPEARANCE_SETS, SEVERAL_APPEARANCE_SETS],
     [PROPOSE_BASEPLATE_CHANGES]: [MIXED_BASEPLATE_SETS, SEVERAL_BASEPLATE_SETS],
     [PROPOSE_DESIGN_CHANGES]: [MIXED_DESIGN_SETS, SEVERAL_DESIGN_SETS],
     [PROPOSE_CUTOUT_CHANGES]: [MIXED_CUTOUT_SETS, SEVERAL_CUTOUT_SETS],
@@ -258,7 +348,7 @@ export function prepareCalls(
             unavailable: false,
             settled: several[call.name],
           })
-        : prepareCall(call, t, openDesign, prepareChange)
+        : prepareCall(call, t, openDesign, prepareChange, photo, gone)
     )
   );
 }
@@ -277,6 +367,17 @@ const MIXED_DESIGN_SETS: ProposeDesignChangesData = {
   outcome: 'refused',
   path: null,
   reason: MIXED,
+};
+const MIXED_APPEARANCE_SETS: ProposeAppearanceChangesData = {
+  outcome: 'refused',
+  path: null,
+  reason:
+    'Appearance changes take a card of their own, with no layout, baseplate or design change in the same request. Propose one of them now, and the other in a later answer.',
+};
+const SEVERAL_APPEARANCE_SETS: ProposeAppearanceChangesData = {
+  outcome: 'refused',
+  path: null,
+  reason: 'The app takes one set of appearance changes at a time. Put every change in one call.',
 };
 const SEVERAL_DESIGN_SETS: ProposeDesignChangesData = {
   outcome: 'refused',

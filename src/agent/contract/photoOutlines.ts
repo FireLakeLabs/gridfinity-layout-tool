@@ -1,0 +1,214 @@
+import { z } from 'zod';
+import { SCAN_TRACE_REF_PART } from './photoScanRef';
+
+export const READ_PHOTO_OUTLINES = 'read_photo_outlines';
+
+export const PHOTO_OUTLINE_LIMITS = {
+  TOOLS: 12,
+  FOUND: 1000,
+  SIZE_MM: 10_000,
+  HOLES: 64,
+  EDGE_PX: 8192,
+} as const;
+
+export const readPhotoOutlinesInput = z.object({}).strict();
+
+const PHOTO_KEY = /^[0-9a-f]{6}$/;
+// Ask AI names the outlines of a photo in the chat by its key; a scan of the MCP server by its id and the photo.
+export const PHOTO_TRACE_REF = new RegExp(`^(?:[0-9a-f]{6}|${SCAN_TRACE_REF_PART})\\.t\\d{1,2}$`);
+
+export const PHOTO_SCALES = ['paper', 'card', 'sheet', 'baseplate', 'strip', 'ruler'] as const;
+
+const percent = z.number().min(0).max(100);
+const box = z
+  .tuple([percent, percent, percent, percent])
+  .describe('Left, top, right and bottom, in percent of the photo.');
+const mm = z.number().min(0).max(PHOTO_OUTLINE_LIMITS.SIZE_MM);
+const edge = z.number().int().min(1).max(PHOTO_OUTLINE_LIMITS.EDGE_PX);
+// The long side of a turned outline can be the diagonal of the photo.
+const px = z
+  .number()
+  .int()
+  .min(0)
+  .max(2 * PHOTO_OUTLINE_LIMITS.EDGE_PX);
+
+const scale = z
+  .object({
+    kind: z.enum(PHOTO_SCALES),
+    box: box.optional().describe('Where the card or the paper lies in the photo.'),
+    paperMm: z.tuple([mm, mm]).optional().describe('The long and the short side of the paper.'),
+  })
+  .strict();
+
+const tool = z
+  .object({
+    id: z.string().regex(/^t\d{1,2}$/),
+    longPx: px,
+    shortPx: px,
+    longMm: mm.optional(),
+    shortMm: mm.optional(),
+    box,
+    holes: z.number().int().min(0).max(PHOTO_OUTLINE_LIMITS.HOLES),
+    cutAtSheet: z.literal(true).optional(),
+  })
+  .strict()
+  .refine((one) => (one.longMm === undefined) === (one.shortMm === undefined));
+
+const photo = z
+  .object({
+    widthPx: edge,
+    heightPx: edge,
+    // A page that kept the outlines sends the key that names them. An older page sends none.
+    key: z.string().regex(PHOTO_KEY).optional(),
+    scale: scale.nullable(),
+    tools: z.array(tool).min(1).max(PHOTO_OUTLINE_LIMITS.TOOLS),
+    found: z.number().int().min(1).max(PHOTO_OUTLINE_LIMITS.FOUND),
+  })
+  .strict()
+  .refine((data) => data.found >= data.tools.length)
+  .refine((data) =>
+    data.tools.every((one) => (one.longMm === undefined) === (data.scale === null))
+  );
+
+export const readPhotoOutlinesData = z
+  .object({
+    photo: photo.nullable(),
+    missing: z.enum(['noPhoto', 'noTool', 'failed']).optional(),
+    // The GPU trace server of the app, where it is on. A page with no such server sends none.
+    server: z.enum(['used', 'failed', 'noTool', 'unasked']).optional(),
+    // The trace is the reader's own scan, as they left it in the scan review.
+    reviewed: z.literal(true).optional(),
+  })
+  .strict()
+  .refine((data) => (data.photo === null) === (data.missing !== undefined));
+export type ReadPhotoOutlinesData = z.infer<typeof readPhotoOutlinesData>;
+export type PhotoTool = z.infer<typeof tool>;
+export type PhotoScale = z.infer<typeof scale>;
+
+const UNSEEN = 'The reader does not see it, so give the sizes that matter in your answer.';
+const FRAME = `A trace of the reader's own photo, which the app made on their device. ${UNSEEN}`;
+const SERVER_FRAME = `A trace of the reader's own photo, which the GPU server of the app made from the photo at its full size, as the reader's setting allows. ${UNSEEN}`;
+
+const REVIEWED_FRAME = `The trace of the reader's own scan of this photo, as the reader left it in the scan review of the app. The reader can have taken outlines out there, so the photo can show things that this list leaves out on purpose. ${UNSEEN}`;
+
+const SETTING = 'Sharper tool outlines, in Settings, Privacy';
+
+function frameOf({ reviewed, server }: ReadPhotoOutlinesData): string {
+  if (reviewed) return REVIEWED_FRAME;
+  return server === 'used' ? SERVER_FRAME : FRAME;
+}
+
+function serverLine({ server, photo: traced }: ReadPhotoOutlinesData): string[] {
+  switch (server) {
+    case 'failed':
+      return [
+        `The reader's setting (${SETTING}) allows the GPU server of the app, which draws sharper outlines, but the server gave no trace now. So this is the trace of the device. For a sharper one, the reader can send the photo again later.`,
+      ];
+    case 'noTool':
+      return [
+        traced === null
+          ? 'The GPU server of the app looked at the photo too, and it found no tool.'
+          : 'The GPU server of the app looked at the photo too and found no tool, so each outline here is in doubt.',
+      ];
+    case 'unasked':
+      return [
+        `The GPU server of the app draws sharper outlines, and it finds tools that this trace misses. It is off for this reader. Tell the reader about it when the app found no tool or an outline is in doubt: with ${SETTING}, set to Always, the app sends each tool photo to that server, which keeps no copy. After that, a new read of this photo uses the server.`,
+      ];
+    default:
+      return [];
+  }
+}
+
+const MISSING: Record<NonNullable<ReadPhotoOutlinesData['missing']>, string> = {
+  noPhoto:
+    'This page holds no photo of this chat, for example after a reload. Ask the reader to send the photo again.',
+  noTool:
+    'The app found no tool in the photo. A plain background that contrasts with the tool, even light and a view from straight above help. Ask the reader for the sizes, or for another photo.',
+  failed:
+    'The app could not trace the photo in this browser. Ask the reader for the sizes of the tool.',
+};
+
+const NO_SCALE_WAY = 'ask the reader for the real length of one tool, and scale the px sizes by it';
+const RULER_WAY =
+  'A ruler or a tape measure in the photo gives no scale that the app reads. Take no scale from its outlines: the trace often cuts it into pieces, and a ruler is longer than its marks. Trace a photo in the cutout editor reads it: Draw a ruler marks a known length on it, and the Ask AI button there sends the scan with that scale (read_page /cutouts/photo-trace).';
+
+const place = ([left, top, right, bottom]: readonly number[]): string =>
+  `left ${Math.round(left)}%, top ${Math.round(top)}%, right ${Math.round(right)}%, bottom ${Math.round(bottom)}%`;
+const at = (found: PhotoScale): string => (found.box ? `, at ${place(found.box)}` : '');
+const tenth = (value: number): string => String(Math.round(value * 10) / 10);
+
+// A find this wide or this tall, in percent of the photo, is the surface under the tools more often than a tool or a card.
+const WIDE_SPAN = 80;
+const spans = ([left, top, right, bottom]: readonly number[]): [number, number] => [
+  right - left,
+  bottom - top,
+];
+
+function scaleLine(found: PhotoScale): string {
+  switch (found.kind) {
+    case 'paper': {
+      const read = found.paperMm
+        ? `, which the app read as ${tenth(found.paperMm[0])} x ${tenth(found.paperMm[1])} mm`
+        : '';
+      return `The mm sizes use the sheet of paper under the tools${at(found)}${read}. If the sheet has another size, the mm sizes are wrong by that ratio.`;
+    }
+    case 'card': {
+      const wide = found.box !== undefined && spans(found.box).some((side) => side >= WIDE_SPAN);
+      const doubt = wide
+        ? ' That place spans almost all of the photo, which a card next to tools does not, so it is probably a wrong find.'
+        : '';
+      return `The mm sizes use a bank card that the app found in the photo${at(found)}.${doubt} Look at that place. If it shows no bank card, the mm sizes are wrong: ${NO_SCALE_WAY}.`;
+    }
+    case 'sheet':
+      return 'The mm sizes use the calibration sheet in the photo.';
+    case 'baseplate':
+      return 'The mm sizes use the baseplate grid in the photo.';
+    case 'strip':
+      return 'The mm sizes use the measuring strip in the photo.';
+    case 'ruler':
+      return 'The mm sizes use a length that the reader marked in the photo.';
+  }
+}
+
+function toolLine(found: PhotoTool): string {
+  const pixels = `${found.longPx} x ${found.shortPx} px`;
+  const sides =
+    found.longMm === undefined || found.shortMm === undefined
+      ? pixels
+      : `${tenth(found.longMm)} x ${tenth(found.shortMm)} mm (${pixels})`;
+  const background = spans(found.box).every((side) => side >= WIDE_SPAN)
+    ? ' It covers almost all of the photo, so it is probably the surface under the tools and not a tool.'
+    : '';
+  const holes = found.holes > 0 ? ` ${found.holes} ${found.holes === 1 ? 'hole' : 'holes'}.` : '';
+  const cut = found.cutAtSheet
+    ? ' It runs past the edge of the paper, so the outline stops there and the size is too small.'
+    : '';
+  return `- ${found.id}: ${sides}. In the photo: ${place(found.box)}.${background}${holes}${cut}`;
+}
+
+function pocketLine(key: string, scaled: boolean): string {
+  const length = scaled
+    ? 'Give lengthMm, the real length of the long side in mm, only when the reader measured the tool or the scale is wrong.'
+    : 'These outlines have no scale, so also give lengthMm, the real length of the long side of the tool in mm.';
+  return `To cut a pocket with the outline of a tool, give propose_cutout_changes a new pocket of shape path with trace "${key}.<id>", such as "${key}.t1". The pocket takes the outer outline, turned so that its long side lies along x. It starts with the fit that the editor gives a scanned outline: a small clearance around the tool and an entry chamfer. Give clearance or chamferWidth only when the reader wants another fit. ${length} read_my_cutouts gives the size of the floor. When the floor is too small for the pocket, propose_design_changes can make the bin bigger and add the pocket in its pockets list, in one call.`;
+}
+
+export function formatReadPhotoOutlines(data: ReadPhotoOutlinesData): string {
+  const frame = frameOf(data);
+  if (data.photo === null) {
+    return [frame, MISSING[data.missing ?? 'failed'], ...serverLine(data)].join('\n');
+  }
+  const { scale: found, tools, found: count, widthPx, heightPx, key } = data.photo;
+  const shown = tools.length < count ? ` (the ${tools.length} largest)` : '';
+  return [
+    frame,
+    ...serverLine(data),
+    found === null
+      ? `The photo shows nothing that gives a scale, so the sizes are in pixels of the photo as traced (${widthPx} x ${heightPx} px). To get mm, ${NO_SCALE_WAY}. That holds for a photo from straight above. A sheet of paper under the tools gives the scale in a new photo. ${RULER_WAY}`
+      : scaleLine(found),
+    `${count} ${count === 1 ? 'outline' : 'outlines'}${shown}, each with the long and the short side of the tool as it lies:`,
+    ...tools.map(toolLine),
+    'Match each outline to a tool that you see in the photo, by its place. An outline that covers only a part of a tool, or its shadow, or the surface, is a wrong trace: say so, and do not size a pocket from it. A thick tool reads a little larger than it is, because the camera sees its sides. The sizes come from one photo, so tell the reader to check them against the real tool before a print. In the answer, name each outline id with its tool, such as "t1, the scraper": a later question does not see the photo.',
+    ...(key === undefined ? [] : [pocketLine(key, found !== null)]),
+  ].join('\n');
+}

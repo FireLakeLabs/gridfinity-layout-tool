@@ -1,0 +1,618 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PHOTO_OUTLINE_LIMITS, readPhotoOutlinesData } from '@/agent/contract';
+import { err, ok } from '@/core/result';
+import { traceAll } from '@/shared/scanReview/scanFlow';
+import { useServerTrace } from '@/shared/scanReview/serverTraceConsent';
+import { decodeImageToCanvas } from '@/shared/scanTrace';
+import type { Point, SceneReference, SceneShape, SceneTrace } from '@/shared/scanTrace';
+import { originalOf } from './askAiPhoto';
+import { keepPhotoOutlines, photoOutline, photoOutlinesRevision } from './photoOutlineStore';
+import { sharpened, wakeServer } from './photoServerTrace';
+import {
+  keepScanTrace,
+  outlinesOf,
+  photoKey,
+  pocketOutlines,
+  readPhotoOutlines,
+} from './photoTrace';
+
+vi.mock(import('./photoServerTrace'), () => ({ sharpened: vi.fn(), wakeServer: vi.fn() }));
+vi.mock(import('./askAiPhoto'), async (original) => ({
+  ...(await original()),
+  originalOf: vi.fn(),
+}));
+
+vi.mock(import('@/shared/scanReview/scanFlow'), async (original) => ({
+  ...(await original()),
+  traceAll: vi.fn(),
+}));
+vi.mock(import('@/shared/scanTrace'), async (original) => ({
+  ...(await original()),
+  decodeImageToCanvas: vi.fn(),
+  imageDataFromCanvas: vi.fn(),
+}));
+
+const FRAME = { width: 1000, height: 500 };
+const box = (x: number, y: number, w: number, h: number): Point[] => [
+  { x, y },
+  { x: x + w, y },
+  { x: x + w, y: y + h },
+  { x, y: y + h },
+];
+const PAPER_SHEET = {
+  corners: box(0, 0, 1000, 500) as [Point, Point, Point, Point],
+  widthMm: 297,
+  heightMm: 210,
+};
+const PAPER: SceneReference = { kind: 'paper', paper: PAPER_SHEET };
+/** A tool whose outline is `w` by `h` in the scene's unit, at a place in the picture. */
+const tool = (w: number, h: number, at: Point[] = box(100, 200, 400, 100)): SceneShape => ({
+  imagePoints: at,
+  outputPoints: box(0, 0, w, h),
+});
+const scene = (shapes: SceneShape[], reference: SceneReference | null = PAPER): SceneTrace => ({
+  shapes,
+  units: reference === null ? 'px' : 'mm',
+  card: null,
+  grid: null,
+  reference,
+});
+
+describe('outlinesOf', () => {
+  it('gives each tool its sides in mm and in pixels, and its place in percent of the photo', () => {
+    const data = outlinesOf(
+      scene([tool(160.24, 52.06), tool(20, 30, box(700, 50, 60, 40))]),
+      FRAME
+    );
+
+    expect(data).toEqual({
+      photo: {
+        widthPx: 1000,
+        heightPx: 500,
+        scale: { kind: 'paper', box: [0, 0, 100, 100], paperMm: [297, 210] },
+        tools: [
+          {
+            id: 't1',
+            longPx: 400,
+            shortPx: 100,
+            longMm: 160.2,
+            shortMm: 52.1,
+            box: [10, 40, 50, 60],
+            holes: 0,
+          },
+          {
+            id: 't2',
+            longPx: 60,
+            shortPx: 40,
+            longMm: 30,
+            shortMm: 20,
+            box: [70, 10, 76, 18],
+            holes: 0,
+          },
+        ],
+        found: 2,
+      },
+    });
+    expect(readPhotoOutlinesData.safeParse(data).success).toBe(true);
+  });
+
+  it('gives the sides in pixels alone when nothing in the photo gives a scale', () => {
+    const data = outlinesOf(scene([tool(812.4, 240.6, box(100, 100, 812.4, 240.6))], null), FRAME);
+
+    expect(data.photo?.scale).toBeNull();
+    expect(data.photo?.tools).toEqual([
+      { id: 't1', longPx: 812, shortPx: 241, box: [10, 20, 91.2, 68.1], holes: 0 },
+    ]);
+    expect(readPhotoOutlinesData.safeParse(data).success).toBe(true);
+  });
+
+  it('says where the bank card lies, and names a scale with no place by its kind alone', () => {
+    const corners = box(480, 100, 90, 60) as [Point, Point, Point, Point];
+    const card: SceneReference = { kind: 'card', card: { corners, fitness: 0.95 } };
+    const ruler: SceneReference = {
+      kind: 'ruler',
+      ruler: { a: { x: 0, y: 0 }, b: { x: 100, y: 0 }, lengthMm: 50 },
+    };
+
+    expect(outlinesOf(scene([tool(40, 10)], card), FRAME).photo?.scale).toEqual({
+      kind: 'card',
+      box: [48, 20, 57, 32],
+    });
+    expect(outlinesOf(scene([tool(40, 10)], ruler), FRAME).photo?.scale).toEqual({ kind: 'ruler' });
+  });
+
+  it('gives the paper its long side first, as the app read it', () => {
+    const upright: SceneReference = {
+      kind: 'paper',
+      paper: { ...PAPER_SHEET, widthMm: 215.9, heightMm: 279.4 },
+    };
+
+    expect(outlinesOf(scene([tool(40, 10)], upright), FRAME).photo?.scale).toMatchObject({
+      paperMm: [279.4, 215.9],
+    });
+  });
+
+  it('keeps the largest tools up to the limit, and says how many it found', () => {
+    const many = Array.from({ length: PHOTO_OUTLINE_LIMITS.TOOLS + 3 }, (_, index) =>
+      tool(100 - index, 10)
+    );
+
+    const data = outlinesOf(scene(many), FRAME);
+
+    expect(data.photo?.tools).toHaveLength(PHOTO_OUTLINE_LIMITS.TOOLS);
+    expect(data.photo?.tools.at(-1)).toMatchObject({ id: 't12', longMm: 89 });
+    expect(data.photo?.found).toBe(PHOTO_OUTLINE_LIMITS.TOOLS + 3);
+  });
+
+  it('counts the holes that are wide enough for a pocket, and marks an outline cut at the paper', () => {
+    const ring: SceneShape = {
+      ...tool(60, 60),
+      holes: [
+        { imagePoints: box(0, 0, 1, 1), outputPoints: box(10, 10, 30, 30) },
+        { imagePoints: box(0, 0, 1, 1), outputPoints: box(50, 50, 1, 1) },
+      ],
+      offSheet: true,
+    };
+
+    const [cut, whole] = outlinesOf(scene([ring, tool(40, 10)]), FRAME).photo?.tools ?? [];
+
+    expect(cut).toMatchObject({ holes: 1, cutAtSheet: true });
+    expect(whole).not.toHaveProperty('cutAtSheet');
+  });
+
+  it('holds each number in the bounds of the read', () => {
+    const data = outlinesOf(
+      scene([tool(PHOTO_OUTLINE_LIMITS.SIZE_MM * 3, 10, box(-50, -20, 2000, 900))]),
+      FRAME
+    );
+
+    expect(data.photo?.tools[0]).toMatchObject({
+      longMm: PHOTO_OUTLINE_LIMITS.SIZE_MM,
+      box: [0, 0, 100, 100],
+    });
+    expect(readPhotoOutlinesData.safeParse(data).success).toBe(true);
+  });
+
+  it('leaves out an outline with no area or of a few pixels, and finds no tool when each one is such', () => {
+    const flat = [
+      { x: 0, y: 0 },
+      { x: 5, y: 0 },
+    ];
+    const line: SceneShape = { imagePoints: box(0, 0, 10, 10), outputPoints: flat };
+    const dot: SceneShape = { imagePoints: flat, outputPoints: box(0, 0, 10, 10) };
+
+    const speck = tool(0.4, 0.1, box(210, 310, 7, 1));
+    const small = tool(3, 1, box(210, 310, 8, 2));
+
+    expect(outlinesOf(scene([line, dot, speck, tool(40, 10)]), FRAME).photo).toMatchObject({
+      tools: [{ id: 't1', longMm: 40 }],
+      found: 1,
+    });
+    expect(outlinesOf(scene([small]), FRAME).photo?.tools).toHaveLength(1);
+    expect(outlinesOf(scene([line]), FRAME)).toEqual({ photo: null, missing: 'noTool' });
+    expect(outlinesOf(scene([]), FRAME)).toEqual({ photo: null, missing: 'noTool' });
+  });
+
+  it('gives no sizes for a scene whose unit and scale disagree', () => {
+    const failed = { photo: null, missing: 'failed' };
+
+    expect(outlinesOf({ ...scene([tool(40, 10)], null), units: 'mm' }, FRAME)).toEqual(failed);
+    expect(outlinesOf({ ...scene([tool(40, 10)]), units: 'px' }, FRAME)).toEqual(failed);
+  });
+
+  it('gives no trace for a picture with no size', () => {
+    expect(outlinesOf(scene([tool(40, 10)]), { width: 0, height: 0 })).toEqual({
+      photo: null,
+      missing: 'failed',
+    });
+  });
+});
+
+describe('pocketOutlines', () => {
+  it('gives each tool of the read its outline, under the id of the read and in the unit of the scene', () => {
+    const outlines = pocketOutlines(scene([tool(160, 52), tool(20, 30, box(700, 50, 60, 40))]));
+
+    expect([...outlines.keys()]).toEqual(['t1', 't2']);
+    expect(outlines.get('t1')).toMatchObject({ units: 'mm', long: 160 });
+    expect(outlines.get('t2')).toMatchObject({ units: 'mm', long: 30 });
+    expect(pocketOutlines(scene([tool(400, 100)], null)).get('t1')).toMatchObject({
+      units: 'px',
+      long: 400,
+    });
+  });
+
+  it('counts the ids as the read does, past an outline that the read leaves out', () => {
+    const speck = tool(1, 1, box(5, 5, 3, 3));
+    const found = scene([speck, tool(160, 52)]);
+
+    expect(outlinesOf(found, FRAME).photo?.tools.map((listed) => listed.id)).toEqual(['t1']);
+    expect([...pocketOutlines(found).entries()]).toMatchObject([['t1', { long: 160 }]]);
+  });
+
+  it('keeps no outline past the tools that the read shows', () => {
+    const many = Array.from({ length: PHOTO_OUTLINE_LIMITS.TOOLS + 3 }, () => tool(160, 52));
+
+    expect(pocketOutlines(scene(many)).size).toBe(PHOTO_OUTLINE_LIMITS.TOOLS);
+  });
+});
+
+describe('photoKey', () => {
+  it('names a photo by six hex digits of a hash of its data', () => {
+    expect(photoKey('abc')).toBe('1a47e9');
+    expect(photoKey('')).toBe('811c9d');
+    expect(photoKey('abd')).not.toBe(photoKey('abc'));
+  });
+});
+
+describe('readPhotoOutlines', () => {
+  const canvas = { width: 1000, height: 500 } as HTMLCanvasElement;
+  const photo = () => ({ data: btoa('jpeg bytes'), width: 1000, height: 500 });
+  const traced = ok({ scene: scene([tool(160, 52)]), canRefine: false });
+
+  beforeEach(() => {
+    vi.mocked(decodeImageToCanvas).mockReset().mockResolvedValue(canvas);
+    vi.mocked(traceAll).mockReset().mockResolvedValue(traced);
+    vi.mocked(originalOf).mockReset();
+    vi.mocked(wakeServer).mockReset();
+    // No GPU server: the trace of the device stands.
+    vi.mocked(sharpened)
+      .mockReset()
+      .mockImplementation((_canvas, _image, device) => Promise.resolve({ scene: device }));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    useServerTrace.setState({ answer: null });
+  });
+
+  it('says that the page holds no photo, with no trace', async () => {
+    expect(await readPhotoOutlines(null)).toEqual({ photo: null, missing: 'noPhoto' });
+    expect(decodeImageToCanvas).not.toHaveBeenCalled();
+  });
+
+  it('traces the bytes of the photo as a JPEG', async () => {
+    const data = await readPhotoOutlines(photo());
+
+    const [blob] = vi.mocked(decodeImageToCanvas).mock.calls[0];
+    expect(blob.type).toBe('image/jpeg');
+    expect(await blob.text()).toBe('jpeg bytes');
+    expect(vi.mocked(traceAll).mock.calls[0][0]).toBe(canvas);
+    expect(data.photo?.tools).toEqual([
+      {
+        id: 't1',
+        longPx: 400,
+        shortPx: 100,
+        longMm: 160,
+        shortMm: 52,
+        box: [10, 40, 50, 60],
+        holes: 0,
+      },
+    ]);
+  });
+
+  it('traces one photo one time, and each other photo by itself', async () => {
+    const first = photo();
+
+    const [once, again] = await Promise.all([readPhotoOutlines(first), readPhotoOutlines(first)]);
+    await readPhotoOutlines(first);
+    await readPhotoOutlines(photo());
+
+    expect(again).toBe(once);
+    expect(traceAll).toHaveBeenCalledTimes(2);
+  });
+
+  it('finds no tool when the tracer finds none, and traces again the next time', async () => {
+    const sent = photo();
+    // The tracer gives the same result when its model did not load, which a later read can mend.
+    vi.mocked(traceAll).mockResolvedValueOnce(err('noObject'));
+
+    expect(await readPhotoOutlines(sent)).toEqual({ photo: null, missing: 'noTool' });
+    expect((await readPhotoOutlines(sent)).photo?.found).toBe(1);
+    expect(traceAll).toHaveBeenCalledTimes(2);
+  });
+
+  it('says that the trace failed, and traces again the next time', async () => {
+    const sent = photo();
+    vi.mocked(decodeImageToCanvas).mockRejectedValueOnce(new Error('no decoder'));
+
+    expect(await readPhotoOutlines(sent)).toEqual({ photo: null, missing: 'failed' });
+    expect((await readPhotoOutlines(sent)).photo?.found).toBe(1);
+    expect(decodeImageToCanvas).toHaveBeenCalledTimes(2);
+  });
+
+  it('names the photo by its key, and keeps each outline for a pocket under that key', async () => {
+    const sent = photo();
+
+    const data = await readPhotoOutlines(sent);
+
+    expect(data.photo?.key).toBe(photoKey(sent.data));
+    expect(readPhotoOutlinesData.safeParse(data).success).toBe(true);
+    expect(photoOutline(`${data.photo?.key}.t1`)).toMatchObject({ units: 'mm', long: 160 });
+    expect(photoOutline(`${data.photo?.key}.t2`)).toBeNull();
+  });
+
+  it('keeps the outlines again at a later read, after newer photos pushed them out', async () => {
+    const sent = photo();
+    const key = (await readPhotoOutlines(sent)).photo?.key;
+    for (const newer of ['a00000', 'b00000', 'c00000', 'd00000']) {
+      keepPhotoOutlines(newer, new Map());
+    }
+    expect(photoOutline(`${key}.t1`)).toBeNull();
+
+    await readPhotoOutlines(sent);
+
+    expect(photoOutline(`${key}.t1`)?.long).toBe(160);
+    expect(traceAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps nothing for a read that found no tool', async () => {
+    vi.mocked(traceAll).mockResolvedValueOnce(err('noObject'));
+    const before = photoOutlinesRevision();
+
+    await readPhotoOutlines(photo());
+
+    expect(photoOutlinesRevision()).toBe(before);
+  });
+
+  it('names no key when the trace gave no outline that a pocket can take', async () => {
+    const line = [
+      { x: 0, y: 0 },
+      { x: 5, y: 5 },
+      { x: 10, y: 10 },
+    ];
+    const flat: SceneShape = { imagePoints: box(100, 200, 400, 100), outputPoints: line };
+    vi.mocked(traceAll).mockResolvedValueOnce(ok({ scene: scene([flat], null), canRefine: false }));
+    const before = photoOutlinesRevision();
+
+    const data = await readPhotoOutlines(photo());
+
+    expect(data.photo?.found).toBe(1);
+    expect(data.photo).not.toHaveProperty('key');
+    expect(photoOutlinesRevision()).toBe(before);
+  });
+
+  describe('with the GPU server', () => {
+    const sharp = scene([tool(158, 50), tool(40, 12, box(600, 100, 100, 30))]);
+
+    it('gives the outlines of the server, under a key of their own', async () => {
+      vi.mocked(sharpened).mockResolvedValue({ scene: sharp, server: 'used' });
+      const sent = photo();
+
+      const data = await readPhotoOutlines(sent);
+
+      expect(vi.mocked(sharpened).mock.calls[0].slice(0, 3)).toEqual([
+        canvas,
+        undefined,
+        traced.value.scene,
+      ]);
+      expect(data.server).toBe('used');
+      expect(data.photo?.tools.map((one) => one.longMm)).toEqual([158, 40]);
+      expect(readPhotoOutlinesData.safeParse(data).success).toBe(true);
+      // The ids of the device's trace name other outlines, so they must not reach these.
+      expect(data.photo?.key).not.toBe(photoKey(sent.data));
+      expect(photoOutline(`${data.photo?.key}.t1`)?.long).toBe(158);
+      expect(photoOutline(`${data.photo?.key}.t2`)?.long).toBe(40);
+    });
+
+    it.each(['failed', 'noTool', 'unasked'] as const)(
+      'gives the outlines of the device and says that the server is %s',
+      async (server) => {
+        vi.mocked(sharpened).mockResolvedValue({ scene: traced.value.scene, server });
+        const sent = photo();
+
+        const data = await readPhotoOutlines(sent);
+
+        expect(data.server).toBe(server);
+        expect(data.photo?.key).toBe(photoKey(sent.data));
+        expect(readPhotoOutlinesData.safeParse(data).success).toBe(true);
+      }
+    );
+
+    it('wakes the server before the device starts its trace, one time for a photo', async () => {
+      vi.mocked(traceAll).mockImplementation(() => {
+        expect(wakeServer).toHaveBeenCalledTimes(1);
+        return Promise.resolve(traced);
+      });
+      const sent = photo();
+
+      await readPhotoOutlines(sent);
+      await readPhotoOutlines(sent);
+
+      expect(traceAll).toHaveBeenCalledTimes(1);
+      expect(wakeServer).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets the server trace a photo that the device could not', async () => {
+      vi.mocked(traceAll).mockRejectedValue(new Error('no model'));
+      vi.mocked(sharpened).mockResolvedValue({ scene: sharp, server: 'used' });
+
+      const data = await readPhotoOutlines(photo());
+
+      expect(vi.mocked(sharpened).mock.calls[0][2]).toBeNull();
+      expect(data.photo?.found).toBe(2);
+    });
+
+    it('says which of the two found no tool, and which could not trace', async () => {
+      const none = (server: 'noTool' | 'unasked' | 'failed') =>
+        vi.mocked(sharpened).mockResolvedValueOnce({ scene: null, server });
+
+      vi.mocked(traceAll).mockResolvedValue(err('noObject'));
+      none('unasked');
+      expect(await readPhotoOutlines(photo())).toEqual({
+        photo: null,
+        missing: 'noTool',
+        server: 'unasked',
+      });
+      none('noTool');
+      expect(await readPhotoOutlines(photo())).toEqual({
+        photo: null,
+        missing: 'noTool',
+        server: 'noTool',
+      });
+
+      vi.mocked(traceAll).mockRejectedValue(new Error('no model'));
+      none('failed');
+      expect(await readPhotoOutlines(photo())).toEqual({
+        photo: null,
+        missing: 'failed',
+        server: 'failed',
+      });
+      // The server looked and found no tool, so the photo has none, whatever the device did.
+      none('noTool');
+      expect(await readPhotoOutlines(photo())).toEqual({
+        photo: null,
+        missing: 'noTool',
+        server: 'noTool',
+      });
+    });
+
+    it('traces again for a reader who changed the answer for the server', async () => {
+      const sent = photo();
+      await readPhotoOutlines(sent);
+      await readPhotoOutlines(sent);
+      expect(traceAll).toHaveBeenCalledTimes(1);
+
+      useServerTrace.setState({ answer: 'allowed' });
+      vi.mocked(sharpened).mockResolvedValue({ scene: sharp, server: 'used' });
+
+      expect((await readPhotoOutlines(sent)).server).toBe('used');
+      expect((await readPhotoOutlines(sent)).server).toBe('used');
+      expect(traceAll).toHaveBeenCalledTimes(2);
+    });
+
+    it('traces the file that the reader picked, at its full size', async () => {
+      const file = new Blob(['the file as picked'], { type: 'image/heic' });
+      vi.mocked(originalOf).mockReturnValue(file);
+      const sent = photo();
+
+      await readPhotoOutlines(sent);
+
+      expect(originalOf).toHaveBeenCalledWith(sent);
+      expect(vi.mocked(decodeImageToCanvas).mock.calls).toEqual([[file]]);
+    });
+
+    it('traces the photo as sent when the browser cannot open the file again', async () => {
+      vi.mocked(originalOf).mockReturnValue(new Blob(['gone'], { type: 'image/heic' }));
+      vi.mocked(decodeImageToCanvas).mockRejectedValueOnce(new Error('no decoder'));
+
+      const data = await readPhotoOutlines(photo());
+
+      const [, [sentAgain]] = vi.mocked(decodeImageToCanvas).mock.calls;
+      expect(await sentAgain.text()).toBe('jpeg bytes');
+      expect(data.photo?.found).toBe(1);
+    });
+
+    it('gives the server step the signal that the photo left the chat', async () => {
+      vi.mocked(sharpened).mockResolvedValue({ scene: sharp, server: 'used' });
+      const gone = new AbortController();
+
+      await readPhotoOutlines(photo(), gone.signal);
+
+      expect(vi.mocked(sharpened).mock.calls[0][4]).toBe(gone.signal);
+    });
+
+    it('stops the wait for a read that does not end', async () => {
+      vi.useFakeTimers();
+      vi.mocked(sharpened).mockReturnValue(new Promise(() => undefined));
+
+      const reading = readPhotoOutlines(photo());
+      await vi.advanceTimersByTimeAsync(119_000);
+      const early = await Promise.race([reading, Promise.resolve('still waits')]);
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(early).toBe('still waits');
+      expect(await reading).toEqual({ photo: null, missing: 'failed' });
+    });
+  });
+
+  describe('with a scan that the reader reviewed', () => {
+    const reviewed = scene([tool(212, 31), tool(40, 12, box(600, 100, 100, 30))]);
+
+    it('gives the trace of the scan, and runs no tracer for the photo', async () => {
+      const sent = photo();
+      keepScanTrace(sent, reviewed, FRAME);
+
+      const data = await readPhotoOutlines(sent);
+
+      expect(data.reviewed).toBe(true);
+      expect(data.photo?.tools.map((one) => one.longMm)).toEqual([212, 40]);
+      expect(data).not.toHaveProperty('server');
+      expect(readPhotoOutlinesData.safeParse(data).success).toBe(true);
+      expect(decodeImageToCanvas).not.toHaveBeenCalled();
+      expect(traceAll).not.toHaveBeenCalled();
+      expect(sharpened).not.toHaveBeenCalled();
+      expect(wakeServer).not.toHaveBeenCalled();
+    });
+
+    it('names the outlines of the scan under a key of their own', async () => {
+      const sent = photo();
+      keepScanTrace(sent, reviewed, FRAME);
+
+      const data = await readPhotoOutlines(sent);
+
+      expect(data.photo?.key).toMatch(/^[0-9a-f]{6}$/);
+      expect(data.photo?.key).not.toBe(photoKey(sent.data));
+      expect(photoOutline(`${data.photo?.key}.t1`)?.long).toBe(212);
+      expect(photoOutline(`${data.photo?.key}.t2`)?.long).toBe(40);
+    });
+
+    it('gives each review of one photo its own key, so a card of the first keeps its outlines', async () => {
+      const key = async (kept: SceneTrace): Promise<string | undefined> => {
+        const sent = photo();
+        keepScanTrace(sent, kept, FRAME);
+        return (await readPhotoOutlines(sent)).photo?.key;
+      };
+      const both = await key(reviewed);
+      const one = await key(scene([tool(40, 12, box(600, 100, 100, 30))]));
+
+      expect(one).not.toBe(both);
+      expect(await key(reviewed)).toBe(both);
+      expect(photoOutline(`${both}.t1`)?.long).toBe(212);
+      expect(photoOutline(`${one}.t1`)?.long).toBe(40);
+      expect(photoOutline(`${one}.t2`)).toBeNull();
+    });
+
+    it('keeps the trace of the scan when the reader changes the answer for the server', async () => {
+      const sent = photo();
+      keepScanTrace(sent, reviewed, FRAME);
+      await readPhotoOutlines(sent);
+
+      useServerTrace.setState({ answer: 'allowed' });
+      const data = await readPhotoOutlines(sent);
+
+      expect(data.reviewed).toBe(true);
+      expect(traceAll).not.toHaveBeenCalled();
+    });
+
+    it('leaves a scan with no tool to the tracers', async () => {
+      const sent = photo();
+      keepScanTrace(sent, scene([]), FRAME);
+
+      const data = await readPhotoOutlines(sent);
+
+      expect(data).not.toHaveProperty('reviewed');
+      expect(traceAll).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the trace for the photo of the scan only', async () => {
+      keepScanTrace(photo(), reviewed, FRAME);
+
+      const data = await readPhotoOutlines(photo());
+
+      expect(data).not.toHaveProperty('reviewed');
+      expect(data.photo?.tools.map((one) => one.longMm)).toEqual([160]);
+    });
+  });
+
+  it('stops the wait for a trace that does not end', async () => {
+    vi.useFakeTimers();
+    vi.mocked(traceAll).mockReturnValue(new Promise(() => undefined));
+
+    const reading = readPhotoOutlines(photo());
+    await vi.advanceTimersByTimeAsync(59_000);
+    const early = await Promise.race([reading, Promise.resolve('still waits')]);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(early).toBe('still waits');
+    expect(await reading).toEqual({ photo: null, missing: 'failed' });
+  });
+});

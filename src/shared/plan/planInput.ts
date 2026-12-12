@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { CONSTRAINTS } from '@/core/constants';
+import { toMm } from '@/shared/utils/lengthUnit';
+import type { LengthUnit } from '@/shared/utils/lengthUnit';
 
 export const PLAN_LIMITS = {
   BINS_MAX: 60,
@@ -35,6 +37,12 @@ const planBin = z
       .describe('What the bin holds.'),
     width: gridSize.describe('Width in grid units of 42 mm, whole or half.'),
     depth: gridSize.describe('Depth in grid units of 42 mm, whole or half.'),
+    turn: z
+      .boolean()
+      .optional()
+      .describe(
+        'false keeps the bin as given: its width runs left to right and its depth front to back. Set it when a bin must run one way, such as cutlery front to back. Leave it out to let the plan turn the bin where it packs better.'
+      ),
     height: heightUnits.describe('Height in height units of 7 mm.'),
     category: shortName.optional().describe('One of the category names.'),
     use: z
@@ -119,6 +127,21 @@ const planFields = {
     ),
 };
 
+// A plan link holds the bed, so the app reads it. The docs door takes plans without it.
+const bedField = {
+  bed: z
+    .object({
+      width: z.number().positive(),
+      depth: z.number().positive().optional(),
+      unit: z.enum(['mm', 'cm', 'in']),
+    })
+    .strict()
+    .optional()
+    .describe(
+      `The print bed, from ${CONSTRAINTS.PRINT_BED_MM_MIN} to ${CONSTRAINTS.PRINT_BED_MM_MAX} mm on each side. Without a depth, the bed is square. The plan opens with this bed, and the result names the bins that print in pieces on it. ${CONSTRAINTS.PRINT_BED_MM_DEFAULT} mm square when not given.`
+    ),
+};
+
 const binsOf = <T extends z.ZodType>(bin: T) =>
   z
     .array(bin)
@@ -128,6 +151,7 @@ const binsOf = <T extends z.ZodType>(bin: T) =>
 interface RefinedPlan {
   readonly drawer?: unknown;
   readonly grid?: unknown;
+  readonly bed?: { readonly width: number; readonly depth?: number; readonly unit: LengthUnit };
   readonly categories?: readonly string[];
   readonly bins: readonly {
     readonly label: string;
@@ -140,6 +164,19 @@ interface RefinedPlan {
 function refinePlan(plan: RefinedPlan, ctx: z.RefinementCtx): void {
   if ((plan.drawer === undefined) === (plan.grid === undefined)) {
     ctx.addIssue({ code: 'custom', message: 'Give either a measured drawer or a grid size.' });
+  }
+  if (plan.bed !== undefined) {
+    const { width, depth = width, unit } = plan.bed;
+    const onBed = (value: number): boolean => {
+      const sideMm = toMm(value, unit);
+      return sideMm >= CONSTRAINTS.PRINT_BED_MM_MIN && sideMm <= CONSTRAINTS.PRINT_BED_MM_MAX;
+    };
+    if (!onBed(width) || !onBed(depth)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `A print bed side must be from ${CONSTRAINTS.PRINT_BED_MM_MIN} to ${CONSTRAINTS.PRINT_BED_MM_MAX} mm.`,
+      });
+    }
   }
   const total = plan.bins.reduce((sum, bin) => sum + (bin.count ?? 1), 0);
   if (total > PLAN_LIMITS.BINS_MAX) {
@@ -174,15 +211,24 @@ function refinePlan(plan: RefinedPlan, ctx: z.RefinementCtx): void {
   }
 }
 
+/** The parts of a plan that the planner of several drawers shares. */
+export const planParts = { bin: planBin, ...planFields, ...bedField, shortName };
+
 /** A plan as the docs door and MCP take it: its bins name no design. */
 export const publicPlanInput = z
   .object({ ...planFields, bins: binsOf(planBin) })
   .strict()
   .superRefine(refinePlan);
 
+/** A plan as MCP takes it: its bins name no design, and it can name a print bed. */
+export const mcpPlanInput = z
+  .object({ ...planFields, ...bedField, bins: binsOf(planBin) })
+  .strict()
+  .superRefine(refinePlan);
+
 /** A plan as the app door and a plan link take it. */
 export const planInput = z
-  .object({ ...planFields, bins: binsOf(appPlanBin) })
+  .object({ ...planFields, ...bedField, bins: binsOf(appPlanBin) })
   .strict()
   .superRefine(refinePlan);
 

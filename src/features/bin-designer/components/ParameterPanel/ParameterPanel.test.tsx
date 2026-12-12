@@ -29,6 +29,17 @@ describe('ParameterPanel', () => {
     expect(screen.getByRole('button', { name: 'Finishing' })).toBeInTheDocument();
   });
 
+  it('drops the community card icon in a narrow panel so the hint keeps one line', () => {
+    render(<ParameterPanel />);
+
+    const icon = screen.getByTestId('community-entry-icon');
+    // The default panel must keep its icon; only a narrower one drops it.
+    expect(icon).toHaveClass('@max-[16rem]:hidden');
+    expect(icon.closest('.\\@container')).toContainElement(
+      screen.getByText('Bins other makers shared')
+    );
+  });
+
   it('switches to the compact rail from the view toggle', () => {
     render(<ParameterPanel />);
 
@@ -44,9 +55,40 @@ describe('ParameterPanel', () => {
     it('renders the category rail', () => {
       render(<ParameterPanel />);
 
-      for (const name of ['Shape', 'Interior', 'Features', 'Style', 'Print']) {
+      for (const name of ['Shape', 'Top', 'Interior', 'Base', 'Finishing']) {
         expect(screen.getByRole('tab', { name })).toBeInTheDocument();
       }
+    });
+
+    it('shows on each page the sections of the matching scroll group', () => {
+      const targetsOf = (root: Element): string[] =>
+        Array.from(root.querySelectorAll('[data-help-target]')).map(
+          (el) => el.getAttribute('data-help-target') ?? ''
+        );
+      const rail = render(<ParameterPanel />);
+      const pages = rail.container.querySelectorAll('[role="tabpanel"]');
+      const railTargets = Array.from(pages).map(targetsOf);
+      rail.unmount();
+
+      saveViewMode('scroll');
+      const scroll = render(<ParameterPanel />);
+      const groups = ['Shape', 'Top', 'Interior', 'Base', 'Finishing'].map((name) => {
+        const header = screen.getByRole('button', { name });
+        const region = document.getElementById(header.getAttribute('aria-controls') ?? '');
+        return region ? targetsOf(region) : [];
+      });
+      scroll.unmount();
+
+      expect(railTargets).toHaveLength(5);
+      expect(railTargets).toEqual(groups);
+      expect(railTargets[1]).toEqual(['bd-top-rim', 'bd-lid']);
+      const shape = railTargets[0];
+      expect(shape.slice(shape.indexOf('bd-wall-cutouts'))).toEqual([
+        'bd-wall-cutouts',
+        'bd-handles',
+        'bd-pull-tab',
+      ]);
+      expect(railTargets[3]).not.toContain('bd-top-rim');
     });
 
     it('starts on Shape with the Selection slot disabled', () => {
@@ -59,9 +101,37 @@ describe('ParameterPanel', () => {
     it('switches pages when a category is picked', () => {
       render(<ParameterPanel />);
 
-      fireEvent.click(screen.getByRole('tab', { name: 'Style' }));
-      expect(screen.getByRole('tab', { name: 'Style' })).toHaveAttribute('aria-selected', 'true');
-      expect(useDesignerStore.getState().ui.activeCategory).toBe('style');
+      fireEvent.click(screen.getByRole('tab', { name: 'Top' }));
+      expect(screen.getByRole('tab', { name: 'Top' })).toHaveAttribute('aria-selected', 'true');
+      expect(useDesignerStore.getState().ui.activeCategory).toBe('top');
+    });
+
+    it('marks the rail item of the group that holds the change', () => {
+      useDesignerStore.setState({
+        params: {
+          ...DEFAULT_BIN_PARAMS,
+          handles: { ...DEFAULT_BIN_PARAMS.handles, enabled: true },
+        },
+      });
+      render(<ParameterPanel />);
+      const dot = (name: string) =>
+        screen.getByRole('tab', { name }).querySelector('[data-testid="rail-modified-dot"]');
+      expect(dot('Shape')).not.toBeNull();
+      expect(dot('Top')).toBeNull();
+    });
+
+    it('marks Top, not Base, when the stacking lip is turned off', () => {
+      useDesignerStore.setState({
+        params: {
+          ...DEFAULT_BIN_PARAMS,
+          base: { ...DEFAULT_BIN_PARAMS.base, stackingLip: false },
+        },
+      });
+      render(<ParameterPanel />);
+      const dot = (name: string) =>
+        screen.getByRole('tab', { name }).querySelector('[data-testid="rail-modified-dot"]');
+      expect(dot('Top')).not.toBeNull();
+      expect(dot('Base')).toBeNull();
     });
 
     it('marks a category whose params moved off the defaults', () => {
@@ -184,7 +254,7 @@ describe('ParameterPanel', () => {
 
     const widthInput = screen.getByLabelText('Width');
     expect(widthInput).toHaveAttribute('min', '1');
-    expect(widthInput).toHaveAttribute('max', '16');
+    expect(widthInput).toHaveAttribute('max', '50');
     expect(widthInput).toHaveAttribute('step', '1');
 
     const heightInput = screen.getByLabelText('Height');

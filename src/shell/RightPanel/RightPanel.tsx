@@ -28,6 +28,7 @@ import {
 } from '@/features/bin-inspector';
 import { PanelSection } from '@/shared/components/PanelSection';
 import { StickyGroupHeader } from '@/shared/components/StickyGroupHeader';
+import { AppSplitModeControl } from '@/shared/components/AppSplitModeControl';
 
 // Lazy load SnapshotHistory — only loaded when History tab is selected
 const SnapshotHistory = lazyWithRetry(() =>
@@ -568,7 +569,12 @@ export function RightPanel() {
                                       className="px-4 py-3 border-b border-stroke-subtle"
                                     >
                                       <div className="flex items-start gap-4">
-                                        <SplitPreview width={w} depth={d} pieces={row.pieces} />
+                                        <SplitPreview
+                                          width={w}
+                                          depth={d}
+                                          pieces={row.pieces}
+                                          layout={row.pieceLayout}
+                                        />
                                         <div className="text-xs text-content-secondary">
                                           <div className="font-medium mb-1">
                                             {t('rightPanel.splitIntoPieces', {
@@ -616,6 +622,11 @@ export function RightPanel() {
                           aria-label={t('settings.nozzleSize')}
                         />
                       </SettingsRow>
+                    </div>
+                  )}
+                  {printList.hasAnySplits && (
+                    <div className="px-4 py-2 border-t border-stroke-subtle">
+                      <AppSplitModeControl withHint={false} />
                     </div>
                   )}
                   {printList.rows.length > 0 && (

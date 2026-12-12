@@ -18,7 +18,13 @@ import { unwrap, fuse, cut, translate, withScope, getKernelCapabilities } from '
 import type { DisposalScope, Shape3D, ValidSolid } from 'brepjs';
 import type { PipelineContext, PipelineStage } from '../types';
 import { checkCancelled, isAbortError } from '../../utils/abort';
-import { buildBaseSocket, buildOverhangFeet, baseSocketShapeKey } from '../../socketBuilder';
+import { buildOverhangFeet } from '../../socketBuilder';
+import {
+  baseSocketSpecFor,
+  baseSocketSpecKey,
+  buildBaseSocketFromSpec,
+  buildSocketExportSolid,
+} from '../../socketPreviewMesh';
 import { buildLightweightBase } from '../../lightweightBaseBuilder';
 import { buildRidgeReliefTool } from '../../ridgeReliefBuilder';
 import { SOCKET_HEIGHT } from '../../generatorConstants';
@@ -527,26 +533,30 @@ export const shellStage: PipelineStage = {
     // socket. They fuse into the body at export and mesh alongside it at
     // preview exactly like the socket — they only meet the body at the floor
     // interface, never feature-cut.
+    const socketSpec = baseSocketSpecFor(params, dim);
+    const overhangFeet = dim.overhang.feet && hasOverhang(dim.overhang);
+    // Preview of a plain socket: the tessellate stage meshes it foot by foot,
+    // so no solid of the whole grid is built here.
+    if (!ctx.forExport && !liteBase && !overhangFeet) {
+      return {
+        ...ctx,
+        solid: body,
+        deferredSolid: null,
+        deferredSolidKey: null,
+        deferredSocketPreview: {
+          spec: socketSpec,
+          key: `${baseSocketSpecKey(socketSpec)}|nofeet`,
+          zOffset: 0,
+        },
+      };
+    }
+    // A plain export socket skips the fuse and cut over the whole grid: its
+    // feet never touch, and the tessellate stage fuses them into the body.
     let socket = liteBase
       ? liteBase.base
-      : buildBaseSocket(
-          params.width,
-          params.depth,
-          dim.withMagnet,
-          dim.withScrew,
-          params.base.magnetDiameter / 2,
-          params.base.magnetDepth,
-          params.base.screwDiameter / 2,
-          true, // Always use full 5-section socket profile (OCCT v8 is fast enough)
-          dim.socketCellPlan,
-          pitch,
-          params.cellMask,
-          { x: params.fractionalEdgeX, y: params.fractionalEdgeY },
-          params.magnetAnchor,
-          magnetHoleStyleFrom(params.base),
-          dim.socketHeight,
-          dim.cornerHolesOnly
-        );
+      : overhangFeet
+        ? buildBaseSocketFromSpec(socketSpec)
+        : buildSocketExportSolid(socketSpec);
     // `withScope` can't wrap this section (it must yield TWO survivors — body
     // and socket — on the preview path), so dispose manually on any throw to
     // match the exception-safety the scoped code had: a failed OCCT fuse must
@@ -554,7 +564,7 @@ export const shellStage: PipelineStage = {
     let feet: Shape3D | null = null;
     let feetFused = false;
     try {
-      if (dim.overhang.feet && hasOverhang(dim.overhang)) {
+      if (overhangFeet) {
         feet = buildOverhangFeet(
           params.width,
           params.depth,
@@ -592,24 +602,7 @@ export const shellStage: PipelineStage = {
       // share the socket mesh cache — leave its key null to force a fresh mesh.
       const deferredSolidKey = liteBase
         ? null
-        : `${baseSocketShapeKey(
-            params.width,
-            params.depth,
-            dim.withMagnet,
-            dim.withScrew,
-            params.base.magnetDiameter / 2,
-            params.base.magnetDepth,
-            params.base.screwDiameter / 2,
-            true,
-            dim.socketCellPlan,
-            pitch,
-            params.cellMask,
-            { x: params.fractionalEdgeX, y: params.fractionalEdgeY },
-            params.magnetAnchor,
-            magnetHoleStyleFrom(params.base),
-            dim.socketHeight,
-            dim.cornerHolesOnly
-          )}|${feetFused ? overhangKey(dim.overhang) : 'nofeet'}`;
+        : `${baseSocketSpecKey(socketSpec)}|${feetFused ? overhangKey(dim.overhang) : 'nofeet'}`;
 
       return { ...ctx, solid: body, deferredSolid: socket, deferredSolidKey };
     } catch (e: unknown) {

@@ -184,6 +184,37 @@ describe('a repeated pocket', () => {
   });
 });
 
+describe('the scoop in the read', () => {
+  const off = { left: false, right: false, front: false, back: false };
+  const scooped = { scoopRadiusW: 4, scoopRadiusD: 4, scoopEdges: off };
+
+  it('gives no scoop for a loose rectangle whose edge flags are all off', () => {
+    const data = readCutouts(open([pocket('a', scooped), pocket('b', { scoopRadiusW: 4 })]));
+    expect(data.cutouts?.pockets.at(0)).not.toHaveProperty('scoop');
+    expect(data.cutouts?.pockets.at(1)).toMatchObject({ scoop: 4 });
+  });
+
+  it('keeps the radius of a group member, whose shared edges the builder rounds', () => {
+    const data = readCutouts(
+      open([
+        pocket('a', { ...scooped, groupId: 'g', groupOp: 'union' }),
+        pocket('b', { ...scooped, groupId: 'g', groupOp: 'union', x: 20 }),
+      ])
+    );
+    expect(data.cutouts?.pockets).toMatchObject([{ scoop: 4 }, { scoop: 4 }]);
+  });
+
+  it('gives no scoop for the one shape of a group that cuts, with its flags off', () => {
+    const data = readCutouts(
+      open([
+        pocket('a', { ...scooped, groupId: 'g', groupOp: 'union' }),
+        pocket('b', { ...scooped, groupId: 'g', groupOp: 'union', hidden: true }),
+      ])
+    );
+    expect(data.cutouts?.pockets.find((p) => p.id === 'a')).not.toHaveProperty('scoop');
+  });
+});
+
 describe('grouped pockets', () => {
   it("marks a subtract group's front shape as an island it carves, not a pocket", () => {
     const data = readCutouts(
@@ -309,6 +340,30 @@ describe('cut facts in the read', () => {
   it('reports a leaning pocket past the fill at its full depth, with no split', () => {
     const data = readCutouts(open([pocket('l', { leanDeg: 45, cutDepth: 80 })]));
     expect(data.cutouts?.pockets[0]).toMatchObject({ cutDepth: 80, splitDepth: null });
+  });
+
+  it('gives the edge and the corners as the builder cuts them', () => {
+    const data = readCutouts(
+      open([
+        pocket('c1', {
+          cutDepth: 10,
+          chamferWidth: 4,
+          cornerRadius: 40,
+          split: { a: { x: 0, y: -10 }, b: { x: 0, y: 10 }, cutDepth: 2 },
+        }),
+        pocket('c2', { cutDepth: 10, chamferWidth: 4, cornerRadius: 3, cradle: true }),
+        pocket('c3', { cutDepth: 10, chamferWidth: 4, entryProfile: 'round', keepApart: false }),
+      ])
+    );
+    const [split, cradle, round] = data.cutouts?.pockets ?? [];
+    expect(split).toMatchObject({ splitDepth: 2, chamferWidth: 1.8, entryProfile: 'chamfer' });
+    expect(split.cornerRadius).toBe(Math.min(split.width, split.depth) / 2);
+    expect(cradle).not.toHaveProperty('chamferWidth');
+    expect(cradle).not.toHaveProperty('cornerRadius');
+    expect(round).toMatchObject({ chamferWidth: 4, entryProfile: 'round', keepApart: false });
+    expect(formatReadMyCutouts(data)).toContain(
+      'top edge rounded 4 mm, free to meet other pockets'
+    );
   });
 
   it('names the fill depth, a split depth, the fit clearance and how an exclude group cuts', () => {

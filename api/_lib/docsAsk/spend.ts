@@ -1,0 +1,186 @@
+import Anthropic from '@anthropic-ai/sdk';
+import type { Redis } from 'ioredis';
+import { appAskSpendKey, docsAskSpendKey } from '../redisKeys.js';
+import type { Door } from './tools.js';
+
+/** USD per million tokens. `cacheWrite` is the 5-minute write, `cacheWriteHour` the 1-hour one. */
+interface Prices {
+  readonly input: number;
+  readonly output: number;
+  readonly cacheRead: number;
+  readonly cacheWrite: number;
+  readonly cacheWriteHour: number;
+  /** A second card for a prompt of more than `above` tokens. */
+  readonly longPrompt?: { readonly above: number; readonly prices: Prices };
+}
+
+const PRICES: Readonly<Record<string, Prices>> = {
+  'claude-opus-5-5': { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWriteHour: 8 },
+  'claude-sonnet-5-5': {
+    input: 2,
+    output: 10,
+    cacheRead: 0.1,
+    cacheWrite: 2.5,
+    cacheWriteHour: 4,
+  },
+  // A refusal of Sonnet 5.5 falls back to this model.
+  'claude-sonnet-5': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5, cacheWriteHour: 4 },
+  'claude-haiku-5-5': {
+    input: 0.1,
+    output: 0.5,
+    cacheRead: 0.01,
+    cacheWrite: 0.125,
+    cacheWriteHour: 0.2,
+    longPrompt: {
+      above: 100_000,
+      prices: { input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite: 0.625, cacheWriteHour: 1 },
+    },
+  },
+};
+// A refusal fallback can answer on a model this table does not list. Pricing
+// it like an older Opus keeps the cap on the safe side.
+const UNLISTED: Prices = {
+  input: 5,
+  output: 25,
+  cacheRead: 0.5,
+  cacheWrite: 6.25,
+  cacheWriteHour: 10,
+};
+
+export const DEFAULT_DAILY_CAP_USD = 5;
+/** The app door's own share, counted apart, so neither door can spend the other's money. */
+export const DEFAULT_APP_DAILY_CAP_USD = 20;
+/**
+ * Set aside before each round. It covers a round's full MAX_TOKENS of output
+ * even at the unlisted price of a fallback model, so rounds that start
+ * together cannot run far past the cap.
+ */
+export const ROUND_RESERVE_USD = 0.5;
+
+/** The reserve plus a cold 1-hour write of the whole request to the cache, at the unlisted price. */
+export function roundReserveUsd(inputTokens: number): number {
+  return ROUND_RESERVE_USD + (Math.max(0, inputTokens) * UNLISTED.cacheWriteHour) / 1_000_000;
+}
+const SPEND_TTL_SECONDS = 2 * 24 * 60 * 60;
+
+export interface Usage {
+  readonly input_tokens: number;
+  readonly output_tokens: number;
+  readonly cache_read_input_tokens?: number | null;
+  readonly cache_creation_input_tokens?: number | null;
+  readonly cache_creation?: {
+    readonly ephemeral_1h_input_tokens: number;
+    readonly ephemeral_5m_input_tokens: number;
+  } | null;
+}
+
+export function costUsd(model: string, usage: Usage): number {
+  const card = PRICES[model] ?? UNLISTED;
+  const prompt =
+    usage.input_tokens +
+    (usage.cache_read_input_tokens ?? 0) +
+    (usage.cache_creation_input_tokens ?? 0);
+  const p = card.longPrompt && prompt > card.longPrompt.above ? card.longPrompt.prices : card;
+  const written = usage.cache_creation_input_tokens ?? 0;
+  const hour = Math.min(written, usage.cache_creation?.ephemeral_1h_input_tokens ?? 0);
+  return (
+    (usage.input_tokens * p.input +
+      usage.output_tokens * p.output +
+      (usage.cache_read_input_tokens ?? 0) * p.cacheRead +
+      hour * p.cacheWriteHour +
+      (written - hour) * p.cacheWrite) /
+    1_000_000
+  );
+}
+
+/**
+ * What a call that ended without its final usage costs. The API bills a call
+ * that stops early, and a client could start calls and leave to spend past
+ * the cap, so the charge is at least the reserved estimate: the input and
+ * every output token that the call may write. The input that the stream
+ * counted, with that output, wins when it is larger.
+ */
+export function unfinishedCostUsd(
+  model: string,
+  inputTokens: number,
+  maxTokens: number,
+  counted: Usage | null
+): number {
+  const estimate = costUsd(model, { input_tokens: inputTokens, output_tokens: maxTokens });
+  if (counted === null) return estimate;
+  const output = Math.max(counted.output_tokens, maxTokens);
+  return Math.max(estimate, costUsd(model, { ...counted, output_tokens: output }));
+}
+
+/** The API answered with an error status before the stream began, so it bills nothing. */
+export function refusedBeforeStart(error: unknown, started: boolean): boolean {
+  return !started && error instanceof Anthropic.APIError && error.status !== undefined;
+}
+
+export function dailyCapUsd(door: Door = 'docs'): number {
+  const value = Number(
+    door === 'app'
+      ? process.env.APP_ASSISTANT_DAILY_CAP_USD
+      : process.env.DOCS_ASSISTANT_DAILY_CAP_USD
+  );
+  if (Number.isFinite(value) && value >= 0) return value;
+  return door === 'app' ? DEFAULT_APP_DAILY_CAP_USD : DEFAULT_DAILY_CAP_USD;
+}
+
+const spendKey = (day: string, door: Door): string =>
+  door === 'app' ? appAskSpendKey(day) : docsAskSpendKey(day);
+
+export function spendDay(now: Date = new Date()): string {
+  return now.toISOString().slice(0, 10);
+}
+
+/** The next UTC midnight: a door's spend and each person's count start again then. */
+export function backAt(now: Date = new Date()): string {
+  const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+  return new Date(next).toISOString();
+}
+
+export async function readSpend(
+  redis: Redis,
+  day: string = spendDay(),
+  door: Door = 'docs'
+): Promise<number> {
+  const value = Number(await redis.get(spendKey(day, door)));
+  return Number.isFinite(value) ? value : 0;
+}
+
+export async function addSpend(
+  redis: Redis,
+  usd: number,
+  day: string = spendDay(),
+  door: Door = 'docs'
+): Promise<void> {
+  if (!(usd > 0)) return;
+  const key = spendKey(day, door);
+  await redis.multi().incrbyfloat(key, usd).expire(key, SPEND_TTL_SECONDS).exec();
+}
+
+/** True, with the money held, when the spend before it was under the cap. */
+export async function reserveSpend(
+  redis: Redis,
+  usd: number,
+  capUsd: number,
+  day: string = spendDay(),
+  door: Door = 'docs'
+): Promise<boolean> {
+  const key = spendKey(day, door);
+  const results = await redis.multi().incrbyfloat(key, usd).expire(key, SPEND_TTL_SECONDS).exec();
+  const total = Number(results?.[0]?.[1]);
+  if (Number.isFinite(total) && total - usd < capUsd) return true;
+  await redis.incrbyfloat(key, -usd);
+  return false;
+}
+
+export async function releaseSpend(
+  redis: Redis,
+  usd: number,
+  day: string,
+  door: Door = 'docs'
+): Promise<void> {
+  await redis.incrbyfloat(spendKey(day, door), -usd);
+}

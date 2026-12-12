@@ -95,7 +95,7 @@ Below the presets, you can change each part of the style yourself:
 
 If the strokes are too thin for your nozzle, the section tells you and offers a fix, for example <Ui k="binDesigner.type.stemFix.bold" />.
 
-The <Ui k="binDesigner.tabTextGroup" /> group in the label section also sets the finish, the <Ui k="binDesigner.textDepth" /> and a maximum size for label tabs. With <Ui k="binDesigner.type.sizeMode.auto" />, tabs in one row share one size, so a long caption makes its neighbors smaller. With <Ui k="binDesigner.type.sizeMode.fixed" />, only a caption that can't fit at the fixed size gets smaller.
+The <Ui k="binDesigner.tabTextGroup" /> group in the label section sets only a maximum size for label tabs. Their finish and depth come from the <Ui k="binDesigner.type.heading" /> section. With <Ui k="binDesigner.type.sizeMode.auto" />, tabs in one row share one size, so a long caption makes its neighbors smaller. With <Ui k="binDesigner.type.sizeMode.fixed" />, only a caption that can't fit at the fixed size gets smaller.
 
 <Screenshot id="designer-labels-and-text-typography" alt="The Typography section with the four presets, the type preview and the typeface, case and size controls." spec="Bin designer, Finishing group open, a bin with label tab captions so the section shows. Engineering preset active. Crop to the Typography section from its heading to the Position picker." />
 
@@ -122,17 +122,19 @@ Wall text puts a caption on the side of the bin, on the outside or the inside.
 2. Type text in the box for each wall that needs it.
 3. Under each box, pick <Ui k="binDesigner.walls.text.face.outside" /> or <Ui k="binDesigner.walls.text.face.inside" />.
 
+The finish and the position under the wall boxes apply to all four walls. Lid and floor text keep their own.
+
 Inside text reads from inside the bin, so a caption on the back wall faces you when you open the drawer. The text goes in the clear area of each wall, away from cutouts and handles. Inside text also stays clear of dividers, scoops and label tabs. A solid bin has no inside face, and custom-shape bins take no wall text.
 
 <Screenshot id="designer-labels-and-text-wall-text" alt="Wall text is turned on and Cables is typed in the Front box, with Outside picked under it. The front of the bin then shows CABLES engraved." spec="Bin designer, bin 3 x 2 x 4. Close-up of the Finishing group: turn on Wall text, type Cables in the Front box. Outside and Engrave are the defaults. Cut to the bin in the Front view." />
 
 ## Add floor and lid text
 
-For floor text, open the <Ui k="binDesigner.group.finishing" /> group, turn on <Ui k="binDesigner.floor.text.heading" /> and type the text. It goes on the largest clear part of the floor, away from dividers, scoops and raised floors. A floor has a base under it, so it can't take Through-cut. <Ui k="binDesigner.lid.text.rotation" /> turns the text in quarter turns.
+For floor text, open the <Ui k="binDesigner.group.finishing" /> group, turn on <Ui k="binDesigner.floor.text.heading" /> and type the text. It goes on the largest clear part of the floor, away from dividers, scoops and raised floors. A floor has a base under it, so it can't take Through-cut. A [swappable label plate](./label-plates) cuts Through-cut letters into the plate, not through it. <Ui k="binDesigner.lid.text.rotation" /> turns the text in quarter turns.
 
 <Screenshot id="designer-labels-and-text-floor-text" alt="Floor text is turned on, and M4 x 10 is typed in its box. The bin then shows M4 X 10 on its floor, seen from the top." spec="Bin designer, bin 2 x 2 x 3. Close-up of the Finishing group: turn on Floor text, type M4 x 10. Cut to the bin in the Top view." />
 
-For lid text, turn on the lid in the <Ui k="binDesigner.group.lid" /> group, then turn on <Ui k="binDesigner.lid.section.text" />. A full stack grid covers the lid top, so lid text needs a flat top, a tray, or <Ui k="binDesigner.lid.stackLipOnly" />. See [Lids](./lids).
+For lid text, turn on the lid in the <Ui k="binDesigner.group.top" /> group, then turn on <Ui k="binDesigner.lid.section.text" />. A full stack grid covers the lid top, so lid text needs a flat top, a tray, or <Ui k="binDesigner.lid.stackLipOnly" />. See [Lids](./lids).
 
 ## Use label suggestions
 

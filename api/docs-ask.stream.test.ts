@@ -6,17 +6,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createHash, createHmac } from 'crypto';
-import { EFFORT } from './lib/docsAsk/agent.js';
-import type * as AgentModule from './lib/docsAsk/agent.js';
-import type { AgentOptions, AgentResult } from './lib/docsAsk/agent.js';
-import { checkChain, summarySignature, turnSignature, turnSigned } from './lib/docsAsk/history.js';
-import type { StoredTurn } from './lib/docsAsk/history.js';
-import type * as Spend from './lib/docsAsk/spend.js';
-import type * as ClientToolsModule from './lib/docsAsk/clientTools.js';
-import { pendingSignature } from './lib/docsAsk/pending.js';
-import { SYSTEM_PROMPT } from './lib/docsAsk/prompt.js';
-import { SIZE_BUDGET_TOKENS } from './lib/docsAsk/size.js';
-import { photoTokens } from './lib/docsAsk/photo.js';
+import { EFFORT } from './_lib/docsAsk/agent.js';
+import type * as AgentModule from './_lib/docsAsk/agent.js';
+import type { AgentOptions, AgentResult } from './_lib/docsAsk/agent.js';
+import { checkChain, summarySignature, turnSignature, turnSigned } from './_lib/docsAsk/history.js';
+import type { StoredTurn } from './_lib/docsAsk/history.js';
+import type * as Spend from './_lib/docsAsk/spend.js';
+import type * as ClientToolsModule from './_lib/docsAsk/clientTools.js';
+import { SKIPPED_CONTENT } from './_lib/docsAsk/clientTools.js';
+import { pendingSignature } from './_lib/docsAsk/pending.js';
+import { SYSTEM_PROMPT } from './_lib/docsAsk/prompt.js';
+import { SIZE_BUDGET_TOKENS } from './_lib/docsAsk/size.js';
+import { photoTokens } from './_lib/docsAsk/photo.js';
 import { jpegFile, pngFile } from '../src/shared/photo/testing/photoFixtures.js';
 
 const mocks = vi.hoisted(() => {
@@ -27,6 +28,7 @@ const mocks = vi.hoisted(() => {
     sendAskTrace: vi.fn(),
     held,
     sessions: new Map<string, string>(),
+    counts: new Map<string, number>(),
     set: (key: string) => {
       if (held.has(key)) return Promise.resolve(null);
       held.add(key);
@@ -35,16 +37,29 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock('./lib/rateLimit.js', () => ({
+vi.mock('./_lib/rateLimit.js', () => ({
   checkRateLimit: () => Promise.resolve({ allowed: true }),
   getRedis: () => ({
     set: mocks.set,
     get: (key: string) => Promise.resolve(mocks.sessions.get(key) ?? null),
+    multi: () => {
+      const replies: [null, number][] = [];
+      const chain = {
+        incrby(key: string, by: number) {
+          mocks.counts.set(key, (mocks.counts.get(key) ?? 0) + by);
+          replies.push([null, mocks.counts.get(key) ?? 0]);
+          return chain;
+        },
+        expire: () => chain,
+        exec: () => Promise.resolve(replies),
+      };
+      return chain;
+    },
   }),
   getClientIP: () => '203.0.113.1',
 }));
 
-vi.mock('./lib/docsAsk/clientTools.js', async (importOriginal) => {
+vi.mock('./_lib/docsAsk/clientTools.js', async (importOriginal) => {
   const actual = await importOriginal<typeof ClientToolsModule>();
   const { z } = await import('zod');
   const layoutTool: ClientToolsModule.ClientTool = {
@@ -65,17 +80,17 @@ vi.mock('./lib/docsAsk/clientTools.js', async (importOriginal) => {
   };
 });
 
-vi.mock('./lib/docsAsk/traces.js', () => ({
+vi.mock('./_lib/docsAsk/traces.js', () => ({
   sendAskFeedback: vi.fn(),
   sendAskTrace: mocks.sendAskTrace,
 }));
 
-vi.mock('./lib/docsAsk/agent.js', async (importOriginal) => ({
+vi.mock('./_lib/docsAsk/agent.js', async (importOriginal) => ({
   ...(await importOriginal<typeof AgentModule>()),
   runAgent: mocks.runAgent,
 }));
 
-vi.mock('./lib/docsAsk/spend.js', async (importOriginal) => ({
+vi.mock('./_lib/docsAsk/spend.js', async (importOriginal) => ({
   ...(await importOriginal<typeof Spend>()),
   readSpend: () => Promise.resolve(0),
   reserveSpend: mocks.reserveSpend,
@@ -83,7 +98,7 @@ vi.mock('./lib/docsAsk/spend.js', async (importOriginal) => ({
   addSpend: () => Promise.resolve(),
 }));
 
-vi.mock('./lib/docsAsk/source.js', () => ({
+vi.mock('./_lib/docsAsk/source.js', () => ({
   docsSource: () =>
     Promise.resolve({
       corpus: { version: 'test', map: '', pages: {} },
@@ -208,6 +223,7 @@ const generation = {
 describe('docs-ask streaming', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.counts.clear();
     vi.stubEnv('DOCS_ASSISTANT_ENABLED', 'true');
     vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
     vi.stubEnv('VERCEL_ENV', 'preview');
@@ -271,6 +287,57 @@ describe('docs-ask streaming', () => {
     );
   });
 
+  /** A request that does part of the work of a question, then calls a browser tool. */
+  function waitsForBrowser(part: { costUsd: number; step: string; link: string }) {
+    mocks.runAgent.mockImplementationOnce((options: AgentOptions) => {
+      options.send({ type: 'message', content: [browserCall] } as never);
+      const spent = { ...generation, costUsd: part.costUsd };
+      options.progress.generations.push(spent);
+      options.progress.steps.push(part.step);
+      options.progress.links.push(part.link);
+      return Promise.resolve({
+        ...result(''),
+        generations: [spent],
+        pending: { calls: [{ id: 'toolu_b', name: 'read_my_layout', input: {} }], rounds: 1 },
+      });
+    });
+  }
+  type Signed = Record<string, unknown> & {
+    signature: string;
+    trace: { id: string; seconds: number; costUsd: number; steps: string[]; links: string[] };
+  };
+  const signedEnvelope = (events: { event: string; data: Record<string, unknown> }[]) => {
+    const pending = (events.find((e) => e.event === 'pending')?.data as { pending: Signed })
+      .pending;
+    const { signature, ...fields } = pending;
+    expect(signature).toBe(
+      pendingSignature(key('docs-ask pending signature'), fields as never, SESSION)
+    );
+    return pending;
+  };
+  const startTrace = (events: { event: string; data: Record<string, unknown> }[]) =>
+    events.find((e) => e.event === 'start')?.data.traceId;
+
+  it('signs the trace of the question into the envelope, under the trace id of its start', async () => {
+    waitsForBrowser({ costUsd: 0.25, step: 'Reading your layout', link: '/layouts/layers' });
+    const { events } = await post({
+      op: 'ask',
+      sessionId: 'abc12345-tab',
+      question: 'What is in my drawer?',
+      page: '/layouts/layers',
+      locale: 'en',
+      turns: [],
+    });
+    const { trace } = signedEnvelope(events);
+    expect(trace).toMatchObject({
+      id: startTrace(events),
+      costUsd: 0.25,
+      steps: ['Reading your layout'],
+      links: ['/layouts/layers'],
+    });
+    expect(trace.seconds).toBeGreaterThanOrEqual(0);
+  });
+
   describe('resume', () => {
     const shared = { callId: 'toolu_b', status: 'shared', data: { name: 'Desk' } };
     function envelope(overrides: Record<string, unknown> = {}) {
@@ -317,6 +384,79 @@ describe('docs-ask streaming', () => {
           SESSION
         )
       ).toBe(true);
+    });
+
+    it('keeps the trace id of the first request and adds the second to its totals', async () => {
+      waitsForBrowser({ costUsd: 0.25, step: 'Reading your layout', link: '/layouts/layers' });
+      const asked = await post({
+        op: 'ask',
+        sessionId: 'abc12345-tab',
+        question: 'What is in my drawer?',
+        page: '/layouts/layers',
+        locale: 'en',
+        turns: [],
+      });
+      const first = signedEnvelope(asked.events);
+
+      waitsForBrowser({ costUsd: 0.5, step: 'Reading your layout again', link: '/bins' });
+      const resumed = await resume(first);
+      expect(resumed.status).toBe(200);
+      const { trace } = signedEnvelope(resumed.events);
+      expect(startTrace(resumed.events)).toBe(first.trace.id);
+      expect(trace).toMatchObject({
+        id: first.trace.id,
+        costUsd: 0.75,
+        steps: ['Reading your layout', 'Reading your layout again'],
+        links: ['/layouts/layers', '/bins'],
+      });
+      expect(trace.seconds).toBeGreaterThanOrEqual(first.trace.seconds);
+    });
+
+    it('carries one trace id through an ask and its resume', async () => {
+      mocks.sendAskTrace.mockClear();
+      waitsForBrowser({ costUsd: 0.25, step: 'Reading your layout', link: '/layouts/layers' });
+      const asked = await post({
+        op: 'ask',
+        sessionId: 'abc12345-tab',
+        question: 'What is in my drawer?',
+        page: '/layouts/layers',
+        locale: 'en',
+        turns: [],
+        analytics: true,
+      });
+      const first = signedEnvelope(asked.events);
+      const id = startTrace(asked.events);
+      expect(asked.events.find((e) => e.event === 'pending')?.data.traceId).toBe(id);
+      mocks.runAgent.mockImplementationOnce(() => Promise.resolve(result('Your Desk layout.')));
+      const resumed = await post({
+        op: 'resume',
+        sessionId: 'abc12345-tab',
+        pending: first,
+        results: [shared],
+        turns: [],
+        analytics: true,
+      });
+      expect(resumed.status).toBe(200);
+      expect(startTrace(resumed.events)).toBe(id);
+      expect(resumed.events.find((e) => e.event === 'done')?.data.traceId).toBe(id);
+      const sent = mocks.sendAskTrace.mock.calls.map(([trace]) => trace as Record<string, unknown>);
+      expect(sent.map((trace) => trace.traceId)).toEqual([id, id]);
+      expect(sent[0]).toMatchObject({ waitsFor: ['read_my_layout'] });
+      expect(sent[0]?.earlier).toBeUndefined();
+      expect(sent[1]).toMatchObject({ earlier: first.trace });
+      expect(sent[1]?.waitsFor).toBeUndefined();
+    });
+
+    it('goes on from an envelope without a trace, and starts its trace at this request', async () => {
+      waitsForBrowser({ costUsd: 0.5, step: 'Reading your layout', link: '/bins' });
+      const { events, status } = await resume(envelope());
+      expect(status).toBe(200);
+      const { trace } = signedEnvelope(events);
+      expect(trace).toMatchObject({
+        id: startTrace(events),
+        costUsd: 0.5,
+        steps: ['Reading your layout'],
+      });
     });
 
     it('checks a resume against the running total that the envelope signed', async () => {
@@ -371,6 +511,84 @@ describe('docs-ask streaming', () => {
     });
   });
 
+  describe('a request that the reader passed with a new question', () => {
+    const turnKey = key('docs-ask turn signature');
+    function passedEnvelope(head = SESSION) {
+      const fields = {
+        question: 'What is in my drawer?',
+        page: '/layouts/layers',
+        locale: 'en',
+        messages: [[browserCall]],
+        results: [],
+        rounds: 1,
+        tokens: 1_000,
+        issuedAt: Date.now(),
+        nonce: crypto.randomUUID(),
+      };
+      return {
+        ...fields,
+        signature: pendingSignature(key('docs-ask pending signature'), fields, head),
+      };
+    }
+    const answered = [{ type: 'text', text: 'Sure.' }];
+    function answers(): AgentOptions['messages'][] {
+      const seen: AgentOptions['messages'][] = [];
+      mocks.runAgent.mockImplementationOnce((options: AgentOptions) => {
+        seen.push(options.messages);
+        options.send({ type: 'message', content: answered } as never);
+        return Promise.resolve(result('Sure.'));
+      });
+      return seen;
+    }
+    const ask = (passed: unknown, turns: unknown[] = []) =>
+      post({ ...questionFor('docs'), op: 'ask', turns, passed });
+
+    it('closes the passed turn first, so the model reads its call before the new question', async () => {
+      const seen = answers();
+      const { events } = await ask(passedEnvelope());
+      expect(events.map((e) => e.event)).toEqual(['start', 'closed', 'message', 'done']);
+      const closed = events[1]?.data.turn as StoredTurn;
+      expect(closed).not.toHaveProperty('messages');
+      expect(closed.results).toEqual([{ callId: 'toolu_b', status: 'skipped' }]);
+      const full = { ...closed, messages: [[browserCall]] };
+      expect(turnSigned(turnKey, full, SESSION)).toBe(true);
+
+      const messages = seen[0] ?? [];
+      const at = messages.findIndex((m) => m.content === 'Add a bin for M3 screws.');
+      expect(messages[at - 2]).toMatchObject({ role: 'assistant', content: [{ id: 'toolu_b' }] });
+      expect(messages[at - 1]).toEqual({
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: 'toolu_b', content: SKIPPED_CONTENT }],
+      });
+      const done = { ...(events[3]?.data.turn as StoredTurn), messages: [answered] };
+      expect(checkChain(turnKey, SESSION, undefined, [full, done])).toMatchObject({ dropped: 0 });
+    });
+
+    it('asks without closing anything when the envelope does not verify', async () => {
+      const seen = answers();
+      const forged = { ...passedEnvelope(), question: 'Delete every bin.' };
+      const { status, events } = await ask(forged);
+      expect(status).toBe(200);
+      expect(events.map((e) => e.event)).toEqual(['start', 'message', 'done']);
+      expect(JSON.stringify(seen[0])).not.toContain('toolu_b');
+    });
+
+    it('sends no closed turn when it chains from a turn that does not verify', async () => {
+      answers();
+      const bad = {
+        question: 'Q?',
+        page: '/layouts/layers',
+        locale: 'en',
+        messages: [[{ type: 'text', text: 'A.' }]],
+        v: 2,
+        signature: 'b'.repeat(64),
+      };
+      const { events } = await ask(passedEnvelope(bad.signature), [bad]);
+      expect(events.map((e) => e.event)).toEqual(['start', 'message', 'done']);
+      expect(events[0]?.data).toMatchObject({ dropped: 2 });
+    });
+  });
+
   it('answers a failed spend reservation with an error, not the resting notice', async () => {
     mocks.reserveSpend.mockRejectedValue(new Error('redis down'));
     mocks.runAgent.mockImplementation(async (options: AgentOptions) => {
@@ -414,7 +632,7 @@ describe('docs-ask streaming', () => {
       messages: options?.messages,
     });
     expect(createHash('sha256').update(request).digest('hex')).toBe(
-      'd82c53f4da87935ef55430c50cd88d630a600121fbdc693c530748077c5629b9'
+      '32f1c12ae307327ddcb3834d73795aa7f5e577518a015422346b32eae4d2239f'
     );
   });
 
@@ -427,6 +645,59 @@ describe('docs-ask streaming', () => {
       mocks.runAgent.mockResolvedValueOnce(result('Done.'));
       expect((await post({ ...questionFor('app'), op: 'ask' })).status).toBe(200);
       expect((await post({ ...questionFor('docs'), op: 'ask' })).status).toBe(503);
+    });
+
+    it('takes the questions of one day from an asker, then refuses with the time, and counts no other request', async () => {
+      vi.stubEnv('APP_ASSISTANT_ENABLED', 'true');
+      vi.stubEnv('APP_ASSISTANT_DAILY_QUESTIONS', '2');
+      mocks.runAgent.mockImplementation((options: AgentOptions) => {
+        options.progress?.generations.push(generation);
+        return Promise.resolve(result('Done.'));
+      });
+      const app = { ...questionFor('app'), op: 'ask' };
+      // A question that another gate refuses does not use the day.
+      expect((await post({ ...app, turns: 'nope' })).status).toBe(400);
+      expect((await post(app)).status).toBe(200);
+      expect((await post(app)).status).toBe(200);
+      const refused = await post(app);
+      expect(refused.status).toBe(429);
+      expect(refused.body).toMatchObject({
+        code: 'DAILY_LIMIT',
+        limit: 2,
+        backAt: expect.stringMatching(/T00:00:00\.000Z$/) as unknown,
+      });
+      expect(mocks.runAgent).toHaveBeenCalledTimes(2);
+      // The docs door has no limit for one reader.
+      for (let n = 0; n < 3; n++) {
+        expect((await post({ ...questionFor('docs'), op: 'ask' })).status).toBe(200);
+      }
+      expect([...mocks.counts.values()]).toEqual([2]);
+    });
+
+    it('gives the question back when the answer fails before a model call ends', async () => {
+      vi.stubEnv('APP_ASSISTANT_ENABLED', 'true');
+      vi.stubEnv('APP_ASSISTANT_DAILY_QUESTIONS', '1');
+      const app = { ...questionFor('app'), op: 'ask' };
+      mocks.runAgent.mockRejectedValueOnce(new Error('overloaded'));
+      expect((await post(app)).events.map((e) => e.event)).toEqual(['start', 'error']);
+      expect([...mocks.counts.values()]).toEqual([0]);
+      // A failure after a model call cost its tokens, so that question stays counted.
+      mocks.runAgent.mockImplementationOnce((options: AgentOptions) => {
+        options.progress?.generations.push(generation);
+        return Promise.reject(new Error('overloaded'));
+      });
+      expect((await post(app)).events.map((e) => e.event)).toEqual(['start', 'error']);
+      expect((await post(app)).status).toBe(429);
+    });
+
+    it('gives the question back when no model call answered it, such as when the budget refuses the first call', async () => {
+      vi.stubEnv('APP_ASSISTANT_ENABLED', 'true');
+      vi.stubEnv('APP_ASSISTANT_DAILY_QUESTIONS', '1');
+      const app = { ...questionFor('app'), op: 'ask' };
+      // The agent ends the turn with its notice, and records no model call.
+      mocks.runAgent.mockResolvedValueOnce({ ...result(''), stopReason: null });
+      expect((await post(app)).events.map((e) => e.event)).toContain('done');
+      expect([...mocks.counts.values()]).toEqual([0]);
     });
 
     it('lists propose_changes on the docs door only while the app door is on', async () => {
@@ -524,19 +795,41 @@ describe('docs-ask streaming', () => {
       }
     });
 
-    it('thinks harder on an app turn that sets a change, and keeps the docs door as it is', async () => {
+    it('asks and resumes an app turn at one effort, so the resume reads the cache of its ask', async () => {
       vi.stubEnv('APP_ASSISTANT_ENABLED', 'true');
       const efforts: (string | undefined)[] = [];
-      for (let i = 0; i < 3; i++) {
+      const seen = (options: AgentOptions) => efforts.push(options.effort);
+      mocks.runAgent.mockImplementationOnce((options: AgentOptions) => {
+        seen(options);
+        return Promise.resolve(result('Fine.'));
+      });
+      await post({ ...questionFor('docs'), op: 'ask' });
+      mocks.runAgent.mockImplementationOnce((options: AgentOptions) => {
+        seen(options);
+        options.send({ type: 'message', content: [browserCall] } as never);
+        return Promise.resolve({
+          ...result(''),
+          pending: { calls: [{ id: 'toolu_b', name: 'read_my_layout', input: {} }], rounds: 1 },
+        });
+      });
+      const { events } = await post({ ...questionFor('app'), op: 'ask' });
+      const { pending } = events.find((e) => e.event === 'pending')?.data as { pending: unknown };
+      for (let i = 0; i < 2; i++) {
         mocks.runAgent.mockImplementationOnce((options: AgentOptions) => {
-          efforts.push(options.effort);
+          seen(options);
           return Promise.resolve(result('Fine.'));
         });
       }
-      await post({ ...questionFor('docs'), op: 'ask' });
-      await post({ ...questionFor('app'), op: 'ask' });
+      await post({
+        op: 'resume',
+        door: 'app',
+        sessionId: SESSION,
+        pending,
+        results: [{ callId: 'toolu_b', status: 'shared', data: { name: 'Desk' } }],
+        turns: [],
+      });
       await post({ ...questionFor('app'), op: 'ask', command: { name: 'smooth' } });
-      expect(efforts).toEqual([EFFORT, 'medium', 'high']);
+      expect(efforts).toEqual([EFFORT, 'high', 'high', 'high']);
     });
 
     it('lists propose_changes, runs the browser tools, and signs with its own keys', async () => {

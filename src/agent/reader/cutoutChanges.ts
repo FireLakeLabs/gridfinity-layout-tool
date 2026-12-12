@@ -1,31 +1,31 @@
 import {
   CUTOUT_CHANGE_LIMITS,
   POCKET_FIELDS,
+  POCKET_OPTIONS,
   SIZED_POCKET_SHAPES,
-  newPocket,
   newToolSet,
   proposeCutoutChangesInput,
 } from '@/agent/contract';
-import type { BinRoom, NewPocket, ProposeCutoutChangesData, RoomChange } from '@/agent/contract';
+import type { BinRoom, PocketOption, ProposeCutoutChangesData, RoomChange } from '@/agent/contract';
 import { resolveCutoutLeanDeg, type Cutout } from '@/shared/types/bin';
-import { TOOL_FAMILIES } from '@/shared/toolSets/catalog';
-import {
-  DEFAULT_TOOL_SET_CLEARANCE_MM,
-  DEFAULT_TOOL_SET_LABEL_MM,
-  type ToolSetSpec,
-} from '@/shared/types/toolSet';
-import type { SettingDiff } from './baseplateChanges';
+import type { ToolSetSpec } from '@/shared/types/toolSet';
+import type { SettingDiff } from '../changes/settingsPatch';
 import {
   arrangeProblem,
   fitRoom,
   isArrangeHead,
   opChanges,
+  placedProblem,
   runArrangeOp,
   type ArrangeRules,
   type ArrangeRun,
   type Replay,
 } from './cutoutArrange';
+import { addFingerAccess, isFingerHead, type FingerAccess } from './cutoutFinger';
 import { applyFix, isFixHead, type PocketFix } from './cutoutFix';
+import { sidesUpdate } from './cutoutSides';
+import { isOk } from '@/core/result';
+import { addNewPocket, parseReason, type NewPocketRules } from './cutoutNew';
 import {
   applySmooth,
   besideTheirPockets,
@@ -33,8 +33,9 @@ import {
   smoothProblem,
   type PocketSmooth,
 } from './cutoutSmooth';
-import type { DesignRules } from './designChanges';
-import { issueRefusal, sameSettings } from './settingsPatch';
+import type { DesignRules } from '@/agent/changes/designChanges';
+import { catalogProblem, toolSetSpecOf } from '@/agent/changes/toolSetSpec';
+import { issueRefusal, sameSettings } from '@/agent/changes/settingsPatch';
 
 type Settings = Record<string, unknown>;
 type Field = (typeof POCKET_FIELDS)[number];
@@ -56,10 +57,8 @@ export type ToolSetStep =
   | { readonly kind: 'empty' };
 
 /** The cutout editor's own steps on a design, given to the preparer. */
-export interface CutoutRules extends ArrangeRules {
+export interface CutoutRules extends ArrangeRules, NewPocketRules {
   readonly design: DesignRules;
-  /** The design with a new pocket on top of the others, as the editor places one. */
-  add(params: Settings, pocket: NewPocket, id: string): Settings;
   /** The design after the editor's update of one pocket. */
   update(params: Settings, id: string, patch: Readonly<Partial<Cutout>>): Settings;
   /** The design after the editor removes one pocket, with the groups and models that it leaves. */
@@ -68,13 +67,14 @@ export interface CutoutRules extends ArrangeRules {
   fix: PocketFix;
   /** The editor's Outline cleanup of one pocket, never inward of the original. */
   smooth: PocketSmooth;
+  /** The editor's Add finger access: a finger cut beside one pocket, bound to it. */
+  fingerAccess: FingerAccess;
   /** The design with a tool set where the editor's Add a tool set puts it, or what stops it. */
   toolSet(
     params: Settings,
     spec: ToolSetSpec,
     ids: { readonly setId: string; readonly partId: () => string }
   ): ToolSetStep;
-  newId(): string;
   newSetId(): string;
   /** The floor inside the walls and the fill above it, in mm. */
   floor(params: Settings): {
@@ -132,6 +132,7 @@ const MOVE_FIELDS: ReadonlySet<Field> = new Set(['x', 'y', 'rotation', 'label', 
 const NEW_HEAD = /^new\.[1-9][0-9]?$/;
 const TOOL_SET_HEAD = /^toolSet\.[1-9][0-9]?$/;
 const FIELDS: ReadonlySet<string> = new Set(POCKET_FIELDS);
+const OPTIONS: ReadonlySet<string> = new Set(POCKET_OPTIONS);
 
 const cutoutsOf = (params: Settings): readonly Cutout[] =>
   Array.isArray(params.cutouts) ? (params.cutouts as Cutout[]) : [];
@@ -144,7 +145,7 @@ const recipesOf = (params: Settings): Readonly<Record<string, unknown>> =>
 const find = (params: Settings, id: string): Cutout | undefined =>
   cutoutsOf(params).find((c) => c.id === id);
 
-const { POSITION_MM, SIZE_MIN_MM, SIZE_MM, DEPTH_MIN_MM, DEPTH_MM, LABEL, TAPER } =
+const { POSITION_MM, SIZE_MIN_MM, SIZE_MM, DEPTH_MIN_MM, DEPTH_MM, LABEL, TAPER, POLYGON_SIDES } =
   CUTOUT_CHANGE_LIMITS;
 
 /** Why the value cannot go in `field`, or null when it can. */
@@ -164,6 +165,11 @@ function fieldProblem(field: Field, value: unknown): string | null {
     return value >= 0 && value < 360
       ? null
       : 'rotation is in degrees, clockwise, from 0 up to but not 360.';
+  }
+  if (field === 'sides') {
+    return Number.isInteger(value) && value >= POLYGON_SIDES.min && value <= POLYGON_SIDES.max
+      ? null
+      : `sides is a whole number, from ${POLYGON_SIDES.min} to ${POLYGON_SIDES.max}.`;
   }
   if (field === 'taper') {
     return Math.abs(value) <= TAPER
@@ -228,22 +234,6 @@ function placeProblem(
   return null;
 }
 
-const parseReason = (
-  issue: { path: PropertyKey[]; message: string } | undefined,
-  subject: string,
-  fallback: string
-): string => `${issue?.path.join('.') || subject}: ${issue?.message ?? fallback}`;
-
-/** Why the sizes are not a set the catalog makes, or null when they are. */
-function catalogProblem(spec: ToolSetSpec): string | null {
-  const twice = spec.sizes.find((size, i) => spec.sizes.indexOf(size) !== i);
-  if (twice !== undefined) return `sizes names ${JSON.stringify(twice)} twice.`;
-  const keys = TOOL_FAMILIES[spec.family].table[spec.units].map((entry) => entry.key);
-  const unknown = spec.sizes.find((size) => !keys.includes(size));
-  if (unknown === undefined) return null;
-  return `The ${spec.units} catalog has no size ${JSON.stringify(unknown)}. Its sizes are ${keys.join(', ')}.`;
-}
-
 /** The refusal for a set that needs a larger bin, with the settings that make room. */
 function growStep(path: string, step: Extract<ToolSetStep, { kind: 'grow' }>): Step {
   // A taller bin holds a fill kept from the floor at its height; naming the fill's top keeps
@@ -291,15 +281,7 @@ function addToolSet(
       path,
       reason: parseReason(parsed.error.issues.at(0), 'the tool set', 'not a tool set'),
     };
-  const spec: ToolSetSpec = {
-    family: parsed.data.family,
-    units: parsed.data.units,
-    sizes: parsed.data.sizes,
-    style: 'flat',
-    clearanceMm: parsed.data.clearanceMm ?? DEFAULT_TOOL_SET_CLEARANCE_MM,
-    labelSizeMm: parsed.data.labelSizeMm ?? DEFAULT_TOOL_SET_LABEL_MM,
-    fingerChannel: parsed.data.fingerChannel ?? true,
-  };
+  const spec = toolSetSpecOf(parsed.data);
   const problem = catalogProblem(spec);
   if (problem !== null) return { path, reason: problem };
   const setId = rules.newSetId();
@@ -336,6 +318,7 @@ function applyChange(
   if (isFixHead(set)) {
     return applyFix(params, path, set, value, rules.fix, added, run);
   }
+  if (isFingerHead(set)) return addFingerAccess(params, path, set, value, rules, added);
   if (isSmoothHead(set)) {
     return applySmooth(params, path, set, value, rules.smooth, added, run);
   }
@@ -345,16 +328,8 @@ function applyChange(
   if (isNew) {
     if (field !== undefined)
       return { path, reason: `Set the whole new pocket at ${head}, as one object.` };
-    if (added.has(head))
-      return { path, reason: `${head} already names a new pocket in these changes.` };
-    const pocket = newPocket.safeParse(value);
-    if (!pocket.success)
-      return { path, reason: parseReason(pocket.error.issues.at(0), 'the pocket', 'not a pocket') };
-    if (pocket.data.taper !== undefined && pocket.data.shape !== 'trapezoid')
-      return { path, reason: 'Only a trapezoid takes a taper.' };
-    const id = rules.newId();
-    added.set(head, id);
-    return { params: rules.add(params, pocket.data, id) };
+    const placed = addNewPocket(params, head, value, rules, added);
+    return isOk(placed) ? { params: placed.value } : { path, reason: placed.error };
   }
   const id = head;
   const pocket = find(params, id);
@@ -367,10 +342,14 @@ function applyChange(
     run.placed.delete(id);
     return { params: rules.remove(params, id) };
   }
+  if (OPTIONS.has(field)) {
+    const set = rules.option(params, id, field as PocketOption, value);
+    return isOk(set) ? { params: set.value } : { path, reason: set.error };
+  }
   if (!FIELDS.has(field)) {
     return {
       path,
-      reason: `${field} is not a field that a change sets. Set one of ${POCKET_FIELDS.join(', ')}.`,
+      reason: `${field} is not a field that a change sets. Set one of ${[...POCKET_FIELDS, ...POCKET_OPTIONS].join(', ')}.`,
     };
   }
   const named = field as Field;
@@ -383,6 +362,9 @@ function applyChange(
   if (named === 'taper' && pocket.shape !== 'trapezoid') {
     return { path, reason: 'Only a trapezoid takes a taper.' };
   }
+  if (named === 'sides' && pocket.shape !== 'polygon') {
+    return { path, reason: 'Only a polygon takes sides.' };
+  }
   if (pocket.shape === 'text' && named === 'cutDepth') {
     return { path, reason: 'A text caption cuts no pocket, so it has no depth.' };
   }
@@ -390,6 +372,12 @@ function applyChange(
   if (problem !== null) return { path, reason: problem };
   // A pocket placed by this change is checked by the single-change rules, as well as an op's.
   if (named === 'x' || named === 'y' || named === 'rotation') run.placed.add(id);
+  if (named === 'sides') {
+    const made = sidesUpdate(pocket, value as number, rules.floor(params));
+    return isOk(made)
+      ? { params: rules.update(params, id, made.value) }
+      : { path, reason: made.error };
+  }
   return { params: rules.update(params, id, { [named]: value }) };
 }
 
@@ -505,15 +493,15 @@ function prepareOn(
           : { outcome: 'applied', added: 0, changed: 0, removed: 0 };
       }
     : null;
-  if (run.heads.size > 0) {
-    let arranged: ReturnType<typeof arrangeProblem>;
-    try {
-      arranged = arrangeProblem(open, after, run.moved, rules, replay);
-    } catch {
-      return refused(null, 'The cutout editor could not check these changes.');
-    }
-    if (arranged !== null) return refused(arranged.path, arranged.reason, arranged.room);
+  let stands: ReturnType<typeof arrangeProblem>;
+  try {
+    stands =
+      placedProblem(open, after, touched, run.moved, floor, rules, replay) ??
+      (run.heads.size > 0 ? arrangeProblem(open, after, run.moved, rules, replay) : null);
+  } catch {
+    return refused(null, 'The cutout editor could not check these changes.');
   }
+  if (stands !== null) return refused(stands.path, stands.reason, stands.room);
   const cleanup = run.smooths.size > 0 ? smoothProblem(open, after, run.smooths, rules) : null;
   if (cleanup !== null) return refused(cleanup.path, cleanup.reason);
   const before = new Map(cutoutsOf(open).map((c) => [c.id, c]));

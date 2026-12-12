@@ -81,6 +81,7 @@ beforeEach(() => {
     folders: baseplates as unknown as FolderAdapter,
     cutoutItems: baseplates as unknown as SyncAdapters['cutoutItems'],
     cutoutFolders: baseplates as unknown as SyncAdapters['cutoutFolders'],
+    settings: baseplates as unknown as SyncAdapters['settings'],
   };
   fetchMock.mockReset();
 });
@@ -575,6 +576,7 @@ describe('runClaim — account-mismatch guard', () => {
     const result = await runClaim(ctx({ promptAccountMismatch: promptDiscardMock }));
     expect(result.status).toBe('discarded');
     expect(layouts.applyRemoteDelete).toHaveBeenCalledTimes(2);
+    expect(layouts.applyRemoteDelete).toHaveBeenCalledWith('a', { keepOpen: true });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(localStorage.getItem('gflt-last-signed-in-user')).toBe('user-1');
   });

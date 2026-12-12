@@ -3,13 +3,14 @@ import type { ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { PreparedCall } from '@/agent/client/session';
 import { proposeChangesInput } from '@/agent/contract';
-import { useLayoutStore } from '@/core/store';
+import { useLayoutStore, useSelectionStore } from '@/core/store';
 import { cn } from '@/design-system';
 import { useLocale, useTranslation } from '@/i18n';
 import type { TFunction } from '@/i18n';
 import { changeGroups } from '../../utils/changeGroups';
 import type { ChangeGroup } from '../../utils/changeGroups';
-import { previewChanges } from '../../utils/changePreview';
+import { gridReach, placeChanges, previewChanges } from '../../utils/changePreview';
+import type { GridReach } from '../../utils/changePreview';
 import { unitList } from '../../utils/listFormat';
 import type { ChangeCallData } from '../../utils/browserCalls';
 import { AskAiDrawerMap } from '../AskAiDrawerMap';
@@ -22,6 +23,10 @@ const KIND_GLYPHS: Record<ChangeGroup['kind'], { paths: string[]; tone: string }
   add: { paths: ['M8 3v10M3 8h10'], tone: 'bg-success-muted text-success' },
   category: { paths: ['M8 3v10M3 8h10'], tone: 'bg-success-muted text-success' },
   layer: { paths: ['M8 3v10M3 8h10'], tone: 'bg-success-muted text-success' },
+  grid: {
+    paths: ['M3 3h10v10H3zM3 8h10M8 3v10'],
+    tone: 'bg-surface-elevated text-content-secondary',
+  },
   move: {
     paths: ['M3 8h10M9.5 4.5L13 8l-3.5 3.5'],
     tone: 'bg-surface-elevated text-content-secondary',
@@ -36,6 +41,12 @@ const KIND_GLYPHS: Record<ChangeGroup['kind'], { paths: string[]; tone: string }
   },
   delete: { paths: ['M3 8h10'], tone: 'bg-error-muted text-error' },
 };
+
+const PREVIEWING = {
+  open: 'askAi.change.previewingLayout',
+  layers: 'askAi.change.previewingLayers',
+  newLayer: 'askAi.change.previewingNewLayer',
+} as const satisfies Record<GridReach, string>;
 
 function GroupRow({
   group,
@@ -109,6 +120,21 @@ function GroupRow({
         </strong>
       );
       break;
+    case 'grid':
+      heading = (
+        <>
+          <strong className="font-semibold text-content">{t('askAi.change.group.grid')}</strong>{' '}
+          <span className="font-mono text-xs text-content-secondary">
+            {t('askAi.change.group.gridSize', {
+              fromWidth: String(group.from.width),
+              fromDepth: String(group.from.depth),
+              width: String(group.to.width),
+              depth: String(group.to.depth),
+            })}
+          </span>
+        </>
+      );
+      break;
     case 'update':
       heading = (
         <strong className="font-semibold text-content">
@@ -172,13 +198,21 @@ function GroupRow({
 }
 
 /** A proposed layout change: the map of the layout after it, and the change set grouped by kind. */
-export function AskAiLayoutChanges({ call }: { readonly call: PreparedCall }) {
+export function AskAiLayoutChanges({
+  call,
+  previewing,
+}: {
+  readonly call: PreparedCall;
+  /** The grid shows the set as ghost bins. */
+  readonly previewing: boolean;
+}) {
   const t = useTranslation();
   const { locale } = useLocale();
   const { activeLayoutId, layout } = useLayoutStore(
     useShallow((s) => ({ activeLayoutId: s.activeLayoutId, layout: s.layout }))
   );
   const input = (call.data as ChangeCallData | null)?.input;
+  const designs = (call.data as ChangeCallData | null)?.designs;
   const elsewhere = !call.unavailable && activeLayoutId !== layoutOf(call);
   // The layout can change while the card waits, so the preview follows it.
   const preview = useMemo(
@@ -187,16 +221,22 @@ export function AskAiLayoutChanges({ call }: { readonly call: PreparedCall }) {
         activeLayoutId === null || elsewhere ? null : { id: activeLayoutId, layout },
         input,
         t,
-        locale
+        locale,
+        designs
       ),
-    [activeLayoutId, elsewhere, layout, input, t, locale]
+    [activeLayoutId, elsewhere, layout, input, t, locale, designs]
   );
   const groups = useMemo(() => {
     const parsed = proposeChangesInput.safeParse(input);
     if (!parsed.success || preview.kind !== 'preview') return [];
-    return changeGroups(parsed.data, layout, preview.after, t, locale);
-  }, [input, layout, preview, t, locale]);
+    return changeGroups(parsed.data, layout, preview.after, t, locale, designs);
+  }, [input, layout, preview, t, locale, designs]);
   const list = useMemo(() => unitList(locale), [locale]);
+  const activeLayerId = useSelectionStore((s) => s.activeLayerId);
+  const onGrid = useMemo(
+    () => (preview.kind === 'preview' ? placeChanges(layout, preview.after) : null),
+    [layout, preview]
+  );
   // Only added bins and categories: the dashed bins are new, not changed.
   const allNew = groups.every((group) => ['add', 'category', 'layer'].includes(group.kind));
   return (
@@ -215,10 +255,12 @@ export function AskAiLayoutChanges({ call }: { readonly call: PreparedCall }) {
               <span className="h-2.5 w-2.5 rounded-[2px] border-[1.5px] border-dashed border-accent bg-accent-muted" />
               {allNew ? t('askAi.change.legendNew') : t('askAi.change.legendChanged')}
             </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-[2px] bg-stroke-subtle" />
-              {t('askAi.change.legendKept')}
-            </span>
+            {preview.bins.some((bin) => !bin.changed) && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-[2px] bg-stroke-subtle" />
+                {t('askAi.change.legendKept')}
+              </span>
+            )}
           </div>
         </div>
       )}
@@ -229,6 +271,11 @@ export function AskAiLayoutChanges({ call }: { readonly call: PreparedCall }) {
               <GroupRow key={`${group.kind}-${i}`} group={group} t={t} list={list} />
             ))}
           </ul>
+        )}
+        {previewing && onGrid !== null && onGrid.bins.length + onGrid.leaving.length > 0 && (
+          <p className="text-xs text-content-tertiary">
+            {t(PREVIEWING[gridReach(onGrid, layout, activeLayerId)])}
+          </p>
         )}
         {preview.kind === 'refused' && (
           <p className="text-xs text-warning" role="status">

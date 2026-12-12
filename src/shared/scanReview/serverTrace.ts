@@ -3,14 +3,23 @@ import { downscalePhoto, type PhotoLimits } from '@/shared/photo';
 import { timeoutSignal } from '@/shared/utils/timeoutSignal';
 import {
   decodedPhoto,
-  traceRegion,
   type FinishedOutline,
   type Point,
   type SceneReference,
   type SceneShape,
   type SceneTraceOptions,
 } from '@/shared/scanTrace';
-import { TRACE_TOKEN_ENDPOINT, serverTraceAllowed } from './serverTraceConsent';
+import {
+  TRACE_TOKEN_ENDPOINT,
+  activeRest,
+  markUnreachable,
+  restFrom,
+  serverTraceAllowed,
+  setRest,
+  useServerTrace,
+} from './serverTraceConsent';
+import { isRecord, replyFrom, ringFrom, serverAsk, serverTraces } from './serverTraceShapes';
+import type { Reply } from './serverTraceShapes';
 import { postAndStream } from './traceStream';
 
 /**
@@ -19,6 +28,16 @@ import { postAndStream } from './traceStream';
  * takes over a minute, and a busy GPU pool can add more.
  */
 const SERVER_TRACE_TIMEOUT_MS = 150_000;
+
+/**
+ * Longest wait for the service to take the photo. A cold start from the GPU
+ * snapshot takes well under this; past it, the device's trace stands and the
+ * tab sends no more photos for a while.
+ */
+const START_WAIT_MS = 45_000;
+
+/** An upload that ends near or past the start wait gives the service this long to take it. */
+const TAKE_GRACE_MS = 10_000;
 
 /** A kept token goes with the photo only while it has this long left. */
 const ACCESS_MARGIN_MS = 60_000;
@@ -40,6 +59,20 @@ const READY_POLL_MS = 2_000;
 const READY_TIMEOUT_MS = 5_000;
 
 const warmUrl = (traceUrl: string): string => traceUrl.replace(/\/trace$/, '/warm');
+
+/**
+ * The service stops a container this long after its last request
+ * (`scaledown_window` in services/trace/modal_app.py).
+ */
+export const SERVICE_IDLE_MS = 120_000;
+
+/** An open scan pings its GPU this long after its last request, well inside the idle window. */
+const KEEP_WARM_MS = 80_000;
+
+let lastRequest: number | null = null;
+
+/** The token of the last photo that this tab sent, for the pings that keep its GPU up. */
+let sentWith: Access | null = null;
 
 const pause = (ms: number, signal?: AbortSignal): Promise<void> =>
   new Promise((resolve) => {
@@ -89,9 +122,10 @@ const timeLeft = (access: Access, deadline: number): number =>
 async function untilReady(
   access: Access,
   deadline: number,
+  startBy: number,
   signal?: AbortSignal
 ): Promise<boolean> {
-  while (timeLeft(access, deadline) > RETRY_FLOOR_MS && !signal?.aborted) {
+  while (timeLeft(access, deadline) > RETRY_FLOOR_MS && Date.now() < startBy && !signal?.aborted) {
     if (await answers(access, signal)) return true;
     await pause(READY_POLL_MS, signal);
   }
@@ -104,14 +138,7 @@ async function untilReady(
  */
 const UPLOAD_LIMITS: PhotoLimits = { maxEdge: 4096, maxBytes: 25_000_000 };
 
-/** The service takes at most this many hint boxes. */
-const MAX_HINTS = 32;
-
-/**
- * A baseplate's sockets lie under the tools and a strip lies across one. Only
- * the on-device trace knows to look past them, so these stay on the device.
- */
-const DEVICE_ONLY: ReadonlySet<SceneReference['kind']> = new Set(['baseplate', 'strip']);
+export { serverTraces } from './serverTraceShapes';
 
 interface Access {
   readonly token: string;
@@ -140,15 +167,6 @@ export type ServerStep =
       readonly outline: readonly Point[] | null;
     };
 
-interface Reply {
-  readonly width: number;
-  readonly height: number;
-  readonly outlines: FinishedOutline[];
-}
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null;
-
 /** The token kept from waking the server, for the next photo. */
 let kept: Access | null = null;
 
@@ -160,6 +178,12 @@ async function requestAccess(): Promise<Access | null> {
     method: 'POST',
     signal: timeoutSignal(TOKEN_TIMEOUT_MS),
   });
+  if (granted.status === 503) {
+    const refusal: unknown = await granted.json().catch(() => null);
+    const rest = restFrom(isRecord(refusal) ? refusal.rest : null);
+    if (rest) setRest(rest);
+    return null;
+  }
   if (granted.status !== 201) return null;
   const body: unknown = await granted.json();
   if (!isRecord(body)) return null;
@@ -200,6 +224,8 @@ async function wake(): Promise<void> {
   const access = await arriving;
   arriving = null;
   if (!access) return;
+  // A cold service fails this request in the browser, but Modal still starts a container for it.
+  lastRequest = Date.now();
   try {
     await fetch(warmUrl(access.url), {
       headers: { Authorization: `Bearer ${access.token}` },
@@ -210,69 +236,55 @@ async function wake(): Promise<void> {
   }
 }
 
-/** The token a wake-up keeps for the next photo; null when it takes none. Never rejects. */
+/**
+ * Keeps the GPU that this tab woke or used up while its scan stays open, so
+ * the next photo finds it warm. It pings only a container that is still up,
+ * and only with a token that this tab holds, so it starts no GPU and lasts no
+ * longer than that token. A ping that no container answers ends the pings
+ * until the next request. Never rejects.
+ */
+export async function keepServerWarm(): Promise<void> {
+  const now = Date.now();
+  if (lastRequest === null || activeRest() !== null) return;
+  if (useServerTrace.getState().answer === 'declined') return;
+  const idle = now - lastRequest;
+  if (idle < KEEP_WARM_MS || idle >= SERVICE_IDLE_MS) return;
+  const access = [kept, sentWith]
+    .filter((held): held is Access => held !== null && held.expiresAt > now)
+    .sort((a, b) => b.expiresAt - a.expiresAt)
+    .at(0);
+  if (!access) return;
+  lastRequest = now;
+  try {
+    const response = await fetch(warmUrl(access.url), {
+      headers: { Authorization: `Bearer ${access.token}` },
+      signal: timeoutSignal(READY_TIMEOUT_MS),
+    });
+    // Modal's own 503 says that no container took the ping. A 401 came from the service.
+    if (response.status >= 500) lastRequest = null;
+  } catch {
+    lastRequest = null;
+  }
+}
+
+/**
+ * The token a wake-up sends and keeps for the next photo; null when it takes
+ * none. A kept token wakes the service again once its container may be gone.
+ * Never rejects.
+ */
 async function wakeToken(): Promise<Access | null> {
   try {
-    if (fresh(kept) || !(await serverTraceAllowed())) return null;
+    if (!(await serverTraceAllowed())) return null;
+    if (fresh(kept)) {
+      const up = lastRequest !== null && Date.now() - lastRequest < SERVICE_IDLE_MS;
+      return up ? null : kept;
+    }
     const access = await requestAccess();
     if (access) kept = access;
     return access;
   } catch {
     return null;
   }
-}
-
-function ringFrom(value: unknown, scale: Point): Point[] | null {
-  if (!Array.isArray(value)) return null;
-  const ring: Point[] = [];
-  for (const pair of value) {
-    if (!Array.isArray(pair) || pair.length !== 2) return null;
-    const [x, y] = pair as unknown[];
-    if (typeof x !== 'number' || typeof y !== 'number') return null;
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-    ring.push({ x: x * scale.x, y: y * scale.y });
-  }
-  return ring;
-}
-
-/** The service's outlines, scaled from its photo pixels to the canvas's. */
-function replyFrom(body: unknown, canvas: { width: number; height: number }): Reply | null {
-  if (!isRecord(body)) return null;
-  const { width, height, tools } = body;
-  if (typeof width !== 'number' || typeof height !== 'number' || !(width > 0 && height > 0)) {
-    return null;
-  }
-  if (!Array.isArray(tools)) return null;
-  const scale = { x: canvas.width / width, y: canvas.height / height };
-  const outlines: FinishedOutline[] = [];
-  for (const tool of tools) {
-    if (!isRecord(tool) || !Array.isArray(tool.holes)) return null;
-    const contour = ringFrom(tool.outline, scale);
-    const holes = tool.holes.map((hole) => ringFrom(hole, scale));
-    if (!contour || holes.some((hole) => hole === null)) return null;
-    outlines.push({ contour, holes: holes.filter((hole): hole is Point[] => hole !== null) });
-  }
-  return { width, height, outlines };
-}
-
-/** The colour pass's tools as boxes in photo pixels, largest first, for the service to redraw any its detector misses. */
-function hintBoxes(
-  hints: readonly SceneShape[],
-  up: Point,
-  photo: { width: number; height: number }
-): number[][] {
-  const boxes: number[][] = [];
-  for (const { imagePoints } of hints) {
-    if (boxes.length === MAX_HINTS) break;
-    const xs = imagePoints.map((p) => p.x * up.x);
-    const ys = imagePoints.map((p) => p.y * up.y);
-    const x0 = Math.max(0, Math.min(...xs));
-    const y0 = Math.max(0, Math.min(...ys));
-    const x1 = Math.min(photo.width, Math.max(...xs));
-    const y1 = Math.min(photo.height, Math.max(...ys));
-    if (x1 > x0 && y1 > y0) boxes.push([x0, y0, x1, y1]);
-  }
-  return boxes;
 }
 
 /** One streamed event as a step for the scan, in the canvas's pixels; null for one it does not show. */
@@ -329,7 +341,7 @@ export async function outlinesFromServer(
   onStep: (step: ServerStep) => void = () => {},
   signal?: AbortSignal
 ): Promise<FinishedOutline[] | null> {
-  if (reference && DEVICE_ONLY.has(reference.kind)) return null;
+  if (!serverTraces(reference)) return null;
   const photo = decodedPhoto(canvas);
   if (!photo) return null;
   try {
@@ -348,18 +360,36 @@ export async function outlinesFromServer(
     const down = { x: 1 / up.x, y: 1 / up.y };
     const form = new FormData();
     form.append('photo', new Blob([upright.value.bytes], { type: 'image/jpeg' }), 'photo.jpg');
-    const region = traceRegion(reference, options);
-    if (region) form.append('region', JSON.stringify(region.map((p) => [p.x * up.x, p.y * up.y])));
-    const boxes = hintBoxes(hints, up, sent);
-    if (boxes.length > 0) form.append('hints', JSON.stringify(boxes));
+    const ask = serverAsk(reference, hints, options, up, sent);
+    if (ask.region) form.append('region', JSON.stringify(ask.region));
+    if (ask.hints.length > 0) form.append('hints', JSON.stringify(ask.hints));
 
     let reply: Reply | null = null;
     // An object, so the check after the await sees what the callbacks set.
     const seen = { started: false };
     const deadline = Date.now() + SERVER_TRACE_TIMEOUT_MS;
-    const send = () => {
+    const startBy = Date.now() + START_WAIT_MS;
+    const send = async () => {
       onStep({ kind: 'sending', fraction: 0 });
-      return postAndStream(
+      // A request that the service has not taken by the start wait ends. An
+      // upload still under way past it gets the grace from its last byte.
+      const late = new AbortController();
+      const upload = { moving: false };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const takeBy = (at: number) => {
+        clearTimeout(timer);
+        timer = setTimeout(
+          () => {
+            if (!seen.started && !upload.moving) late.abort();
+          },
+          Math.max(0, at - Date.now())
+        );
+      };
+      const stop = () => late.abort();
+      signal?.addEventListener('abort', stop, { once: true });
+      if (signal?.aborted) late.abort();
+      takeBy(startBy);
+      const end = await postAndStream(
         access.url,
         access.token,
         form,
@@ -367,7 +397,11 @@ export async function outlinesFromServer(
           onUpload: (loaded, total) => {
             if (seen.started) return;
             onStep({ kind: 'sending', fraction: total > 0 ? loaded / total : 0 });
-            if (loaded >= total) onStep({ kind: 'starting' });
+            upload.moving = loaded < total;
+            if (loaded >= total) {
+              onStep({ kind: 'starting' });
+              takeBy(Math.max(startBy, Date.now() + TAKE_GRACE_MS));
+            }
           },
           onEvent: (event) => {
             if (!isRecord(event)) return;
@@ -380,9 +414,13 @@ export async function outlinesFromServer(
             if (step) onStep(step);
           },
         },
-        { timeoutMs: Math.max(0, deadline - Date.now()), signal }
+        { timeoutMs: Math.max(0, deadline - Date.now()), signal: late.signal }
       );
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
+      return end === 'aborted' && !signal?.aborted ? 'timeout' : end;
     };
+    sentWith = access;
     let end = await send();
     // A photo the network lost before the service took it left the token
     // unspent, so it goes again once the service answers: a cold service had
@@ -390,8 +428,12 @@ export async function outlinesFromServer(
     for (let resends = 0; resends < MAX_RESENDS; resends += 1) {
       if (end !== 'lost' || seen.started || timeLeft(access, deadline) <= RETRY_FLOOR_MS) break;
       onStep({ kind: 'starting' });
-      if (!(await untilReady(access, deadline, signal))) break;
+      if (!(await untilReady(access, deadline, startBy, signal))) break;
       end = await send();
+    }
+    lastRequest = Date.now();
+    if ((end === 'lost' || end === 'timeout') && !seen.started && !signal?.aborted) {
+      markUnreachable();
     }
     const result = reply as Reply | null;
     if (end !== 'done' || !result || result.width !== sent.width) return null;

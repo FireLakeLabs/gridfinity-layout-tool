@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
 import { SHORTCUTS } from '@/core/constants';
+import { useSettingsStore } from '@/core/store/settings';
 import { Button, IconButton, Tooltip, cn } from '@/design-system';
 import { useTranslation } from '@/i18n';
+import { ASK_AI_ICON_PATHS } from '@/shared/constants/iconPaths';
 import { checkAskAiAvailability, useAskAiStore } from '../../store/askAiStore';
 
 export interface AskAiButtonProps {
@@ -11,26 +13,30 @@ export interface AskAiButtonProps {
 
 const SPARKLE = (
   <svg viewBox="0 0 16 16" className="h-3.5 w-3.5 flex-none" fill="currentColor" aria-hidden="true">
-    <path d="M8 1.2l1.55 4.25L13.8 7 9.55 8.55 8 12.8 6.45 8.55 2.2 7l4.25-1.55z" />
-    <path d="M13 10.5l.55 1.45L15 12.5l-1.45.55L13 14.5l-.55-1.45L11 12.5l1.45-.55z" />
+    {ASK_AI_ICON_PATHS.map((d) => (
+      <path key={d} d={d} />
+    ))}
   </svg>
 );
 
-/** Opens and closes Ask AI. It shows only while the server's app door is open and the Labs flag is on. */
+/** Opens and closes Ask AI. It shows only while Ask AI is available (`useAskAiStore`). */
 export function AskAiButton({ iconOnly = false }: AskAiButtonProps) {
   const t = useTranslation();
   const available = useAskAiStore((s) => s.available);
   const open = useAskAiStore((s) => s.open);
   const toggle = useAskAiStore((s) => s.toggle);
 
+  // A maker who hides Ask AI sends its server nothing, the status request included.
+  const shows = useSettingsStore((s) => s.settings.showAskAi);
   useEffect(() => {
-    void checkAskAiAvailability();
-  }, []);
+    if (shows) void checkAskAiAvailability();
+  }, [shows]);
 
   if (!available) return null;
   if (iconOnly) {
     return (
       <IconButton
+        data-ask-ai-button
         aria-label={t('askAi.title')}
         pressed={open}
         aria-controls={open ? 'ask-ai-panel' : undefined}
@@ -45,6 +51,7 @@ export function AskAiButton({ iconOnly = false }: AskAiButtonProps) {
       <Button
         variant="ghost"
         size="sm"
+        data-ask-ai-button
         aria-pressed={open}
         aria-controls={open ? 'ask-ai-panel' : undefined}
         leftIcon={SPARKLE}

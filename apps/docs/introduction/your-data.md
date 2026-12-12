@@ -11,24 +11,28 @@ sources:
   - api/auth/README.md
   - api/sync/account.ts
   - src/shared/analytics/posthog/
-  - src/shared/analytics/VercelAnalytics.tsx
   - apps/docs/.vitepress/theme/index.ts
   - src/shared/scanReview/serverTrace.ts
   - src/shared/scanReview/serverTraceConsent.ts
   - api/trace-token.ts
-  - api/lib/rateLimit.ts
+  - api/_lib/rateLimit.ts
   - src/shell/Modals/SettingsModal/tabs/PrivacyTab/
   - src/shell/Modals/SettingsModal/tabs/AccountTab/
   - src/core/api/share.ts
-  - api/auth/providers/github.ts
-  - api/lib/posthogLogSink.ts
-  - api/lib/serverEvents.ts
+  - api/auth/_providers/github.ts
+  - api/_lib/posthogLogSink.ts
+  - api/_lib/serverEvents.ts
   - api/docs-ask.ts
-  - api/lib/docsAsk/traces.ts
+  - api/_lib/docsAsk/traces.ts
   - apps/docs/.vitepress/theme/askAi/
   - src/agent/client/
+  - src/features/ask-ai/utils/chatHistory.ts
+  - src/features/ask-ai/utils/chatTitle.ts
+  - src/features/ask-ai/utils/photoTrace.ts
+  - src/features/ask-ai/utils/photoServerTrace.ts
+  - api/_lib/docsAsk/title.ts
   - api/mcp.ts
-  - api/lib/mcp/telemetry.ts
+  - api/_lib/mcp/telemetry.ts
 ---
 
 # Your data and privacy
@@ -44,6 +48,7 @@ When you don't sign in, all of your work stays in your browser on this device:
 - your saved baseplates
 - your [cutout library](../cutouts/library)
 - your settings
+- your last [Ask AI](#ask-ai) chats in the app
 
 Each change saves automatically. Most data goes into the database in your browser. If your browser has no database, the Layout Tool falls back to the smaller local storage of about 5 MB. To see which one your browser uses, click <Ui k="sidebar.settings" /> (the gear icon in the header), then click <Ui k="settings.tabs.storage" />.
 
@@ -55,7 +60,7 @@ To delete the data in this browser:
 2. Click <Ui k="settings.tabs.storage" />.
 3. Click <Ui k="settings.storage.clearAllData" />, then confirm.
 
-This deletes your layouts, their history, the usage data, and the cached data. It keeps your settings, your saved bin designs, your saved baseplates and your cutout library. To remove everything, also clear the site data for gridfinitylayouttool.com in your browser settings.
+This deletes your layouts, their history, your Ask AI chats, the usage data, and the cached data. It keeps your settings, your saved bin designs, your saved baseplates and your cutout library. To remove everything, also clear the site data for gridfinitylayouttool.com in your browser settings.
 
 ## Sign-in and sync
 
@@ -70,7 +75,7 @@ From your Google or GitHub account, the Layout Tool keeps these things:
 
 With GitHub, the Layout Tool also reads the list of email addresses that GitHub verified for you. It uses them only to recognize Ko-fi supporters, and it keeps one-way codes made from them, not the addresses.
 
-When you sign in, the Layout Tool copies your work to your account on the server. That covers your layouts, saved bin designs, saved baseplates, layout folders, your cutout library, and the version history of your designs. Only your signed-in session can read them. Each account holds up to 100 layouts, 100 bin designs and 100 baseplates.
+When you sign in, the Layout Tool copies your work to your account on the server. That covers your layouts, saved bin designs, saved baseplates, layout folders, your cutout library, the version history of your designs, and your print settings. Only your signed-in session can read them. Each account holds up to 100 layouts, 100 bin designs and 100 baseplates.
 
 When you delete your account, the server deletes all of your synced data and the designs that you published to the community gallery. It also removes your likes and your reports. The local copies on this device stay. See [Delete your account](../sharing/accounts-and-sync#delete-your-account).
 
@@ -129,9 +134,9 @@ Each email has a link to a page where you can stop one kind of email or all of t
 
 ### Page view counts
 
-The Layout Tool and these docs also count page views with Vercel Web Analytics, a service of the company that hosts the site. Each page view records the page address, the page that linked to it, your approximate location, and your browser and device type.
+When <Ui k="settings.helpImprove" /> is on, these docs send a page view to the analytics service (PostHog) for each page you open, and nothing else. Each page view records the page address, the page that linked to it, your approximate location, and your browser and device type.
 
-The counts use no cookie and no ID in your browser. Vercel groups one visitor's page views with a value made from the request, and discards that value after 24 hours. The <Ui k="settings.helpImprove" /> switch doesn't stop these counts. A self-hosted copy of the Layout Tool doesn't send them.
+The docs use the same anonymous ID as the Layout Tool, so your docs pages and your use of the Layout Tool count as one visitor. When the switch is off, the docs send no page views. A self-hosted copy of the docs doesn't send them.
 
 ### Server error logs
 
@@ -149,7 +154,9 @@ The <Ui k="settings.helpImprove" /> switch doesn't stop these counts, because th
 
 This browser traces your tool photos first, every time. The photos stay on your device until you allow our GPU server, for one photo or for every scan.
 
-**<Ui k="settings.serverTrace" />** sends tool photos to our GPU server, as [Trace a photo](../cutouts/photo-trace#sharper-outlines-from-our-gpu-server) explains. A photo sized by a baseplate or a measuring strip stays on this device. The server runs on Modal, a GPU cloud company based in the United States. Nothing goes until you allow it. After this device's trace shows, the scan offers the server, and <Ui k="scan.serverTrace.ask.once" /> sends only that photo. After you pick <Ui k="scan.serverTrace.ask.always" />, a scan also wakes the server when it opens, without a photo, so that the server is ready.
+**<Ui k="settings.serverTrace" />** sends tool photos to our GPU server, as [Trace a photo](../cutouts/photo-trace#sharper-outlines-from-our-gpu-server) explains. A photo sized by a baseplate or a measuring strip stays on this device. The server runs on Modal, a GPU cloud company based in the United States. Nothing goes until you allow it. After this device's trace shows, the scan offers the server, and <Ui k="scan.serverTrace.ask.once" /> sends only that photo. After you pick <Ui k="scan.serverTrace.ask.always" />, a scan also wakes the server when it opens, without a photo, so that the server is ready. While a scan that used the server stays open, it asks the server to stay ready about every 80 seconds, also without a photo.
+
+Your answer in Settings also covers Ask AI. After you pick <Ui k="settings.serverTraceAlways" />, a photo that Ask AI measures goes to the server too, as [Ask AI](#ask-ai) explains. A yes to one photo of a scan doesn't cover a photo in Ask AI.
 
 Before this browser sends a photo, it saves the photo again as a JPEG, at up to 4096 pixels on its long edge. That copy has none of the photo's hidden data, such as where and when you took it. Everything in the picture goes, so keep other things out of the frame. The server traces the photo in memory and sends back the outlines. It doesn't save the photo, and its logs hold no part of it. As with any server, it gets your network address with each request.
 
@@ -159,7 +166,9 @@ To limit cost, our API keeps a code made from your network address for about an 
 
 These docs have Ask AI, a chat that answers questions about the Layout Tool from these pages. When you ask a question, the Layout Tool's server sends it to Anthropic, the company that runs the Claude model that writes the answer. The server sends your question, the docs page you are on, your language and the chat so far. It doesn't send your name or your email address.
 
-The app can have Ask AI too, as a [Labs](../settings/labs#ask-ai-in-the-app) feature. It stays off until you turn it on. In place of the docs page, a question in the app sends the tool on screen, such as the layout editor with a selected bin.
+The app has Ask AI too, beside your work in each tool. [Ask AI in the app](../getting-started/ask-ai) tells how to use it. It sends nothing to Anthropic until you ask a question. In place of the docs page, a question in the app sends the tool on screen, such as the layout editor with a selected bin.
+
+When the app opens, it asks the Layout Tool's server whether Ask AI is on. That request holds no question and none of your work. With <Ui k="settings.askAi.show" /> off in Settings, Ask AI hides, and the app sends that request only when you open Settings.
 
 Ask AI can read one of your saved layouts or your printer settings, but only when you allow it. It shows what it would send, and you choose **Allow for this chat** or **Not now**. After **Allow for this chat**, later reads in the same chat go without asking, until **New chat**. A read takes the layout's names, sizes, bins and items, not its notes.
 
@@ -167,9 +176,15 @@ What you share stays in the chat. The server sends it with each later question i
 
 Ask AI in the app can also read your bin designs and the baseplate settings of the open layout, with the same choice. A design read sends the design's name, its settings and how many bins in the open layout link to it. It doesn't send the design's 3D models or its picture. A pocket read sends the open design's name, the size and depth of its floor, and whether the floor has a custom shape. For each pocket, it sends the id, shape, label, place, size, turn, tilt, depth, fit clearance, group, group operation, repeat copy, and whether it cuts. A baseplate read sends the layout's name, its grid, the measured drawer, the print bed and the baseplate settings. The app also has **Always allow**, which lasts in this browser until you choose **Ask first** in a new chat.
 
-The `/check` command runs the app's own checks of the tool on screen and sends what they find with your question. A finding can name up to five of your bins or baseplate pieces.
+The `/check` command runs the app's own checks of the tool on screen and sends what they find with your question. A finding can name up to five of your bins, pockets or baseplate pieces.
 
-In the app, you can send a photo with a question. First, this browser makes the photo smaller, to at most 1568 pixels on its long edge, and removes the data that can tell where and when it was taken. The server sends the photo to Anthropic with that question only. The chat keeps the photo's size and its hash (a short code that identifies the photo), not the photo, so later questions do not send it again. The tab shows the photo in the chat until you reload the page, start a **New chat** or close the tab. The Layout Tool saves no copy. Before the first photo in this browser, Ask AI shows the photo and asks you, and **Send photos to Ask AI** lasts in this browser. After a photo, the answers in that chat link only to this site.
+In the app, you can send a photo with a question. First, this browser makes the photo smaller, to at most 1568 pixels on its long edge, and removes the data that can tell where and when it was taken. The server sends the photo to Anthropic with that question only. The chat keeps the photo's size and its hash (a short code that identifies the photo), not the photo, so later questions do not send it again. The tab shows the photo in the chat until you reload the page, start a **New chat**, open another chat or close the tab. The Layout Tool saves no copy. Before the first photo in this browser, Ask AI shows the photo and asks you, and **Send photos to Ask AI** lasts in this browser. After a photo, the answers in that chat link only to this site.
+
+Ask AI can measure the tools in a photo that you sent. This browser makes the trace, and Ask AI does not ask you again, because you chose to send the photo. With <Ui k="settings.serverTrace" /> set to <Ui k="settings.serverTraceAsk" /> or <Ui k="settings.serverTraceNever" />, the trace sends the photo nowhere. With <Ui k="settings.serverTraceAlways" />, our GPU server traces the photo too, as [Tool photos](#tool-photos) explains. The server gets a copy of the file that you picked, at up to 4096 pixels on its long edge and without its hidden data. For that copy, the tab holds the file in memory while it shows the photo in the chat.
+
+From a scan in the bin designer, <Ui k="askAi.title" /> puts the photo of the scan in the question field. As with any photo, the server gets it only when you send the question. For that photo, Ask AI uses the outlines of the scan as you left them.
+
+The app then sends the result with the chat. The result holds the size of the photo, the number of outlines, and the size and place of each outline. It also says what gave the scale, where that lies in the photo, and whether our GPU server made the trace. A short key names the photo, so that a pocket can take one of its outlines. The points of each outline stay in this tab. When you apply a pocket, they become part of your bin design.
 
 When you apply a change or say no to it, the server gets the result. For a bin design, the result also tells how many placed bins resized or unlinked.
 
@@ -177,11 +192,19 @@ When a chat gets long, Ask AI condenses its earlier messages into a short summar
 
 A plan that Ask AI draws travels in its link, after the `#`. The browser never sends that part to a server.
 
-The chat stays in this browser tab, and it ends when you close the tab.
+In the app, Ask AI keeps up to your last 20 chats in this browser, so you can open one again. A saved chat holds its questions, its answers and the data that you shared in it, but no photo. It stays on this device, and sync does not copy it to your account. When you ask in a saved chat, this browser sends that chat to the server again, as it does for each question.
+
+A saved chat gets a short title after its first answer. To write the title, the server sends your first question and the start of that answer to Anthropic one more time. The title stays in this browser with the chat, and the server keeps no copy of it.
+
+To see the saved chats, click the title of the chat at the top of Ask AI, or type `/history`. In that list, you can delete one chat, or click <Ui k="askAi.history.clear" /> to delete them all. <Ui k="settings.storage.clearAllData" /> in Settings deletes them too, and it ends the chat in this tab. After 20 chats, each new chat replaces the chat with the oldest last answer.
+
+In these docs, the chat stays in this browser tab, and it ends when you close the tab.
+
+To limit cost, the server counts the questions that each maker asks in the app in one day. For the count, it keeps a code made from your network address for up to two days. When you are signed in, it also keeps a code made from your account. The server keeps these one-way codes, not the address or the account ID, and it keeps no question with a code.
 
 If <Ui k="settings.helpImprove" /> is on, the server also sends each question and its answer to PostHog, to check the quality of the answers. With them go the docs page or the tool, your language and a random chat ID. It says whether a question had a photo and which tools Ask AI used. It also sends what Ask AI gave each tool, such as a page to read or the changes that it proposes. For a calculator, a plan or a search of these docs, it also sends the result, such as the grid that fits a drawer size or the bins of a plan. The server takes the ID of a layout or a design out of each tool input. It doesn't send the photo or a copy of what Ask AI read, but an answer or a tool input can quote it.
 
-The thumbs under an answer go to PostHog too. With the switch off, Ask AI sends no questions, answers, tool inputs or thumbs to PostHog. A Global Privacy Control or Do Not Track signal starts the switch off.
+The thumbs under an answer go to PostHog too. After a thumbs down, the app asks what was wrong. The reason that you choose and the note that you write go to PostHog with that answer. With the switch off, Ask AI sends no questions, answers, tool inputs or thumbs to PostHog, and the app shows no thumbs. A Global Privacy Control or Do Not Track signal starts the switch off.
 
 When an answer fails, the server still writes an error log, as [Server error logs](#server-error-logs) explains. The log holds the error message, not your question or the answer.
 
@@ -189,7 +212,13 @@ When an answer fails, the server still writes an error log, as [Server error log
 
 You can connect Claude or another AI assistant to the Layout Tool's MCP server, as [Use the Layout Tool from an AI assistant](../reference/ai-assistants) explains. Then your chat goes to the company that runs the assistant, under its own terms. The Layout Tool never sees your chat.
 
-When the assistant uses a tool, it sends the tool's input to the Layout Tool's server. The input is what the assistant chose to send for the tool: drawer sizes, bin sizes, labels or a print bed size. The server answers and keeps no input. The tools can't read or change your saved layouts.
+When the assistant uses a tool, it sends the tool's input to the Layout Tool's server. The input is what the assistant chose to send for the tool: drawer sizes, bin sizes, labels, a print bed size, the name and settings of a bin design, the link of a design to change, the words of a docs search or the link of a docs page. The server answers and keeps no input. The tools at the public address can't read or change your saved layouts.
+
+An assistant can open a photo scan for you. The scan page traces your photos on your phone, or on our GPU server when your setting allows it, as [Tool photos](#tool-photos) explains. Only the outlines go to our server, so that the assistant can read them. The server deletes them when the scan ends, 30 minutes after it opens.
+
+An assistant that runs commands on your computer can send a photo file straight to our GPU server. Then the file goes as it is, with its hidden data, such as where and when you took it. The server reads only which way the photo is turned, traces the photo in memory, and doesn't save it. It sends the outlines to the scan. It sends a picture of the outlines on your photo back to the assistant, so that picture goes to the company that runs the assistant. To limit cost, our API keeps a code made from your network address for about an hour after the assistant asks to send a photo.
+
+You can also [connect an assistant to your account](../reference/ai-assistants#connect-your-account). Its tools then read and write the layouts and bin designs that sync to your account, with the access that you allowed. The server keeps a record of the assistant and its access, and deletes it when you end the access. It keeps each proposal from the assistant for 30 days. Before the assistant changes or deletes an item, the server keeps a copy of it for up to 30 days. It keeps 50 copies and 4 MB of copies at most for each account, and removes the oldest copies first.
 
 For each tool call, the server sends one event to PostHog: the tool name, the result, the time it took and the name of the assistant's software. The event holds no input. The server has no <Ui k="settings.helpImprove" /> switch to read, so these events don't depend on it.
 

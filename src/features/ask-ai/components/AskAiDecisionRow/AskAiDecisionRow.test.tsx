@@ -104,6 +104,39 @@ describe('AskAiDecisionRow', () => {
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
   });
 
+  it('shows what the stored chat tells when this tab holds no decision, with no Undo and no map', () => {
+    useHistoryStore.getState().push(layout, 'layout.applyChangeSet');
+    const { rerender } = render(
+      <AskAiDecisionRow callId="toolu_h" stored={{ decided: 'applied', summary: 'Spice bins' }} />
+    );
+    expect(screen.getByRole('region', { name: 'Applied' })).toHaveTextContent('Spice bins');
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+
+    rerender(
+      <AskAiDecisionRow callId="toolu_h" stored={{ decided: 'created', summary: 'Pen tray' }} />
+    );
+    expect(screen.getByRole('region', { name: 'Applied' })).toHaveTextContent('Created');
+
+    rerender(
+      <AskAiDecisionRow callId="toolu_h" stored={{ decided: 'declined', summary: 'Spice bins' }} />
+    );
+    expect(screen.getByRole('region', { name: 'Not applied' })).toHaveTextContent('Spice bins');
+  });
+
+  it("shows this tab's own decision in place of the stored one, with its map and Undo", () => {
+    useLayoutStore.setState({ layout: { ...layout, name: 'After' } });
+    useHistoryStore.getState().push(layout, 'layout.applyChangeSet');
+    useAskAiDecisions.getState().record('toolu_a', applied, useHistoryStore.getState().past.at(-1));
+    render(
+      <AskAiDecisionRow callId="toolu_a" stored={{ decided: 'applied', summary: 'Stored' }} />
+    );
+    expect(screen.getByText('Add five spice bins along the front')).toBeInTheDocument();
+    expect(screen.queryByText('Stored')).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'The layout after the changes' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+  });
+
   it('shows nothing for a call without a decision', () => {
     const { container } = render(<AskAiDecisionRow callId="toolu_none" />);
     expect(container).toBeEmptyDOMElement();
@@ -150,5 +183,39 @@ describe('the Applied row of a design change', () => {
     render(<AskAiDecisionRow callId="toolu_n" toolMode="designer" />);
     expect(screen.getByText('Created')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+  });
+
+  describe('an appearance change', () => {
+    const appearance = { onTop: true, undo: vi.fn() };
+
+    beforeEach(() => {
+      appearance.onTop = true;
+      appearance.undo.mockClear();
+      registerChangeOwner('appearance', {
+        subscribe: () => () => undefined,
+        build: () => null,
+        buildError: () => null,
+        canUndo: () => appearance.onTop,
+        undo: appearance.undo,
+      });
+      useAskAiDecisions
+        .getState()
+        .record('toolu_s', { outcome: 'applied', summary: 'Light theme', tool: 'appearance' });
+    });
+
+    it('offers its own Undo in any tool, also in a shared live room', () => {
+      collab.isCollaborative = true;
+      render(<AskAiDecisionRow callId="toolu_s" toolMode="layout" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+      expect(appearance.undo).toHaveBeenCalledWith('toolu_s');
+      expect(useHistoryStore.getState().past).toHaveLength(0);
+    });
+
+    it('hides Undo once a later edit owns the settings', () => {
+      appearance.onTop = false;
+      render(<AskAiDecisionRow callId="toolu_s" toolMode="designer" />);
+      expect(screen.getByText('Applied')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    });
   });
 });

@@ -1,5 +1,6 @@
 import type { BedCapacity } from '@/core/constants';
 import { useTranslation } from '@/i18n';
+import { AskAiLink } from '@/shared/components/AskAiLink';
 
 interface SplitWarningProps {
   binWidth: number;
@@ -122,12 +123,15 @@ export function SplitWarning({
   compact = false,
 }: SplitWarningProps) {
   const t = useTranslation();
-  const partWidthMm = binWidth * gridUnitMm + (overhangMm?.width ?? 0);
-  const partDepthMm = binDepth * gridUnitMm + (overhangMm?.depth ?? 0);
-  const { keptWhole } = maxGridUnits;
+  // A lean is a computed length, so it carries more decimals than a reader wants.
+  const tenths = (sizeMm: number): number => Math.round(sizeMm * 10) / 10;
+  const partWidthMm = tenths(binWidth * gridUnitMm + (overhangMm?.width ?? 0));
+  const partDepthMm = tenths(binDepth * gridUnitMm + (overhangMm?.depth ?? 0));
+  const { keptWhole, slanted } = maxGridUnits;
   const needsSplit = binWidth > maxGridUnits.width || binDepth > maxGridUnits.depth;
-  const pieces =
-    Math.ceil(binWidth / maxGridUnits.width) * Math.ceil(binDepth / maxGridUnits.depth);
+  const pieces = maxGridUnits.pieces
+    ? maxGridUnits.pieces.widths.length * maxGridUnits.pieces.depths.length
+    : Math.ceil(binWidth / maxGridUnits.width) * Math.ceil(binDepth / maxGridUnits.depth);
 
   if (!needsSplit && !keptWhole) {
     // Show success state - bin fits print bed
@@ -207,13 +211,35 @@ export function SplitWarning({
           </svg>
           <span className="font-medium">{t('inspector.split.title')}</span>
         </div>
-        <p className="text-xs opacity-80">
-          {t(keptWhole ? 'inspector.split.wholeMessage' : 'inspector.split.message', {
+        {slanted ? (
+          <>
+            <p className="text-xs opacity-80">
+              {t('binDesigner.printFit.slantTooLarge', {
+                width: printBedSize,
+                depth: printBedDepth,
+              })}
+            </p>
+            <p className="mt-1 text-xs opacity-80">
+              {t('binDesigner.printFit.slantTooLargeDetail')}
+            </p>
+          </>
+        ) : (
+          <p className="text-xs opacity-80">
+            {t(keptWhole ? 'inspector.split.wholeMessage' : 'inspector.split.message', {
+              widthMm: partWidthMm,
+              depthMm: partDepthMm,
+              bedSize: `${printBedSize}×${printBedDepth}`,
+            })}
+          </p>
+        )}
+        <AskAiLink
+          question={t('askAi.problem.binOverBed', {
             widthMm: partWidthMm,
             depthMm: partDepthMm,
-            bedSize: `${printBedSize}×${printBedDepth}`,
+            bedSize: `${printBedSize} × ${printBedDepth}`,
           })}
-        </p>
+          className="-ml-1.5 mt-1"
+        />
       </div>
     </div>
   );

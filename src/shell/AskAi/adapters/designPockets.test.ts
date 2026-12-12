@@ -8,6 +8,7 @@ import { useHistoryStore } from '@/core/cqrs/undo/historyStore';
 import { useLayoutStore } from '@/core/store';
 import { binId, designId, gridUnits } from '@/core/types';
 import type { DesignCallData } from '@/features/ask-ai/utils/designCalls';
+import { keepPhotoOutlines } from '@/features/ask-ai/utils/photoOutlineStore';
 import { useDesignerStore, useGhostPockets } from '@/features/bin-designer';
 import { closeDesignerDb } from '@/features/bin-designer/storage/DesignerStorage';
 import { useDesignPreviewStore } from '@/features/bin-designer/store/designPreview';
@@ -119,6 +120,46 @@ describe('a design change with pockets', () => {
     expect(params()).toMatchObject({ style: 'standard', base: { solid: false }, cutouts: [] });
   });
 
+  it('makes the bin bigger and adds a pocket with the outline of a photo trace, in one card', async () => {
+    const hook: [number, number][] = [
+      [0, 0],
+      [150, 0],
+      [150, 30],
+      [120, 30],
+      [120, 10],
+      [0, 10],
+    ];
+    keepPhotoOutlines(
+      '3f9a2c',
+      new Map([['t1', { units: 'mm', long: 150, slack: 0, points: hook }]])
+    );
+
+    const card = await prepared(
+      call(
+        [
+          { path: 'style', value: 'solid' },
+          { path: 'width', value: 5 },
+        ],
+        [{ path: 'new.1', value: { shape: 'path', trace: '3f9a2c.t1', x: 10, y: 10 } }]
+      )
+    );
+    expect(card.settled).toBeUndefined();
+    const result = await apply(card);
+
+    expect(result).toMatchObject({
+      outcome: 'applied',
+      pockets: { added: 1, changed: 0, removed: 0 },
+    });
+    expect(params().width).toBe(5);
+    expect(params().cutouts.at(-1)).toMatchObject({
+      shape: 'path',
+      x: 10,
+      y: 10,
+      width: 150,
+      depth: 30,
+    });
+  });
+
   it('resizes the linked bins and adds the pockets, and one Undo reverts both histories', async () => {
     useDesignerStore
       .getState()
@@ -161,6 +202,7 @@ describe('a design change with pockets', () => {
     expect(result).toEqual({
       outcome: 'applied',
       created: true,
+      designId: new URLSearchParams(window.location.search).get('id'),
       resized: 0,
       unlinked: 0,
       pockets: { added: 1, changed: 0, removed: 0 },
@@ -232,6 +274,45 @@ describe('a design change with pockets', () => {
     expect(result).toMatchObject({ outcome: 'applied', created: false });
     // Each wrench is a pocket, and the set adds more, such as its finger channel.
     expect((result as { pockets?: { added: number } }).pockets?.added).toBeGreaterThanOrEqual(4);
+  });
+
+  it('takes the room that a refused pocket of a traced tool names, with the same pocket, in one card', async () => {
+    useDesignerStore
+      .getState()
+      .setParams({ style: 'solid', base: { ...params().base, solid: true } });
+    const outline: [number, number][] = [
+      [0, 0],
+      [150, 0],
+      [150, 30],
+      [0, 30],
+    ];
+    keepPhotoOutlines(
+      '3f9a2c',
+      new Map([['t1', { units: 'mm', long: 150, slack: 0, points: outline }]])
+    );
+    const tool = { path: 'new.1', value: { shape: 'path', trace: '3f9a2c.t1', x: 10, y: 10 } };
+    const alone = await prepareCutoutCall({
+      id: 'toolu_tool',
+      name: 'propose_cutout_changes',
+      input: { summary: 'Add the tool', set: [tool] },
+    });
+    expect(alone?.settled).toMatchObject({
+      outcome: 'refused',
+      path: 'new.1',
+      reason: expect.stringContaining('These changes put "new.1" past the floor. The bin needs'),
+    });
+    const room = (alone?.settled as { room?: { path: string; value: unknown }[] } | undefined)
+      ?.room;
+    expect(room).toBeDefined();
+
+    const card = await prepared(call(room ?? [], [tool]));
+    expect(card.settled).toBeUndefined();
+    expect(await apply(card)).toMatchObject({
+      outcome: 'applied',
+      pockets: { added: 1, changed: 0, removed: 0 },
+    });
+    expect(params().width).toBeGreaterThan(2);
+    expect(params().cutouts.at(-1)).toMatchObject({ shape: 'path', x: 10, y: 10, width: 150 });
   });
 
   it('ends the ghosts on a clear', async () => {

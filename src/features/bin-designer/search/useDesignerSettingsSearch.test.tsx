@@ -7,8 +7,8 @@ import type { ControlAvailabilityContext } from './controlAvailability';
 const allAvailable: ControlAvailabilityContext = {
   style: 'standard',
   hasText: true,
-  bedFitShown: true,
-  viewMode: 'rail',
+  printFitShown: true,
+  splitOptionsShown: true,
   slideTrayEnabled: true,
   scanAvailable: true,
   toolSetAvailable: true,
@@ -17,8 +17,8 @@ const allAvailable: ControlAvailabilityContext = {
 const restricted: ControlAvailabilityContext = {
   style: 'solid',
   hasText: false,
-  bedFitShown: false,
-  viewMode: 'scroll',
+  printFitShown: false,
+  splitOptionsShown: false,
   slideTrayEnabled: false,
   scanAvailable: false,
   toolSetAvailable: false,
@@ -37,14 +37,34 @@ describe('useDesignerSettingsSearch', () => {
     expect(offers({ ...allAvailable, scanAvailable: false })).toBe(false);
   });
 
+  it('keeps the print-fit notice searchable but drops split options it does not render', () => {
+    const notesOnly = { ...allAvailable, printFitShown: true, splitOptionsShown: false };
+    const results = renderHook(() => useDesignerSettingsSearch('split', notesOnly)).result.current;
+    expect(results.some((r) => r.kind === 'option' && r.controlId === 'bd-print-fit')).toBe(false);
+    const section = renderHook(() => useDesignerSettingsSearch('', notesOnly)).result.current;
+    expect(ids(section)).toContain('bd-print-fit');
+
+    const withOptions = renderHook(() => useDesignerSettingsSearch('split', allAvailable)).result
+      .current;
+    expect(withOptions.some((r) => r.id === 'opt-split-to-fit-bed')).toBe(true);
+  });
+
   it('browses only the sections, ordered by category, when the query is empty', () => {
     const { result } = renderHook(() => useDesignerSettingsSearch('', allAvailable));
     expect(result.current).toHaveLength(DESIGNER_CONTROL_SEARCH.length);
     expect(result.current.every((r) => r.kind === 'section')).toBe(true);
     expect(result.current[0].category).toBe('shape');
-    const order = ['shape', 'interior', 'features', 'style', 'print'];
+    const order = ['shape', 'top', 'interior', 'base', 'finishing'];
     const seen = result.current.map((r) => order.indexOf(r.category));
     expect(seen).toEqual([...seen].sort((a, b) => a - b));
+  });
+
+  it('files the stacking lip under Top rim, in Top', () => {
+    const { result } = renderHook(() => useDesignerSettingsSearch('stacking lip', allAvailable));
+    const hit = result.current.find((r) => r.label === 'Stacking lip');
+    expect(hit?.controlId).toBe('bd-top-rim');
+    expect(hit?.category).toBe('top');
+    expect(hit?.breadcrumb).toBe('Top rim');
   });
 
   it('surfaces a finer sub-option, with its section as a breadcrumb', () => {
@@ -63,9 +83,41 @@ describe('useDesignerSettingsSearch', () => {
     expect(hit?.highlight).toEqual([[12, 17]]);
   });
 
+  it('finds Taper walls first for a draft angle', () => {
+    const { result } = renderHook(() => useDesignerSettingsSearch('draft angle', allAvailable));
+    expect(result.current[0]?.label).toBe('Taper walls');
+    expect(result.current[0]?.controlId).toBe('bd-overhang');
+  });
+
   it('matches a section by a synonym that is not in its label', () => {
     const { result } = renderHook(() => useDesignerSettingsSearch('drainage', allAvailable));
     expect(ids(result.current)).toContain('bd-floor-pattern');
+  });
+
+  it('names the group that opens for a result, the same group in both views', () => {
+    const { result } = renderHook(() => useDesignerSettingsSearch('drainage', allAvailable));
+    const hit = result.current.find((r) => r.controlId === 'bd-floor-pattern');
+    expect(hit?.category).toBe('base');
+    expect(hit?.categoryLabel).toBe('Base');
+  });
+
+  it('finds Label slots in Interior and Drainage holes in Base', () => {
+    const slots = renderHook(() => useDesignerSettingsSearch('label slots', allAvailable));
+    const slotHit = slots.result.current.find((r) => r.label === 'Label slots');
+    expect(slotHit?.controlId).toBe('bd-label-slots');
+    expect(slotHit?.category).toBe('interior');
+
+    const drainage = renderHook(() => useDesignerSettingsSearch('drainage holes', allAvailable));
+    const drainHit = drainage.result.current.find((r) => r.label === 'Drainage holes');
+    expect(drainHit?.controlId).toBe('bd-floor-pattern');
+    expect(drainHit?.category).toBe('base');
+  });
+
+  it('keeps Floor text in Finishing under its own section', () => {
+    const { result } = renderHook(() => useDesignerSettingsSearch('floor text', allAvailable));
+    const hit = result.current.find((r) => r.label === 'Floor text');
+    expect(hit?.controlId).toBe('bd-floor-text');
+    expect(hit?.category).toBe('finishing');
   });
 
   it('ranks an exact-label hit first', () => {

@@ -256,24 +256,24 @@
         "width": {
           "type": "number",
           "minimum": 0.5,
-          "maximum": 16,
+          "maximum": 50,
           "multipleOf": 0.5,
           "x-constant": {
             "minimum": "DESIGNER_CONSTRAINTS.MIN_DIMENSION",
             "maximum": "DESIGNER_CONSTRAINTS.MAX_DIMENSION"
           },
-          "description": "Width in grid units. 0.5 increments allowed."
+          "description": "Width in grid units. 0.5 increments allowed. Width × depth is at most 1024 (DESIGNER_CONSTRAINTS.MAX_FOOTPRINT), and both are at most 16 (MAX_PATTERN_DIMENSION) with a wall pattern, a floor pattern or a cellMask."
         },
         "depth": {
           "type": "number",
           "minimum": 0.5,
-          "maximum": 16,
+          "maximum": 50,
           "multipleOf": 0.5,
           "x-constant": {
             "minimum": "DESIGNER_CONSTRAINTS.MIN_DIMENSION",
             "maximum": "DESIGNER_CONSTRAINTS.MAX_DIMENSION"
           },
-          "description": "Depth in grid units. 0.5 increments allowed."
+          "description": "Depth in grid units. 0.5 increments allowed. See width for the footprint and pattern limits."
         },
         "height": {
           "type": "number",
@@ -450,6 +450,12 @@
           "type": "boolean",
           "default": true,
           "description": "Whether a bin larger than the print bed is cut into pieces that fit it. Omit to split. false exports the bin whole in the designer, the print list and the layout ZIP, to split in a slicer."
+        },
+        "splitMode": {
+          "type": "string",
+          "enum": ["equal", "gridLines"],
+          "default": "equal",
+          "description": "Where a bin larger than the print bed is cut. gridLines cuts only between feet, so each piece seats in a baseplate on its own and may add a piece. Omit for equal pieces."
         },
         "featureColors": {
           "$ref": "#/$defs/FeatureColorConfig"
@@ -2794,24 +2800,30 @@
           "x-constant": {
             "enum": "WALL_TEXT_ALIGNS"
           },
-          "description": "Older vertical alignment for all wall text. The importer moves it into style.anchor, so new files set style.anchor instead."
+          "description": "Older vertical alignment for all wall text. The importer moves it into the anchor of allWallsStyle, and of lidStyle and floorStyle where that text exists, so new files set those instead."
         },
         "style": {
-          "$ref": "#/$defs/TextStyleOverride"
+          "$ref": "#/$defs/TextStyleOverride",
+          "description": "Older style shared by every surface. The importer moves it under allWallsStyle, lidStyle and floorStyle where that surface has text, then drops it. New files set those instead."
+        },
+        "allWallsStyle": {
+          "$ref": "#/$defs/TextStyleOverride",
+          "description": "Style for the text on all four walls, applied over textDefaults. It does not style the lid or floor text."
         },
         "lidStyle": {
-          "$ref": "#/$defs/TextStyleOverride"
+          "$ref": "#/$defs/TextStyleOverride",
+          "description": "Style for the lid text, applied over textDefaults."
         },
         "floorStyle": {
           "$ref": "#/$defs/TextStyleOverride",
-          "description": "Style for the floor text, applied over style. A through-cut engraves instead."
+          "description": "Style for the floor text, applied over textDefaults. A through-cut engraves instead."
         },
         "wallStyles": {
           "type": "object",
           "additionalProperties": {
             "$ref": "#/$defs/TextStyleOverride"
           },
-          "description": "Per-wall style overrides keyed by side. Applied over insideStyle."
+          "description": "Per-wall style overrides keyed by side. Applied over allWallsStyle and insideStyle."
         },
         "wallFaces": {
           "type": "object",
@@ -2825,7 +2837,7 @@
         },
         "insideStyle": {
           "$ref": "#/$defs/TextStyleOverride",
-          "description": "Style for inside-facing wall text, applied over style. Dropped on load when no wall faces inside."
+          "description": "Style for inside-facing wall text, applied over allWallsStyle. Dropped on load when no wall faces inside."
         }
       }
     },
@@ -3356,8 +3368,9 @@
           "description": "Absent means enabled is inferred from any non-zero side."
         },
         "profile": {
-          "enum": ["chamfer", "fillet"],
-          "description": "Cross-section shape."
+          "enum": ["chamfer", "fillet", "draft"],
+          "x-constant": { "enum": "WALL_TAPER_PROFILES" },
+          "description": "Cross-section shape. draft leans the whole wall from the base to the rim at angleDeg; its sides and the rim overhang are derived from that angle and the wall height, and bandHeight is ignored."
         },
         "bandHeight": {
           "type": "number",
@@ -3408,6 +3421,57 @@
             "maximum": "DESIGNER_CONSTRAINTS.MAX_TAPER"
           },
           "description": "Magnitude on +Y in mm."
+        },
+        "angleDeg": {
+          "$ref": "#/$defs/WallTaperSides",
+          "description": "Draft only: the lean of each side, which the app keeps when the wall height changes."
+        }
+      }
+    },
+    "WallTaperSides": {
+      "type": "object",
+      "description": "A draft's lean on each side, in degrees from vertical. 0 keeps the side vertical.",
+      "required": ["left", "right", "front", "back"],
+      "properties": {
+        "left": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 45,
+          "x-constant": {
+            "minimum": "DESIGNER_CONSTRAINTS.MIN_DRAFT_ANGLE",
+            "maximum": "DESIGNER_CONSTRAINTS.MAX_DRAFT_ANGLE"
+          },
+          "description": "-X wall."
+        },
+        "right": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 45,
+          "x-constant": {
+            "minimum": "DESIGNER_CONSTRAINTS.MIN_DRAFT_ANGLE",
+            "maximum": "DESIGNER_CONSTRAINTS.MAX_DRAFT_ANGLE"
+          },
+          "description": "+X wall."
+        },
+        "front": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 45,
+          "x-constant": {
+            "minimum": "DESIGNER_CONSTRAINTS.MIN_DRAFT_ANGLE",
+            "maximum": "DESIGNER_CONSTRAINTS.MAX_DRAFT_ANGLE"
+          },
+          "description": "-Y wall."
+        },
+        "back": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 45,
+          "x-constant": {
+            "minimum": "DESIGNER_CONSTRAINTS.MIN_DRAFT_ANGLE",
+            "maximum": "DESIGNER_CONSTRAINTS.MAX_DRAFT_ANGLE"
+          },
+          "description": "+Y wall."
         }
       }
     },

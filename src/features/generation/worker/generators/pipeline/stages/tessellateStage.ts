@@ -30,6 +30,8 @@ import { setLastExportShellCount, setLastSolid } from '../../shapeCache';
 import { paramsFingerprint } from '@/shared/generation/paramsFingerprint';
 import { getSocketMesh, setSocketMesh, socketMeshKey } from '../../socketMeshCache';
 import { keepOuterShell } from '../../utils/outerShell';
+import { splitFloorBetweenFeet } from '../../utils/floorSplit';
+import { buildSocketPreviewMesh } from '../../socketPreviewMesh';
 import { copyFaceOrigins } from '../collectOrigins';
 import { EDGE_ANGULAR_TOLERANCE_RAD } from '@/shared/constants/tessellation';
 import { isWasmTrap } from '@/shared/generation/wasmTrap';
@@ -106,11 +108,14 @@ function holdsBodyAndSocket(fused: Shape3D, body: Shape3D, socket: Shape3D): boo
  * which the outer-shell collapse would throw away, so the collapsed result
  * has to still reach the socket too. Leaves both operands alive.
  */
-function fuseWhole(body: Shape3D, socket: Shape3D): Shape3D | null {
+function fuseWhole(body: Shape3D, socket: Shape3D, glue: boolean): Shape3D | null {
   let result: Shape3D | null = null;
   try {
-    result = unwrap(fuse(body, socket));
-    if (!holdsBodyAndSocket(result, body, socket)) {
+    result = unwrap(fuse(body, socket, glue ? { optimisation: 'commonFace' } : {}));
+    // Glue mode skips face intersection, so a foot it could not join comes
+    // back as a shell of its own, and the outer-shell collapse would drop that
+    // foot without moving the bounds that `covers` checks.
+    if ((glue && getShells(result).length !== 1) || !holdsBodyAndSocket(result, body, socket)) {
       result.delete();
       return null;
     }
@@ -136,9 +141,16 @@ function fuseWhole(body: Shape3D, socket: Shape3D): Shape3D | null {
  * Fuse the deferred socket into the body for export. When the kernel cannot,
  * export the two side by side in one compound: they meet only at the floor, so
  * the file carries the whole bin, seam and all, instead of a body without feet.
+ *
+ * The feet only touch the floor, which is the case glue mode is for, and it
+ * skips the face intersection that makes the plain fuse slow. The plain fuse
+ * still runs when the glued one does not come back whole.
  */
-function fuseSocketForExport(body: Shape3D, socket: Shape3D): Shape3D {
-  const fused = fuseWhole(body, socket);
+function fuseSocketForExport(rawBody: Shape3D, socket: Shape3D): Shape3D {
+  const split = splitFloorBetweenFeet(rawBody, socket);
+  if (split) rawBody.delete();
+  const body = split ?? rawBody;
+  const fused = fuseWhole(body, socket, true) ?? fuseWhole(body, socket, false);
   if (fused) {
     body.delete();
     socket.delete();
@@ -207,8 +219,24 @@ export const tessellateStage: PipelineStage = {
     // socket only meets the body at a hidden interface, so the merged mesh is
     // visually identical to the fused shell (though not watertight at the seam).
     let deferredMesh: MeshData | null = null;
-    const { deferredSolid, deferredSolidKey } = ctx;
-    if (deferredSolid) {
+    const { deferredSolid, deferredSolidKey, deferredSocketPreview } = ctx;
+    if (deferredSocketPreview) {
+      const cacheKey = socketMeshKey(
+        deferredSocketPreview.key,
+        tolerance,
+        angularToleranceRad,
+        buildTime
+      );
+      let cached = getSocketMesh(cacheKey);
+      if (!cached) {
+        cached = buildSocketPreviewMesh(deferredSocketPreview.spec, deferredSocketPreview.zOffset, {
+          tolerance,
+          angularToleranceRad,
+        });
+        setSocketMesh(cacheKey, cached);
+      }
+      deferredMesh = toIndexedMeshData(cached.mesh, cached.edgeLines, ctx.originToTag);
+    } else if (deferredSolid) {
       try {
         // Reuse the socket's mesh across edits that don't change its geometry or
         // the tessellation tolerance — the dominant case during interactive
@@ -246,6 +274,7 @@ export const tessellateStage: PipelineStage = {
       coarseMesh: null,
       solid: null,
       deferredSolid: null,
+      deferredSocketPreview: null,
     };
   },
 };

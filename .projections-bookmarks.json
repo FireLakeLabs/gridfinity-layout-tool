@@ -1,0 +1,181 @@
+{
+  "format": "projections.bookmarks",
+  "version": 0,
+  "bookmarks": [
+    {
+      "id": "github-actions-jobs-ci-pr-5326",
+      "title": "#5326 ci: route generator shards to the mac mini when it has room, else the cloud (#5326)",
+      "projectionId": "github-actions-jobs-ci",
+      "before": "df928d143f1415843b8c1af786939c0a125852d2",
+      "after": "8d263f38ef6c671faf36468279f360a730b9b0b3"
+    },
+    {
+      "id": "github-actions-jobs-ci-pr-5414",
+      "title": "#5414 chore(trace): add the GPU trace service, not yet called by the app (#5414)",
+      "projectionId": "github-actions-jobs-ci",
+      "before": "ca436a8e41c56a08823eec419dca4f77792b3f30",
+      "after": "25dcad7d4d4a2496e728f33373bb38ba26bf13d0"
+    },
+    {
+      "id": "github-actions-jobs-ci-pr-5672",
+      "title": "#5672 chore(factory): run queued issues through an agent worker (#5672)",
+      "projectionId": "github-actions-jobs-ci",
+      "before": "1f2c22603e5bf9620e6d8436d4d289aa4602d6bf",
+      "after": "d46589f836bbc2d2c9355a3c1d47b8e28a7f86f9"
+    },
+    {
+      "id": "github-actions-jobs-factory-worker-pr-5682",
+      "title": "#5682 fix(factory): run the worker on its own ref (#5682)",
+      "projectionId": "github-actions-jobs-factory-worker",
+      "before": "de5f85beecc8794a1cfe96949c88f9541344658c",
+      "after": "13bfacb6117dbae7e4bd55af742748da5c97c94b"
+    },
+    {
+      "id": "github-actions-jobs-factory-worker-pr-5689",
+      "title": "#5689 feat(factory): add the factory gate, auto-merge, and fix rounds (#5689)",
+      "projectionId": "github-actions-jobs-factory-worker",
+      "before": "c78d6750016c3fbadd2ad2835db29034a523d186",
+      "after": "2de129c403b0f58bbb93040749cbdacdd2ddce4a"
+    },
+    {
+      "id": "github-actions-jobs-factory-worker-pr-5677",
+      "title": "#5677 fix(factory): give the worker agent explicit permissions (#5677)",
+      "projectionId": "github-actions-jobs-factory-worker",
+      "before": "5725422cda748d48b6c9cb5edb90bec9dd735017",
+      "after": "d2266eae121833ecc406e79d1b3d4129859caaad"
+    },
+    {
+      "id": "workspace-dependencies-pr-5524",
+      "title": "#5524 feat(mcp): return a picture of the plan from plan_layout (#5524)",
+      "projectionId": "workspace-dependencies",
+      "before": "885e73f2b847232d90a3baba303fd7c791b9e6b5",
+      "after": "687509bd0ec9dc251391daaebc5d19ef4d341ae6"
+    },
+    {
+      "id": "workspace-dependencies-pr-5157",
+      "title": "#5157 feat(docs): add the Ask AI panel, hidden until launch (#5157)",
+      "projectionId": "workspace-dependencies",
+      "before": "ae8ecb02584c6dc37ef76fbbb4b3b8050d335848",
+      "after": "b5dcd108277e3fe8f8297d122e223b073c8ca4f8"
+    },
+    {
+      "id": "workspace-dependencies-pr-5437",
+      "title": "#5437 chore(deps): bump @types/react from 19.3.0 to 19.3.1 in the react group (#5437)",
+      "projectionId": "workspace-dependencies",
+      "before": "04d508ad6f3c593a4d8173cfdb8e530eb87960ab",
+      "after": "5274c97fdedc42a8daa5884e027c395d5fa6d3a9"
+    },
+    {
+      "id": "cqrs-commands-pr-5266",
+      "title": "#5266 feat(cqrs): apply a previewed change set as one all-or-nothing edit",
+      "projectionId": "cqrs-commands",
+      "before": "cf0b64af1df2346a6b0d7f3bcb570ccb039a6553",
+      "after": "673a4cfe76961993fa3183cb567211fbc1876291"
+    },
+    {
+      "id": "cqrs-commands-pr-4992",
+      "title": "#4992 fix(layers): move a cleared layer's bins to the stash",
+      "projectionId": "cqrs-commands",
+      "before": "d1a46f5ae6fe41bdfadfd66f39be8d633f8fde17",
+      "after": "88e234a7fd6e6d708974444d01aa2ce2c5da218e"
+    },
+    {
+      "id": "api-env-pr-5733",
+      "title": "#5733 feat(api): make a bin's print files on the server behind a link that expires",
+      "projectionId": "api-env",
+      "before": "0c2323f21c483dd852983ed919ec52fac7acb05b",
+      "after": "c0446f1b3f1a3e481d07e5cf4d1b0039946cd4f9"
+    },
+    {
+      "id": "api-env-pr-5607",
+      "title": "#5607 feat(sync): sync the print settings and the default print bed with the account",
+      "projectionId": "api-env",
+      "before": "4753ece03b68ef4f24cc23a3d4b5250743201b78",
+      "after": "ee29e0db663744135c891c98c8d0cbf424fa8846"
+    },
+    {
+      "id": "feature-api-pr-5776",
+      "title": "#5776 feat(scan): send phone scans to an assistant (#5776)",
+      "projectionId": "feature-api",
+      "before": "14dc560e9a9f393454eaaa9bba6e48ef4e80f07b",
+      "after": "e6aa06897978f8dc210b0923b3f132d899ec4e13"
+    },
+    {
+      "id": "feature-api-pr-5732",
+      "title": "#5732 feat(bin-designer): allow bins up to 50 units on a side and 1024 square units in all (#5732)",
+      "projectionId": "feature-api",
+      "before": "2379f491b15da8a52593094c278d6288112403f3",
+      "after": "d32cd2bb9152c9ae7cfd4e700454818e850d6d2c"
+    },
+    {
+      "id": "assistant-tools-pr-5775",
+      "title": "#5775 feat(mcp): open a photo scan and cut pockets from its traces (#5775)",
+      "projectionId": "assistant-tools",
+      "before": "0c19b49858d0f8cb44a8c8f282c08165da880fc3",
+      "after": "14dc560e9a9f393454eaaa9bba6e48ef4e80f07b"
+    },
+    {
+      "id": "assistant-tools-pr-5778",
+      "title": "#5778 feat(mcp): save scanned pockets to the cutout library (#5778)",
+      "projectionId": "assistant-tools",
+      "before": "e6aa06897978f8dc210b0923b3f132d899ec4e13",
+      "after": "9d3d48b53d989ff0978fa187d6297c7ab2c35a10"
+    },
+    {
+      "id": "lazy-surfaces-pr-5532",
+      "title": "#5532 feat(oauth): add the consent page for an assistant that asks for account access (#5532)",
+      "projectionId": "lazy-surfaces",
+      "before": "d4139ea314b8f1551c450ff73eb47ef32fb3c6d6",
+      "after": "a09d4a53d1b67de8f0bff191d3cf7f0ae99dab0d"
+    },
+    {
+      "id": "lazy-surfaces-pr-5093",
+      "title": "#5093 feat(labels): open the label maker on its own page at /labels (#5093)",
+      "projectionId": "lazy-surfaces",
+      "before": "1118c4978100a7479da2dbea8f43eb6e5f9d8a5e",
+      "after": "df0b41361226dd96d08db593deecbf5adaddee97"
+    },
+    {
+      "id": "command-palette-pr-5620",
+      "title": "#5620 feat(ask-ai): open Ask AI from the palette, the More menu and Help (#5620)",
+      "projectionId": "command-palette",
+      "before": "c4e487ccc351d49ed4a33d765284d429824bb9ff",
+      "after": "804cda0c5e6a218125f66e640fa76365502598d6"
+    },
+    {
+      "id": "command-palette-pr-5090",
+      "title": "#5090 feat(labels): make label-maker labels from a pasted list (#5090)",
+      "projectionId": "command-palette",
+      "before": "c6010f58f4281448fc12e9f7ae769e81ffdff8c4",
+      "after": "1e6e8e4f2e6b4429421cde92c51bcf01614e3e6c"
+    },
+    {
+      "id": "analytics-events-pr-5261",
+      "title": "#5261 feat(analytics): count a plan link that becomes a saved layout (#5261)",
+      "projectionId": "analytics-events",
+      "before": "33f86ba11901baeedecdb19505f8671c5be598cd",
+      "after": "b351bd3f5a1686986089cdaf7d380e87def8673d"
+    },
+    {
+      "id": "analytics-events-pr-5177",
+      "title": "#5177 feat(cutouts): export and import a whole library folder as one file (#5177)",
+      "projectionId": "analytics-events",
+      "before": "46fff56e5d6a7405f2bed4bb823f1049d4f9f446",
+      "after": "09a2a94196c0fc30a70e0a63191f958529f866b4"
+    },
+    {
+      "id": "json-schemas-pr-5763",
+      "title": "#5763 feat(bin-designer): add a Draft profile to Taper walls (#5763)",
+      "projectionId": "json-schemas",
+      "before": "0f8e74e650e0c87bbcd13250fae240eecf609f57",
+      "after": "7f485fee7844adf5166a99a9acd336b4942500ac"
+    },
+    {
+      "id": "json-schemas-pr-5397",
+      "title": "#5397 feat(bin-designer): add a trapezoid cutout shape to the model and generator (#5397)",
+      "projectionId": "json-schemas",
+      "before": "007ff3c0775b5eb5385ce712f21c5b0e7f288089",
+      "after": "7c8c2220edd4cbcda71f00fb15b650ba2aab6824"
+    }
+  ]
+}

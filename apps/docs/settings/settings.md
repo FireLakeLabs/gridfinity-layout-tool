@@ -15,7 +15,7 @@ sources:
 
 # Settings and accessibility
 
-In Settings, you can change the language, type sizes in inches, or pick a dark theme. The Settings dialog of the Gridfinity Layout Tool holds the choices that apply to all your work. These also include accessibility, and the values that new layouts and bins start with. Each device keeps its own settings, and an account doesn't sync them.
+In Settings, you can change the language, type sizes in inches, or pick a dark theme. The Settings dialog of the Gridfinity Layout Tool holds the choices that apply to all your work. These also include accessibility, and the values that new layouts and bins start with. Each device keeps its own settings. An account syncs only the print settings and the default print bed, as [Accounts and sync](../sharing/accounts-and-sync#what-syncs) explains.
 
 ## Open Settings
 
@@ -32,6 +32,10 @@ Changed something and want it back? Each section has a <Ui k="settings.section.r
 
 ## Preferences
 
+<Ui k="settings.groups.preferences" /> is a group of tabs in Settings: <Ui k="settings.tabs.general" />, <Ui k="settings.tabs.appearance" /> and <Ui k="settings.tabs.accessibility" />. [Accessibility](#accessibility) has its own section below.
+
+### General
+
 The <Ui k="settings.tabs.general" /> tab:
 
 | Setting                                         | What it does                                                                                                                                                                                                                                            |
@@ -40,16 +44,20 @@ The <Ui k="settings.tabs.general" /> tab:
 | <Ui k="settings.language" />                    | <Ui k="settings.autoDetect" /> follows your browser. You can also pick one of 16 languages.                                                                                                                                                             |
 | <Ui k="settings.measureUnit" />                 | The unit for the drawer and baseplate sizes that you type, and for bin and compartment sizes in the bin designer: millimeters, centimeters or inches. See [Type sizes in centimeters or inches](../concepts/units#type-sizes-in-centimeters-or-inches). |
 | <Ui k="settings.general.showUpdateSummaries" /> | Shows a short summary of the changes after an update. The sidebar marks new items either way.                                                                                                                                                           |
+| <Ui k="settings.askAi.show" />                  | Shows the **Ask AI** button, its shortcut and its links in each tool. The setting shows only where [Ask AI in the app](../getting-started/ask-ai) is available.                                                                                         |
 | <Ui k="settings.general.installApp" />          | Installs the Layout Tool as an app with its own window. See [Install and work offline](./offline#install-the-app).                                                                                                                                      |
 | <Ui k="settings.spacemouse" />                  | Turns on a 3Dconnexion SpaceMouse. See [SpaceMouse](./spacemouse).                                                                                                                                                                                      |
 
+### Appearance
+
 The <Ui k="settings.tabs.appearance" /> tab:
 
-| Setting                         | What it does                                                                                                                                                                                                                      |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| <Ui k="settings.theme" />       | <Ui k="settings.theme.system" /> follows your computer. Pick <Ui k="settings.theme.dark" /> or <Ui k="settings.theme.light" /> to keep one look.                                                                                  |
-| <Ui k="settings.accentColor" /> | The color of buttons and other controls. Pick one of six colors.                                                                                                                                                                  |
-| <Ui k="settings.uiDensity" />   | The spacing and the text size. <Ui k="settings.uiDensity.compact" /> fits more on the screen. <Ui k="settings.uiDensity.comfortable" /> gives more room and larger text. <Ui k="settings.uiDensity.default" /> sits between them. |
+| Setting                               | What it does                                                                                                                                                                                                                      |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <Ui k="settings.theme" />             | <Ui k="settings.theme.system" /> follows your computer. Pick <Ui k="settings.theme.dark" /> or <Ui k="settings.theme.light" /> to keep one look.                                                                                  |
+| <Ui k="settings.accentColor" />       | The color of buttons and other controls. Pick one of six colors.                                                                                                                                                                  |
+| <Ui k="settings.uiDensity" />         | The spacing and the text size. <Ui k="settings.uiDensity.compact" /> fits more on the screen. <Ui k="settings.uiDensity.comfortable" /> gives more room and larger text. <Ui k="settings.uiDensity.default" /> sits between them. |
+| <Ui k="settings.previewBackground" /> | The color behind the model in the bin designer and the baseplate generator. See [Change the background](../concepts/preview-and-export#change-the-background).                                                                    |
 
 ## Accessibility
 
@@ -101,13 +109,13 @@ See [Estimates](../printing/estimates).
 
 | Tab                              | What it holds                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| <Ui k="settings.tabs.account" /> | Sign-in, sync state, sign-out and account deletion. See [Accounts and sync](../sharing/accounts-and-sync).                                                                                                                                                                                                                                                                                                                                                  |
+| <Ui k="settings.tabs.account" /> | Sign-in, sync state, sign-out and account deletion. See [Accounts and sync](../sharing/accounts-and-sync). The assistants that you connected, their proposals and the copies of the items that they changed are here too. See [Connect your account](../reference/ai-assistants#connect-your-account).                                                                                                                                                      |
 | <Ui k="settings.tabs.privacy" /> | <Ui k="settings.helpImprove" />: <Ui k="settings.helpImproveHint" /> If your browser sends a privacy signal, the switch starts off. <Ui k="settings.serverTrace" /> (<Ui k="settings.serverTraceAsk" />, <Ui k="settings.serverTraceAlways" /> or <Ui k="settings.serverTraceNever" />) shows while our GPU server is on, and while this browser keeps an answer: [Trace a photo](../cutouts/photo-trace#sharper-outlines-from-our-gpu-server) explains it. |
 | <Ui k="settings.tabs.storage" /> | The storage state, the number of layouts and the database size. <Ui k="settings.storage.clearAllData" /> is here too.                                                                                                                                                                                                                                                                                                                                       |
 | <Ui k="settings.tabs.exports" /> | <Ui k="exportDestination.folder.title" /> puts exports in a folder, not in Downloads. <Ui k="exportDestination.url.title" /> also sends a copy of each export to an address.                                                                                                                                                                                                                                                                                |
 
 ::: warning
-Back up your layouts before you click <Ui k="settings.storage.clearAllData" />. It deletes all layouts, snapshots and cached data in this browser, and you can't undo it. Your settings, your saved bin designs and your saved baseplates stay.
+Back up your layouts before you click <Ui k="settings.storage.clearAllData" />. It deletes all layouts, snapshots and cached data in this browser, and you can't undo it. A dialog asks you to confirm first. Your settings, your saved bin designs and your saved baseplates stay.
 :::
 
 ## Advanced

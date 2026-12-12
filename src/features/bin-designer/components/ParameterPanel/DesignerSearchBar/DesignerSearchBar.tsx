@@ -1,6 +1,5 @@
 import { useResponsive } from '@/shared/hooks/useResponsive';
 import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { useShallow } from 'zustand/react/shallow';
 import { Input, IconButton, SearchIcon, XIcon } from '@/design-system';
 import { useTranslation } from '@/i18n';
 import { SubHeader } from '@/shared/components/PanelText';
@@ -8,7 +7,7 @@ import { useFeatureFlag } from '@/shared/hooks/useFeatureFlag';
 import { useDesignerStore } from '@/features/bin-designer/store';
 import { jumpToDesignerControl } from '@/features/bin-designer/settingsManifest';
 import { selectCanStartScan } from '@/features/bin-designer/utils/startScan';
-import { binHasText } from '@/features/bin-designer/utils/binText';
+import { useDesignHasText } from '@/features/bin-designer/hooks/useDesignHasText';
 import {
   useDesignerSettingsSearch,
   type DesignerSearchResult,
@@ -16,9 +15,8 @@ import {
 import type { HighlightRange } from '@/features/bin-designer/search/matcher';
 
 interface DesignerSearchBarProps {
-  readonly viewMode: 'scroll' | 'rail';
-  /** The scroll panel shows its bed-fit section (`useSplitOptionsSection`). */
-  readonly bedFitShown: boolean;
+  readonly printFitShown: boolean;
+  readonly splitOptionsShown: boolean;
 }
 
 /** Renders `label` with the matched ranges emphasized. */
@@ -46,11 +44,10 @@ function highlighted(label: string, ranges: readonly HighlightRange[]): ReactNod
  * sections by category to browse. Selecting a result jumps the panel to the
  * section that holds it (the same deep-link the Help modal uses).
  */
-export function DesignerSearchBar({ viewMode, bedFitShown }: DesignerSearchBarProps) {
+export function DesignerSearchBar({ printFitShown, splitOptionsShown }: DesignerSearchBarProps) {
   const t = useTranslation();
-  const { style, hasText } = useDesignerStore(
-    useShallow((s) => ({ style: s.params.style, hasText: binHasText(s.params) }))
-  );
+  const style = useDesignerStore((s) => s.params.style);
+  const hasText = useDesignHasText();
   const slideTrayEnabled = useFeatureFlag('sliding_tray');
   const scanAvailable = useDesignerStore(selectCanStartScan);
   const { isDesktop } = useResponsive();
@@ -60,13 +57,13 @@ export function DesignerSearchBar({ viewMode, bedFitShown }: DesignerSearchBarPr
     () => ({
       style,
       hasText,
-      bedFitShown,
-      viewMode,
+      printFitShown,
+      splitOptionsShown,
       slideTrayEnabled,
       scanAvailable,
       toolSetAvailable: scanAvailable && isDesktop,
     }),
-    [style, hasText, bedFitShown, viewMode, slideTrayEnabled, scanAvailable, isDesktop]
+    [style, hasText, printFitShown, splitOptionsShown, slideTrayEnabled, scanAvailable, isDesktop]
   );
 
   const [query, setQuery] = useState('');
@@ -175,6 +172,11 @@ export function DesignerSearchBar({ viewMode, bedFitShown }: DesignerSearchBarPr
             <div
               id={listboxId}
               role="listbox"
+              // Chromium makes a scroll container with no Tab stop inside a Tab stop itself.
+              // Tab from the field would land here, and the list unmounts when the field loses focus.
+              tabIndex={-1}
+              // A press on a row, or on the scrollbar of a list that can take focus, must leave the focus in the field.
+              onMouseDown={(e) => e.preventDefault()}
               className="absolute inset-x-0 top-full z-30 mt-1 max-h-80 overflow-y-auto rounded-lg border border-stroke bg-surface-secondary py-1 shadow-xl scrollbar-thin"
             >
               {results.map((result, index) => (
@@ -222,12 +224,7 @@ function ResultRow({
   return (
     <>
       {showCategoryHeader && (
-        <div
-          role="presentation"
-          // Hold input focus so a click on the header doesn't blur-close the list.
-          onMouseDown={(e) => e.preventDefault()}
-          className="px-3 pb-1 pt-2"
-        >
+        <div role="presentation" className="px-3 pb-1 pt-2">
           <SubHeader>{result.categoryLabel}</SubHeader>
         </div>
       )}
@@ -237,8 +234,6 @@ function ResultRow({
         role="option"
         aria-selected={active}
         tabIndex={-1}
-        // Hold input focus so the click lands before blur would close the list.
-        onMouseDown={(e) => e.preventDefault()}
         onClick={onChoose}
         onMouseEnter={onHover}
         className={`flex w-full cursor-pointer flex-col px-3 py-1.5 text-left ${

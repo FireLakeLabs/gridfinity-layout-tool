@@ -1,15 +1,22 @@
+import type { Conversation } from '@/agent/client/history';
 import { createSession } from '@/agent/client/session';
 import type {
+  AskPhoto,
   BrowserCall,
   Exchange,
   PreparedCall,
   Session,
   SessionState,
 } from '@/agent/client/session';
+import type { Rest } from '@/agent/client/sessionTypes';
+import type { FeedbackDetail } from '@/agent/contract';
 
+import { isAppDataCleared } from '@/core/storage/dataCleared';
 import { generateUUID } from '@/shared/utils/uuid';
 
 import { ASK_AI_ENDPOINT } from '../constants';
+import { keepChat } from './chatPlace';
+import { nameChat } from './chatTitle';
 
 const CHAT_KEY = 'gridfinity:ask-ai';
 
@@ -23,6 +30,7 @@ export interface ChatBridge {
 
 export interface ChatSnapshot {
   readonly resting: boolean;
+  readonly rest: Rest | null;
   /** How full the chat is, from 0 to 1; null before its first answer. */
   readonly fill: number | null;
   readonly compacting: boolean;
@@ -72,6 +80,7 @@ function copyEarlier(): readonly Exchange[] {
 function copy(): ChatSnapshot {
   return {
     resting: state.resting,
+    rest: state.rest ?? null,
     fill: state.fill,
     compacting: state.compacting,
     earlier: copyEarlier(),
@@ -94,7 +103,28 @@ export function subscribeChat(listener: () => void): () => void {
 
 export const chatSnapshot = (): ChatSnapshot => snapshot;
 
+const departures = new WeakMap<AskPhoto, AbortSignal>();
+
+/** Fires when the chat no longer holds the photo: a new chat, another chat, or cleared data. */
+export function photoGone(photo: AskPhoto): AbortSignal {
+  const known = departures.get(photo);
+  // A Retry takes the question out of the chat for a moment, so a signal that fired is not final.
+  if (known && !known.aborted) return known;
+  const left = new AbortController();
+  const check = (): void => {
+    if ([...state.earlier, ...state.exchanges].some((exchange) => exchange.photo === photo)) return;
+    listeners.delete(check);
+    left.abort();
+  };
+  listeners.add(check);
+  check();
+  departures.set(photo, left.signal);
+  return left.signal;
+}
+
 function sessionStore(): Storage | null {
+  // The chat in memory outlives a full data clear until the page reloads.
+  if (isAppDataCleared()) return null;
   try {
     return window.sessionStorage;
   } catch {
@@ -110,6 +140,11 @@ const unavailable = (call: BrowserCall): PreparedCall => ({
   unavailable: true,
 });
 
+async function keep(conversation: Conversation): Promise<void> {
+  const place = await keepChat(conversation);
+  if (place) await nameChat(place.id, conversation);
+}
+
 let session: Session | null = null;
 
 export function chatSession(): Session {
@@ -120,6 +155,7 @@ export function chatSession(): Session {
     endpoint: ASK_AI_ENDPOINT,
     storageKey: CHAT_KEY,
     storage: sessionStore,
+    kept: (conversation) => void keep(conversation),
     settings: () => bridge?.settings() ?? { analytics: false, locale: 'en' },
     prepareCalls: (calls) =>
       bridge ? bridge.prepareCalls(calls) : Promise.resolve(calls.map(unavailable)),
@@ -134,4 +170,10 @@ export function chatSession(): Session {
 /** The session's own exchange for a snapshot's copy, which the session's actions take. */
 export function liveExchange(id: number): Exchange | undefined {
   return [...state.exchanges, ...state.earlier].find((exchange) => exchange.id === id);
+}
+
+/** Resolves true when the server took the thumb, or the reason and note of a thumbs down. */
+export function rateExchange(id: number, value: 1 | -1, detail?: FeedbackDetail): Promise<boolean> {
+  const live = liveExchange(id);
+  return live ? chatSession().sendFeedback(live, value, detail) : Promise.resolve(false);
 }

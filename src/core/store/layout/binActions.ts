@@ -1,10 +1,10 @@
 import type { Bin, BinId, GridUnits, LayerId } from '@/core/types';
 import type { Result, LayoutError, ValidationError } from '@/core/result';
-import { ok, err, OK, isOk, validationInvalidLayer } from '@/core/result';
+import { ok, err, OK, isOk, toPlacementError, validationInvalidLayer } from '@/core/result';
 import { generateBinId, STAGING_ID } from '@/core/constants';
 import { canPlaceBin } from '@/shared/utils/validation';
 import { trackBinCreated } from '@/shared/analytics/posthog';
-import { requireBin, toPlacementError } from './helpers';
+import { requireBin } from './helpers';
 import type { SetLocal, GetState } from './types';
 
 export function createBinActions(setLocal: SetLocal, get: GetState) {
@@ -59,6 +59,7 @@ export function createBinActions(setLocal: SetLocal, get: GetState) {
           'slant' in updates ||
           'overhang' in updates ||
           'extendToMargin' in updates ||
+          'marginTaper' in updates ||
           'halfTurned' in updates)
       ) {
         const rect = { x: merged.x, y: merged.y, width: merged.width, depth: merged.depth };
@@ -71,6 +72,7 @@ export function createBinActions(setLocal: SetLocal, get: GetState) {
             slant: merged.slant,
             halfTurned: merged.halfTurned,
             extendToMargin: merged.extendToMargin,
+            marginTaper: merged.marginTaper,
             overhang: merged.overhang,
           },
           merged.layerId,

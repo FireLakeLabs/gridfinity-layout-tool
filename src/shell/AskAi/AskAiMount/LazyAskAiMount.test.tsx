@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { useLabsStore } from '@/core/store/labs';
+import { useSettingsStore } from '@/core/store/settings';
 import {
   checkAskAiAvailability,
   resetAskAiAvailability,
   useAskAiStore,
 } from '@/features/ask-ai/store/askAiStore';
+import { useProposalReviewStore } from '@/shared/changes/proposalReview';
 import { resetAllStores } from '@/test/testUtils';
 import { LazyAskAiMount } from './LazyAskAiMount';
 
@@ -37,6 +38,7 @@ beforeEach(() => {
   link.value = null;
   loads.mountThrows = false;
   useAskAiStore.setState({ available: false, open: false });
+  useProposalReviewStore.setState({ review: null });
 });
 
 afterEach(() => {
@@ -65,6 +67,22 @@ describe('LazyAskAiMount', () => {
     render(<LazyAskAiMount variant="phone" mode="layout" />);
     expect(await screen.findByTestId('mount')).toHaveAttribute('data-variant', 'phone');
     expect(loads.changesDialog).toBe(1);
+  });
+
+  it('loads the mount when the maker reviews a proposal while Ask AI is off', async () => {
+    render(<LazyAskAiMount variant="desktop" mode="layout" />);
+    await act(async () => {});
+    expect(screen.queryByTestId('mount')).not.toBeInTheDocument();
+    act(() =>
+      useProposalReviewStore.getState().startReview({
+        kind: 'layout' as const,
+        changeSet: { v: 1, layoutId: 'desk', baseRev: '0', summary: 'Add a bin', ops: [] },
+        onApplied: () => undefined,
+      })
+    );
+    expect(await screen.findByTestId('mount')).toBeInTheDocument();
+    act(() => useProposalReviewStore.getState().endReview());
+    expect(screen.queryByTestId('mount')).not.toBeInTheDocument();
   });
 
   it('shows the panel error with a retry when the mount fails under a #changes= link', async () => {
@@ -104,6 +122,25 @@ describe('LazyAskAiMount', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     }
   );
+
+  it('tries the mount again for a new review after the maker closed a failed one', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const review = () => ({
+      kind: 'layout' as const,
+      changeSet: { v: 1 as const, layoutId: 'desk', baseRev: '0', summary: 'Add a bin', ops: [] },
+      onApplied: () => undefined,
+    });
+    loads.mountThrows = true;
+    render(<LazyAskAiMount variant="phone" mode="layout" />);
+    act(() => useProposalReviewStore.getState().startReview(review()));
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(useProposalReviewStore.getState().review).toBeNull();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    loads.mountThrows = false;
+    act(() => useProposalReviewStore.getState().startReview(review()));
+    expect(await screen.findByTestId('mount')).toBeInTheDocument();
+  });
 
   it('settles a failed #changes= link on Close, so a remount does not offer it again', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -155,7 +192,7 @@ describe('LazyAskAiMount', () => {
   });
 });
 
-describe('LazyAskAiMount behind the Labs flag', () => {
+describe('LazyAskAiMount behind the app door', () => {
   const fetchMock = vi.fn<typeof fetch>();
 
   beforeEach(() => {
@@ -172,16 +209,7 @@ describe('LazyAskAiMount behind the Labs flag', () => {
     await act(() => checkAskAiAvailability());
   }
 
-  it('loads no dock while the Labs flag is off, with the door open', async () => {
-    render(<LazyAskAiMount variant="desktop" mode="layout" />);
-    await serverDoor(true);
-    await act(async () => {});
-    expect(useAskAiStore.getState().available).toBe(false);
-    expect(screen.queryByTestId('mount')).not.toBeInTheDocument();
-  });
-
-  it('loads the dock with the door open and the Labs flag on', async () => {
-    useLabsStore.getState().enableFeature('ask_ai');
+  it('loads the dock with the door open', async () => {
     render(<LazyAskAiMount variant="desktop" mode="layout" />);
     await serverDoor(true);
     expect(await screen.findByTestId('mount')).toBeInTheDocument();
@@ -189,8 +217,7 @@ describe('LazyAskAiMount behind the Labs flag', () => {
     expect(useAskAiStore.getState().open).toBe(true);
   });
 
-  it('loads no dock with the Labs flag on while the door is closed', async () => {
-    useLabsStore.getState().enableFeature('ask_ai');
+  it('loads no dock while the door is closed', async () => {
     render(<LazyAskAiMount variant="desktop" mode="layout" />);
     await serverDoor(false);
     await act(async () => {});
@@ -198,18 +225,18 @@ describe('LazyAskAiMount behind the Labs flag', () => {
     expect(screen.queryByTestId('mount')).not.toBeInTheDocument();
   });
 
-  it('removes the dock when the Labs flag goes off', async () => {
-    useLabsStore.getState().enableFeature('ask_ai');
+  it('removes the dock when Show Ask AI goes off', async () => {
     render(<LazyAskAiMount variant="desktop" mode="layout" />);
     await serverDoor(true);
     await screen.findByTestId('mount');
     act(() => useAskAiStore.getState().setOpen(true));
-    act(() => void useLabsStore.getState().disableFeature('ask_ai'));
+    act(() => useSettingsStore.getState().updateSetting('showAskAi', false));
     expect(useAskAiStore.getState().open).toBe(false);
     expect(screen.queryByTestId('mount')).not.toBeInTheDocument();
   });
 
-  it('opens a #changes= link with the Labs flag off, and keeps Ask AI closed', async () => {
+  it('opens a #changes= link with Show Ask AI off, and keeps Ask AI closed', async () => {
+    useSettingsStore.getState().updateSetting('showAskAi', false);
     link.value = 'encoded';
     render(<LazyAskAiMount variant="desktop" mode="layout" />);
     await serverDoor(true);

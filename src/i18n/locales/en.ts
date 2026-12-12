@@ -426,6 +426,7 @@ const en: Record<string, string> = {
   // Multi-device sync toasts (engine + poller surface results here)
   'sync.conflictPulled': 'Layout updated from another device.',
   'sync.deletedElsewhere': 'This layout was deleted on another device. Save again to restore.',
+  'sync.openLayoutDeleted': 'The open layout was deleted on another device. Now "{name}" is open.',
   'sync.quotaExceeded': 'Sync paused — your cloud storage is full.',
   'sync.pushFailed': "Couldn't sync your changes. Try again later.",
   'sync.workingOffline': 'Working offline — changes will sync when reconnected.',
@@ -749,6 +750,10 @@ const en: Record<string, string> = {
   'inspector.taper.profile': 'Profile',
   'inspector.taper.chamfer': 'Chamfer',
   'inspector.taper.fillet': 'Fillet',
+  'inspector.taper.draft': 'Draft',
+  'inspector.taper.lean': 'Lean',
+  'inspector.taper.noPadding':
+    'No drawer padding here, but Taper walls can still lean the wall out above the base.',
   'inspector.taper.height': 'Taper height',
   'inspector.taper.flare': 'Flare',
   'inspector.taper.flareDetail':
@@ -1156,6 +1161,8 @@ const en: Record<string, string> = {
     'Trace tool photos at high resolution on our GPU server. Thin tips and shiny steel usually come out sharper.',
   'settings.serverTraceData':
     "Sends each tool photo to our GPU server on Modal, a cloud company based in the United States. The server traces it and keeps no copy. This device traces first, and its trace stays when the server doesn't answer.",
+  'settings.serverTraceAskAi':
+    'With Always, a photo that Ask AI measures also goes to this server.',
   'settings.serverTraceAsk': 'Ask each scan',
   'settings.serverTraceAlways': 'Always',
   'settings.serverTraceNever': 'Never',
@@ -1233,6 +1240,7 @@ const en: Record<string, string> = {
   'settings.search.keywords.measureUnit':
     'unit, units, mm, cm, inch, inches, millimeters, centimeters, metric, imperial',
   'settings.search.keywords.theme': 'dark, light, system, color scheme',
+  'settings.search.keywords.previewBackground': 'background, backdrop, canvas, viewport, 3D, color',
   'settings.search.keywords.motion':
     'animation, transitions, accessibility, video, autoplay, clips',
   'settings.search.keywords.layout':
@@ -1269,6 +1277,9 @@ const en: Record<string, string> = {
   'settings.uiDensity.compact': 'Compact',
   'settings.uiDensity.default': 'Default',
   'settings.uiDensity.comfortable': 'Comfortable',
+  'settings.previewBackground': '3D preview background',
+  'settings.previewBackground.hint':
+    'Shows behind the model in the bin designer and baseplate previews. Saved and shared images keep the theme background.',
   'settings.reduceMotion': 'Reduce motion',
   'settings.reduceMotionHint': 'Minimize animations and transitions',
   'settings.highContrast': 'High contrast',
@@ -1363,6 +1374,7 @@ const en: Record<string, string> = {
   'help.readDocs': 'Read the docs',
   'help.goTo': 'Go to',
   'help.openCommandPaletteWithQuery': 'Search all commands instead',
+  'help.askAiWithQuery': 'Ask AI about this',
   'help.kind.shortcut': 'Shortcut',
   'help.kind.feature': 'Feature',
   'help.kind.tip': 'Tip',
@@ -1412,6 +1424,11 @@ const en: Record<string, string> = {
   'help.target.binDesigner.lid.description':
     'Generate a companion lid that mates with the stacking lip on top of the bin. Requires stacking lip enabled.',
   'help.target.binDesigner.lid.keywords': 'lid|cap|cover|top|click-lock|stacking lip',
+  'help.target.binDesigner.topRim.title': 'Top rim',
+  'help.target.binDesigner.topRim.description':
+    'Turn the stacking lip on or off, pick how its tip is finished, and add lip notches. Without a lip, round the plain rim instead.',
+  'help.target.binDesigner.topRim.keywords':
+    'top rim|stacking lip|lip|rim|stack|stackable|lip tip|lip notches|rim fillet|round rim',
   'help.target.binDesigner.lidGrip.title': 'Lid grip',
   'help.target.binDesigner.lidGrip.description':
     "Removes material where the lid meets the bin so you can get it off again. A chamfer cuts a small V at the seam for a fingernail. A shadow line cuts a groove with a lip to hook under, and reads as a deliberate design line. A scallop is a rounded pocket for a fingertip, and the deepest of the three. Pick the walls it goes on, how wide it is and how tall; the depth is set for you from what the lid can spare, and a relief is shortened if the lid is not tall enough for it. Dipping the bin's lip as well gets a fingertip right under the lid, at the cost of anything stacked on top having nothing to locate against there.",
@@ -1471,6 +1488,11 @@ const en: Record<string, string> = {
     'Add the sloped tab along a compartment edge where a printed or written label sits. Pick the edge, width, and support style. Standard bins only.',
   'help.target.binDesigner.labelTabs.keywords':
     'label|tab|label tab|name|title|sticker|caption|tag',
+  'help.target.binDesigner.labelSlots.title': 'Label slots',
+  'help.target.binDesigner.labelSlots.description':
+    'Cut vertical slots into the outer walls that hold 1u label plates, shown through a window in the wall.',
+  'help.target.binDesigner.labelSlots.keywords':
+    'label slot|vertical label|label plate|cullenect|window|name plate',
   'help.target.binDesigner.handles.title': 'Handles',
   'help.target.binDesigner.handles.description':
     'Add a pull handle to the bin so you can lift it out of a deep drawer or off a stack.',
@@ -1499,6 +1521,11 @@ const en: Record<string, string> = {
     'Perforate the bin floor with a drainage or ventilation pattern so water and air pass through.',
   'help.target.binDesigner.floorPattern.keywords':
     'floor|pattern|drainage|drain|vent|ventilation|holes|perforation|mesh|airflow',
+  'help.target.binDesigner.floorText.title': 'Floor text',
+  'help.target.binDesigner.floorText.description':
+    'Engrave or emboss a caption on the inside floor of the bin.',
+  'help.target.binDesigner.floorText.keywords':
+    'floor text|engrave floor|bottom text|inside label|caption',
   'help.target.binDesigner.printFit.title': 'Print bed fit and splitting',
   'help.target.binDesigner.printFit.description':
     'Check whether the bin fits your printer bed, and split it into joinable pieces when it does not.',
@@ -1770,10 +1797,16 @@ const en: Record<string, string> = {
   'toast.scanImport.fileTooLarge': 'Outline file is too large (max 5 MB)',
   'toast.svgExport.nothingToExport': 'Nothing in the selection has an outline to export',
   'scan.title': 'Scan a tool',
+  'scan.assistant.note':
+    'Your assistant gets each outline that you send, so you can scan several tools.',
   'scan.step.capture': 'Capture',
   'scan.step.review': 'Review',
   'scan.step.done': 'Done',
   'scan.capture.heading': 'Snap a photo of your tool',
+  'scan.capture.step.flat': 'Lay the tool flat on a plain surface',
+  'scan.capture.step.reference': 'Put paper under it, or a card beside it',
+  'scan.capture.step.straight': 'Shoot straight down, from high up',
+  'scan.capture.moreTips': 'More tips',
   'scan.capture.tip.paper':
     'Lay it on a plain sheet of A4 or Letter paper, with all four corners in the photo',
   'scan.capture.tip.cardBeside':
@@ -1785,13 +1818,12 @@ const en: Record<string, string> = {
   'scan.capture.tip.several': 'Scanning several tools? Leave a gap between each one',
   'scan.capture.exampleAlt':
     'Example photo: a tool and a bank card laid flat on a plain surface, photographed from straight above',
-  'scan.capture.label.tool': 'Your tool',
-  'scan.capture.label.card': 'Card for scale',
-  'scan.capture.label.topDown': 'Straight down',
-  'scan.capture.privacy': 'Your photo stays on your phone — only the outline is sent.',
+  'scan.capture.privacy': 'Your photo stays on your phone. Only the outline is sent.',
   'scan.capture.privacyServer':
     'Your photo goes to our server for a sharper trace. The server keeps no copy.',
-  'scan.serverTrace.ask.title': 'Sharpen this trace on our GPU server?',
+  'scan.serverTrace.ask.title': 'Get a sharper trace',
+  'scan.serverTrace.ask.benefit':
+    'Our GPU server finds more tools and draws cleaner edges, usually in under 30 seconds.',
   'scan.serverTrace.ask.titleNoTool': 'No tool found. Look again on our GPU server?',
   'scan.serverTrace.ask.body':
     'This photo goes to our GPU server on Modal, a cloud company based in the United States, with no location or time data. The server keeps no copy. You can change your answer in Settings, Privacy.',
@@ -1808,8 +1840,21 @@ const en: Record<string, string> = {
   'scan.serverTrace.status.device': 'Traced on this device',
   'scan.serverTrace.status.busy': "Our GPU server didn't answer. Keeping this device's trace.",
   'scan.serverTrace.status.busyNoTool': "Our GPU server didn't answer.",
+  'scan.serverTrace.rest.paused':
+    'GPU tracing is paused until {date}. This device traced your photo.',
+  'scan.serverTrace.rest.pausedNoTool': 'GPU tracing is paused until {date}.',
+  'scan.serverTrace.rest.full':
+    "GPU tracing reached today's limit and is back at {time}. This device traced your photo.",
+  'scan.serverTrace.rest.fullNoTool': "GPU tracing reached today's limit and is back at {time}.",
+  'scan.serverTrace.rest.unavailable':
+    "Our GPU server isn't answering. This device traced your photo.",
+  'scan.serverTrace.rest.unavailableNoTool': "Our GPU server isn't answering.",
   'scan.serverTrace.status.usual': 'usually under 30 s',
   'scan.serverTrace.status.slow': 'taking longer than usual',
+  'scan.serverTrace.step.send': 'Send photo',
+  'scan.serverTrace.step.find': 'Find tools',
+  'scan.serverTrace.step.trace': 'Trace edges',
+  'scan.serverTrace.askAgain': 'Sharpen on our GPU server',
   'scan.serverTrace.keep': "Keep this device's trace",
   'scan.serverTrace.side.label': 'Trace to use',
   'scan.serverTrace.side.device': 'This device',
@@ -1879,18 +1924,26 @@ const en: Record<string, string> = {
   'scan.review.lengthApply': 'Set',
   'scan.review.lengthHint': 'Measure its longest side. Every size in the photo comes from it.',
   'scan.review.lengthInvalid': 'Type a length above 0.',
+  'scan.review.details': 'More details',
+  'scan.review.lengthAskOne': 'How long is your tool, in mm?',
+  'scan.review.lengthAsk': 'How long is tool {index}, in mm?',
   'scan.review.undo': 'Undo',
   'scan.review.keepHoles': 'Keep holes',
   'scan.review.keepHolesHint':
     'Leaves plastic where the surface shows through a tool, like inside a ring. A reflection can look like a hole.',
   'scan.retake': 'Retake',
   'scan.use': 'Use this outline',
+  'scan.askAi.label': 'Ask AI about this scan',
+  'scan.askAi.question': 'Cut a pocket for each tool in this scan, and label each pocket.',
   'scan.useMany': 'Use these {count} outlines',
   'scan.sending': 'Sending…',
   'scan.sent.title': 'Outline sent!',
   'scan.sent.body': 'It’s now in the bin designer on your computer.',
   'scan.sent.titleMany': 'Outlines sent!',
   'scan.sent.bodyMany': 'They’re now in the bin designer on your computer.',
+  'scan.sent.assistantBody': 'Your assistant can use it now. Go back to your chat to keep going.',
+  'scan.sent.assistantBodyMany':
+    'Your assistant can use them now. Go back to your chat to keep going.',
   'scan.sent.another': 'Scan another',
   'scan.sent.done': 'Done',
   'scan.finished.title': 'All set!',
@@ -1900,6 +1953,8 @@ const en: Record<string, string> = {
     'Couldn’t find a clear outline. Use a plain, high-contrast background and retake.',
   'scan.error.send': 'Couldn’t send the outline. Check your connection and try again.',
   'scan.error.expired': 'This scan link expired. Start a new scan from your computer.',
+  'scan.error.expiredAssistant': 'This scan link expired. Ask your assistant for a new one.',
+  'scan.error.full': 'This scan takes no more photos. Ask your assistant for a new scan link.',
   'toast.layoutRecovered': 'Layout recovered from backup storage',
   'toast.layoutNotFound': 'Layout not found',
   'toast.layoutSwitchFailed': 'Failed to switch layout',
@@ -2298,6 +2353,13 @@ const en: Record<string, string> = {
   'binDesigner.layoutSwitch.open': 'Switch to another bin in this layout',
   'binDesigner.layoutSwitch.allDesigns': 'All designs…',
   'binDesigner.dimensions': 'Dimensions',
+  'binDesigner.size.cappedByFootprint':
+    'Width × depth stops at {max} square units, such as 32 × 32 or 50 × 20.',
+  'binDesigner.size.cappedByPattern':
+    'Width and depth stop at {max} while a pattern or custom shape is on.',
+  'binDesigner.size.patternNeedsSmallBin': 'A pattern needs {max} grid units or less on each axis.',
+  'binDesigner.size.customShapeNeedsSmallBin':
+    'A custom shape needs {max} grid units or less on each axis.',
   'binDesigner.shape.section.footprint': 'Footprint',
   'binDesigner.interiorDimensions': 'Inside',
   'binDesigner.interiorDimensionsHint':
@@ -2400,9 +2462,9 @@ const en: Record<string, string> = {
     'Where the tab sits within the compartment when narrower than full width.',
   'binDesigner.tabEdges': 'Tab edges',
   'binDesigner.labelColor': 'Color',
-  'binDesigner.labelSupportsBodyColor': 'Supports in body color',
+  'binDesigner.labelSupportsBodyColor': 'Body supports',
   'binDesigner.labelSupportsBodyColorHint':
-    'Saves a filament swap on every layer the support spans.',
+    'On: supports under the tab print in the body color, which saves a filament swap on every layer they span. Off: they print in the label tab color.',
   'binDesigner.tabShapeGroup': 'Tab shape & size',
   'binDesigner.tabEdges.back': 'Back',
   'binDesigner.tabEdges.front': 'Front',
@@ -2600,11 +2662,9 @@ const en: Record<string, string> = {
   'binDesigner.textColor.turnOnMultiColor': 'Turn on multi-color',
   'binDesigner.textMode.throughCutStencilNote':
     'Through-cut uses Allerta Stencil so letter centers stay attached.',
-  'binDesigner.textFont': 'Font',
   'binDesigner.tabText.sharedTypeNote':
     'Case, size and tracking come from the design-wide type style.',
   'binDesigner.tabText.editTypography': 'Open typography',
-  'binDesigner.textDepth': 'Text depth',
   'binDesigner.textSize': 'Label size',
   'binDesigner.textSizeMax': 'Max label size',
   'binDesigner.textSizeCapHint': 'Tabs in a row share a size, so a longer label shrinks the rest.',
@@ -2743,7 +2803,7 @@ const en: Record<string, string> = {
   'binDesigner.lid.magnetHoles': 'Magnet pockets',
   'binDesigner.lid.magnetSpec':
     'Pocket: ⌀{diameter}mm × {depth}mm deep (matches bin magnet specs).',
-  'binDesigner.lid.separateStackPlate': 'Separate baseplate (glue-on)',
+  'binDesigner.lid.separateStackPlate': 'Glue-on baseplate',
   'binDesigner.lid.separateStackPlateHint':
     'Baseplate prints flat on its own (grid up, glue-face down) so the lid stays support-free. Glue it onto the lid’s top after printing.',
   'binDesigner.lid.extraHeight': 'Extra lid height',
@@ -3039,9 +3099,14 @@ const en: Record<string, string> = {
   'binDesigner.overhang.taper.profile': 'Profile',
   'binDesigner.overhang.taper.profileChamfer': 'Chamfer',
   'binDesigner.overhang.taper.profileFillet': 'Fillet',
+  'binDesigner.overhang.taper.profileDraft': 'Draft',
   'binDesigner.overhang.taper.bandHeight': 'Rises up',
   'binDesigner.overhang.taper.sidesHeading': 'Flare, per side',
   'binDesigner.overhang.taper.sideAria': 'Flare {side}',
+  'binDesigner.overhang.taper.draftSidesHeading': 'Lean, per side',
+  'binDesigner.overhang.taper.draftSideAria': 'Lean {side} in degrees',
+  'binDesigner.overhang.taper.draftCapped':
+    'At this wall height, a side leans at most {angle}\u00b0.',
   'binDesigner.overhang.placement.title': 'Overhang from the layout',
   'binDesigner.overhang.placement.marginHint':
     "This layout bin extends into the drawer margin, so it prints with the overhang below instead of this design's own.",
@@ -3645,7 +3710,7 @@ const en: Record<string, string> = {
   'binDesigner.stylesMutuallyExclusive': 'Only one bin style can be active',
   'binDesigner.group.colors': 'Multi-color',
   'binDesigner.group.shape': 'Shape',
-  'binDesigner.group.lid': 'Lid',
+  'binDesigner.group.top': 'Top',
   'binDesigner.group.interior': 'Interior',
   'binDesigner.group.base': 'Base',
   'binDesigner.group.finishing': 'Finishing',
@@ -3663,7 +3728,6 @@ const en: Record<string, string> = {
   'binDesigner.panel.railTitle': 'Settings',
   'binDesigner.panel.viewAsScroll': 'Single scroll',
   'binDesigner.panel.viewAsRail': 'Compact sections',
-  'binDesigner.printFit.fits': 'Fits your {width} × {depth} mm print bed.',
   'binDesigner.printFit.keptWhole':
     'Larger than your {width} × {depth} mm print bed. It exports in one piece.',
   'binDesigner.printFit.fitsDiagonally':
@@ -3673,6 +3737,8 @@ const en: Record<string, string> = {
   'binDesigner.slant.title': 'Slant',
   'binDesigner.slant.hint':
     'Leans the bin toward one side so tall items fit a shallow drawer, while its base stays flat on the grid. Bins in a row lean on each other.',
+  'binDesigner.slant.taperHint':
+    'To lean only some walls out and keep the bin upright, as for a case with angled sides, use Draft in Taper walls under Overhang.',
   'binDesigner.slant.angle': 'Angle',
   'binDesigner.slant.angleAria': 'Slant angle in degrees',
   'binDesigner.slant.side': 'Leans toward',
@@ -3810,6 +3876,19 @@ const en: Record<string, string> = {
   'binDesigner.splitToFitBed': 'Split to fit the print bed',
   'binDesigner.splitToFitBedHint':
     'Turn off to export a large bin in one piece and split it in your slicer.',
+  'binDesigner.splitAlongGridLinesGaveWay':
+    'Grid lines would leave a middle piece with no walls, so this bin is cut into equal pieces.',
+  'binDesigner.splitAlongGridLinesHint':
+    'Each piece keeps whole feet and fits a baseplate on its own. Can add a piece.',
+  'splitMode.label': 'Cut oversized bins',
+  'splitMode.equal': 'Equal pieces',
+  'splitMode.gridLines': 'Along grid lines',
+  'splitMode.default': 'Default',
+  'splitMode.defaultTitle': 'Follows the app setting: {mode}.',
+  'splitMode.appHint':
+    'For a bin larger than your print bed. Along grid lines, each piece keeps whole feet. A bin design can choose for itself.',
+  'settings.splitting': 'Splitting',
+  'settings.search.keywords.splitting': 'split, cut, pieces, grid lines, oversized, print bed',
   'binDesigner.splitConnectors': 'Alignment connectors',
   'binDesigner.splitConnectorsUnavailableLightweight':
     'Unavailable on lightweight bins: the shelled floor has no solid material for the scarf.',
@@ -3879,6 +3958,8 @@ const en: Record<string, string> = {
   'binDesigner.cutouts.split.blocked.tilt':
     'A leaning pocket cannot be split. Set its lean to 0° first.',
   'binDesigner.cutouts.split.blocked.through': 'A through cut has no floor to split.',
+  'binDesigner.cutouts.split.blocked.mesh':
+    'An STL imprint cuts at one depth. Use it as an outline to split it.',
   'binDesigner.cutouts.split.name': 'Split pocket',
   'binDesigner.cutouts.split.nameDetail':
     "A line across the pocket cuts each side to its own depth from the same top, with a sharp step between them. Side A keeps the pocket's own depth; side B takes the depth set here.",
@@ -4313,6 +4394,13 @@ const en: Record<string, string> = {
   'binDesigner.cutouts.stlImport.overBudget':
     'This mesh would exceed the design’s triangle limit. Remove a mesh imprint first.',
   'binDesigner.cutouts.stlImport.place': 'Place in bin',
+  'binDesigner.cutouts.stlImport.useAsOutline': 'Use as outline',
+  'binDesigner.cutouts.stlImport.useAsOutlineHint':
+    'Makes a flat-floor pocket that you can edit and split. Undo brings back the model.',
+  'binDesigner.cutouts.stlImport.outlinePending': 'The model is still loading.',
+  'binDesigner.cutouts.stlImport.outlineParts':
+    'Seen from above, this model is in more than one part, so it has no single outline.',
+  'binDesigner.cutouts.stlImport.outlineFailed': 'Could not make a pocket from this outline.',
   'binDesigner.importBin.title': 'Import STL as bin',
   'binDesigner.importBin.widthUnits': 'Width (units)',
   'binDesigner.importBin.depthUnits': 'Depth (units)',
@@ -4380,7 +4468,7 @@ const en: Record<string, string> = {
   'binDesigner.cutouts.scanImport.routePhoneHelp':
     'Scan a QR code, then photograph the tool with your phone.',
   'binDesigner.cutouts.scanImport.hint':
-    'Photograph an object on a plain background to trace its outline, or upload a traced outline below.',
+    'Photograph an object on a plain background to trace it, or upload a traced outline below.',
   'binDesigner.cutouts.scanImport.upload': 'Upload outline (SVG)',
   'binDesigner.cutouts.scanImport.calibrationSheet': 'Print calibration sheet',
   'binDesigner.cutouts.scanImport.calibrationSheetHelp':
@@ -4419,6 +4507,25 @@ const en: Record<string, string> = {
     'Phone scanning isn’t available right now. Upload a traced outline instead.',
   'binDesigner.cutouts.scanImport.expired':
     'This scan link expired. Close and reopen to try again.',
+  'binDesigner.cutouts.scanImport.steps.connect': 'Connect the phone',
+  'binDesigner.cutouts.scanImport.steps.photo': 'Take a photo',
+  'binDesigner.cutouts.scanImport.steps.trace': 'Trace the photo',
+  'binDesigner.cutouts.scanImport.steps.send': 'Send to this computer',
+  'binDesigner.cutouts.scanImport.steps.status.opened': 'Take a photo of your tool on the phone.',
+  'binDesigner.cutouts.scanImport.steps.status.photo': 'The phone is tracing the photo…',
+  'binDesigner.cutouts.scanImport.steps.status.review':
+    'Check the result on the phone, then send it.',
+  'binDesigner.cutouts.scanImport.steps.status.sent': 'Received from the phone.',
+  'binDesigner.cutouts.scanImport.showCode': 'Show the QR code',
+  'binDesigner.cutouts.scanImport.hideCode': 'Hide the QR code',
+  'binDesigner.cutouts.scanImport.privacy':
+    'Only the outline comes to this computer, not the photo.',
+  'binDesigner.cutouts.scanImport.landing.title': 'Your scan',
+  'binDesigner.cutouts.scanImport.landing.fits': 'Fits your {width} × {depth} bin.',
+  'binDesigner.cutouts.scanImport.landing.grows':
+    'The bin grows from {fromWidth} × {fromDepth} to {width} × {depth} to fit.',
+  'binDesigner.cutouts.scanImport.landing.discard': 'Discard',
+  'binDesigner.cutouts.scanImport.landing.boardAlt': 'The outlines on the floor of the bin',
   'binDesigner.cutouts.scanImport.emptyHelp':
     'Photograph any tool to trace its exact outline automatically.',
   'binDesigner.cutouts.dropPhoto': 'Drop a photo to trace it',
@@ -5789,6 +5896,69 @@ const en: Record<string, string> = {
   'tablet.openInspectorPanel': 'Open inspector panel',
   'tablet.openLayersPanel': 'Open layers panel',
 
+  // Consent page for an assistant that asks for account access
+  'connect.title': 'Connect an assistant',
+  'connect.request': '{name} wants to use your Gridfinity Layout Tool account.',
+  'connect.host': 'The request comes from {host}. Allow it only if you started it.',
+  'connect.scopesHeading': 'It can:',
+  'connect.scope.read': 'See your saved layouts and bin designs',
+  'connect.scope.write':
+    'Save new layouts, bin designs and cutouts, and send you changes to review',
+  'connect.scope.edit': 'Change, rename and delete your saved layouts and bin designs',
+  'connect.scope.editOff': 'With this off, it sends each change for you to review.',
+  'connect.optionalHeading': 'You can also let it:',
+  'connect.redirect': 'Your answer sends you to {target}.',
+  'connect.allow': 'Allow',
+  'connect.deny': 'Deny',
+  'connect.signIn': 'Sign in to answer this request.',
+  'connect.error.expired': 'This request is no longer open. Start again from your assistant.',
+  'connect.error.invalidClient': 'We could not identify the assistant that sent you here.',
+  'connect.error.invalidRedirect':
+    'The assistant asked for a return address that it did not register.',
+  'connect.error.unavailable': 'Assistant connections are not available at this time.',
+  'connect.error.rateLimited':
+    'Too many requests. Wait a few minutes, then start again from your assistant.',
+  'connect.error.failed': 'Something went wrong. Try again.',
+  'connect.openApp': 'Open the app',
+  'connect.assistants.heading': 'Connected assistants',
+  'connect.assistants.description':
+    'These assistants can use your account. End the access of one that you no longer use.',
+  'connect.assistants.since': 'Connected on {date}, from {host}',
+  'connect.assistants.end': 'End access',
+  'connect.assistants.endLabel': 'End access for {name}',
+  'connect.assistants.endError': 'We could not end the access. Try again.',
+  'connect.proposals.heading': 'Proposals from assistants',
+  'connect.proposals.description':
+    'A connected assistant proposed these changes. A proposal changes nothing by itself.',
+  'connect.proposals.layout': 'Layout: {name}',
+  'connect.proposals.design': 'Bin design: {name}',
+  'connect.proposals.meta': 'Changes: {count}. Sent on {date}.',
+  'connect.proposals.review': 'Review',
+  'connect.proposals.reviewLabel': 'Review the proposal for {name}',
+  'connect.proposals.decline': 'Decline',
+  'connect.proposals.declineLabel': 'Decline the proposal for {name}',
+  'connect.proposals.declineError': 'We could not decline the proposal. Try again.',
+  'connect.changes.heading': 'Changes by assistants',
+  'connect.changes.description':
+    'Before an assistant changes or deletes a layout or a bin design, we keep a copy for {days} days. Restore a copy to put the item back as it was.',
+  'connect.changes.changedBy': 'Before {name} changed it',
+  'connect.changes.deletedBy': 'Before {name} deleted it',
+  'connect.changes.restoredBy': 'Before {name} restored an older copy',
+  'connect.changes.restoredByYou': 'Before you restored an older copy',
+  'connect.changes.keptOn': 'Kept on {date}',
+  'connect.changes.restoreLabel': 'Restore the copy of {name} from {date}',
+  'connect.changes.showAll': 'Show all {count}',
+  'connect.changes.restored': 'Restored {name}.',
+  'connect.changes.same': '{name} already matches this copy.',
+  'connect.changes.settings':
+    'The settings of this bin design changed after this copy, so we cannot put it back.',
+  'connect.changes.changed': 'The item changed during the restore. Try again.',
+  'connect.changes.gone': 'We no longer keep this copy.',
+  'connect.changes.quota': 'Your account has no room for this item. Delete one, then try again.',
+  'connect.changes.unsent':
+    'A change to {name} on this device did not reach the server yet. Try again in a moment.',
+  'connect.changes.restoreError': 'We could not restore the copy. Try again.',
+
   // Loading States
   'loading.gallery': 'Loading gallery',
   'loading.settings': 'Loading settings',
@@ -5796,6 +5966,7 @@ const en: Record<string, string> = {
   'loading.designer': 'Loading designer',
   'loading.baseplate': 'Loading baseplate generator',
   'loading.supporters': 'Loading supporters',
+  'loading.connect': 'Loading the request',
   'loading.community': 'Loading community designs',
   'loading.labels': 'Loading labels',
   'loading.your2026': 'Loading your 2026',
@@ -5814,9 +5985,6 @@ const en: Record<string, string> = {
   'labs.earlyAccess': 'Early access',
   'labs.enabled': 'On',
   'labs.featureToggle': 'Turn {name} {status}',
-  'labs.askAi.name': 'Ask AI in the app',
-  'labs.askAi.description':
-    "Ask AI helps in the layout editor, the bin designer and the baseplate generator. It can plan a drawer, check your work and suggest changes that you preview before you apply them. It sends your questions to Anthropic's AI model. When you allow it, it also sends a layout or a design, for example the open one, and each photo that you add.",
 
   // Labs — Experimental Kernel Badge
   'labs.experimentalKernel.title': 'Alternative 3D engine active',
@@ -5843,6 +6011,7 @@ const en: Record<string, string> = {
   // Command Palette
   'commandPalette.placeholder': 'Search commands...',
   'commandPalette.noResults': 'No commands found',
+  'commandPalette.askAiQuery': 'Ask AI: {query}',
   'commandPalette.recent': 'Recent',
 
   // Categories
@@ -6701,6 +6870,10 @@ const en: Record<string, string> = {
   'designLinking.toast.autoSynced_other': 'Auto-synced {count} bins from design',
   'designLinking.toast.designUpdated': 'Updated design "{name}"',
   'designLinking.toast.designUpdateFailed': 'Failed to update linked design',
+  'designLinking.toast.resizePastSizeLimit':
+    'The bin kept its size: "{name}" can be at most {max} grid units on a side and {area} square units in all.',
+  'designLinking.toast.resizePastPatternLimit':
+    'The bin kept its size: "{name}" has a pattern or custom shape, which needs {max} grid units or less on each axis.',
   'designLinking.toast.edgeMatched': 'Matched half-unit edge to the layout',
   'designLinking.toast.cascadedResize_one': 'Updated design and {count} linked bin',
   'designLinking.toast.cascadedResize_other': 'Updated design and {count} linked bins',
@@ -6763,6 +6936,8 @@ const en: Record<string, string> = {
     'These bins need a {cols} x {rows} compartment grid, and the limit is {max}. Merge a smaller group, or line the bins up on a coarser grid.',
   'designLinking.bento.blocked.tooLarge':
     'A merged bin can be at most {max} grid units on a side. Merge a smaller group.',
+  'designLinking.bento.blocked.footprintTooLarge':
+    'A merged bin can be at most {max} square grid units in all. Merge a smaller group.',
   'designLinking.bento.toast.created': 'Bento created with {count} compartments.',
   'designLinking.bento.toast.replaceFailed':
     'Bento created, but it would not fit where those bins were, so they were left in place.',
@@ -6978,6 +7153,7 @@ const en: Record<string, string> = {
   'whatsNew.action.openModal.labels': 'Open labels',
   'whatsNew.action.scanTool': 'Scan a tool',
   'whatsNew.action.yearReview': 'Play Your 2026',
+  'whatsNew.action.askAi': 'Open Ask AI',
   'whatsNew.action.openLabs': 'Open Labs',
   'settings.general.showUpdateSummaries': 'Show update summaries',
   'settings.search.keywords.updateSummaries':
@@ -6986,6 +7162,9 @@ const en: Record<string, string> = {
     'install, app, pwa, desktop, dock, taskbar, home screen, window, shortcut',
   'settings.general.showUpdateSummariesDesc':
     'After an update, show a short summary of what changed. Unseen highlights are badged in the sidebar either way.',
+  'settings.askAi.show': 'Show Ask AI',
+  'settings.askAi.showDesc': 'Show the Ask AI button, its shortcut and its links in each tool.',
+  'settings.search.keywords.askAi': 'ai, assistant, chat, claude, hide, turn off, disable',
   'settings.general.installApp': 'Install app',
   'settings.general.installAppHint':
     'Run the Layout Tool in its own window, with an icon on your dock, taskbar or home screen.',
@@ -7043,6 +7222,8 @@ const en: Record<string, string> = {
   'inspector.multi.layerAria': 'Layer for selected bins',
   'inspector.multi.heightAriaPrefix': 'height for all bins',
   'inspector.multi.clearanceAriaPrefix': 'clearance for all bins',
+  'inspector.multi.setAllShortest': 'Set all to shortest',
+  'inspector.multi.setAllTallest': 'Set all to tallest',
 
   // Sidebar / settings dimension aria-labels
   'sidebar.drawerWidthAria': 'Drawer width in grid units',
@@ -7230,6 +7411,22 @@ const en: Record<string, string> = {
   'colors.filament.orange': 'Orange',
   'colors.filament.purple': 'Purple',
 
+  // 3D preview background (bin designer and baseplate)
+  'previewBackground.title': 'Background',
+  'previewBackground.options': 'Background colors',
+  'previewBackground.theme': 'Theme default',
+  'previewBackground.white': 'White',
+  'previewBackground.lightGrey': 'Light Grey',
+  'previewBackground.midGrey': 'Mid Grey',
+  'previewBackground.charcoal': 'Charcoal',
+  'previewBackground.black': 'Black',
+  'previewBackground.blue': 'Blue',
+  'previewBackground.green': 'Green',
+  'previewBackground.beige': 'Beige',
+  'previewBackground.hex': 'Background hex color',
+  'previewBackground.custom': 'Pick a custom background color',
+  'previewBackground.hexInvalid': 'Enter a hex color, such as #3d5a80',
+
   // Cloud-share announcements / errors
   'cloudShare.announce.sharedSuccess': 'Layout shared successfully. Link copied to clipboard.',
   'cloudShare.announce.deleted': 'Share deleted successfully.',
@@ -7397,6 +7594,8 @@ const en: Record<string, string> = {
   'askAi.title': 'Ask AI',
   'askAi.beta': 'Beta',
   'askAi.close': 'Close Ask AI',
+  'askAi.resize': 'Resize Ask AI',
+  'askAi.resizeHint': 'Drag to resize. Double-click to reset.',
   'askAi.showInspector': 'Show Inspector and History',
   'askAi.newChat': 'New chat',
   'askAi.jumpToLatest': 'Jump to latest',
@@ -7408,6 +7607,18 @@ const en: Record<string, string> = {
   'askAi.command.compact': 'Condense the earlier messages',
   'askAi.command.compactArgs': '[focus]',
   'askAi.command.compactNothing': 'There is nothing to condense yet.',
+  'askAi.command.compactFailed':
+    'Ask AI could not condense this chat. Make sure that you are online, then try again.',
+  'askAi.command.history': 'Show your saved chats',
+  'askAi.command.historyNothing': 'There are no saved chats yet.',
+  'askAi.history.title': 'Your chats',
+  'askAi.history.note': 'Ask AI keeps your last {count} chats on this device.',
+  'askAi.history.delete': 'Delete “{title}”',
+  'askAi.history.clear': 'Clear history',
+  'askAi.history.confirmDelete': 'Delete this chat?',
+  'askAi.history.confirmClear': 'Delete all saved chats?',
+  'askAi.history.confirmNote': 'You cannot undo this.',
+  'askAi.history.failed': 'The chat history did not change. Try again.',
   'askAi.command.plan': 'Plan a drawer and open it as a preview',
   'askAi.command.planArgs': '<W>x<D> [what it holds]',
   'askAi.command.planNeedsSize':
@@ -7422,6 +7633,12 @@ const en: Record<string, string> = {
   'askAi.command.checkNothing':
     'There is nothing to check here. Open one of your own layouts or bins, then try /check again.',
   'askAi.command.unknown': 'There is no /{name} command here. Type / to see the commands.',
+  'askAi.problem.binBuild': 'My bin fails to build. What do I change to fix it?',
+  'askAi.problem.binBuildError':
+    'My bin fails to build with this error: {error}. What do I change to fix it?',
+  'askAi.problem.plateBuild': 'My baseplate fails to build. What do I change to fix it?',
+  'askAi.problem.binOverBed':
+    'My bin is {widthMm} × {depthMm} mm and my print bed is {bedSize} mm. What are my options to print it?',
   'askAi.help.title': 'What Ask AI can do here',
   'askAi.help.shortcut': 'Opens Ask AI in each tool',
   'askAi.help.slash': 'Shows the commands, at the start of a question',
@@ -7452,17 +7669,30 @@ const en: Record<string, string> = {
   'askAi.starter.add': 'Add a 1 × 1 bin for M3 screws to this layout.',
   'askAi.starter.room': 'Where is there room for another 2 × 2 bin?',
   'askAi.starter.printBed': 'How do I set the size of my print bed?',
+  'askAi.starter.fill': 'Fill this drawer with bins for pens, screws and tape.',
+  'askAi.starter.drawerFit': 'My drawer is not a whole number of grid units. What do I do?',
+  'askAi.starter.check': 'Check this layout for problems.',
+  'askAi.starter.stash': 'Find room on the grid for the bins in my stash.',
   'askAi.starter.designer.tall': 'How tall can a bin be on my printer?',
   'askAi.starter.designer.scoop': 'How do I add a finger scoop to a bin?',
   'askAi.starter.designer.review': 'Check this bin for print problems.',
+  'askAi.starter.designer.arrange': 'Pack the pockets into the smallest bin.',
+  'askAi.starter.designer.trace': 'How do I trace a tool from a photo?',
   'askAi.starter.baseplate.split': 'How do I split a baseplate for my print bed?',
   'askAi.starter.baseplate.magnets': 'Should my baseplate have magnet holes?',
   'askAi.starter.baseplate.fits': 'Does this baseplate fit my print bed?',
+  'askAi.starter.baseplate.join': 'How do I lock the pieces of my baseplate together?',
+  'askAi.starter.baseplate.check': 'Check this baseplate for problems.',
   'askAi.question': 'Your question',
   'askAi.send': 'Send',
   'askAi.stop': 'Stop',
   'askAi.fine': 'Answers can be wrong. Check each change before you apply it.',
-  'askAi.resting': 'Ask AI reached its limit for today. Ask again tomorrow, or search the docs.',
+  'askAi.rest.back': 'It is back at {time}.',
+  'askAi.rest.ownCount_one': 'Each maker can ask {count} question a day.',
+  'askAi.rest.ownCount_other': 'Each maker can ask {count} questions a day.',
+  'askAi.rest.ownBack': 'You can ask again at {time}.',
+  'askAi.rest.docs': 'Search the docs',
+  'askAi.rest.supporters': 'Supporters pay for Ask AI.',
   'askAi.thinking': 'Thinking…',
   'askAi.working': 'Working on it…',
   'askAi.steps': 'Steps',
@@ -7472,6 +7702,17 @@ const en: Record<string, string> = {
   'askAi.retry': 'Retry',
   'askAi.good': 'Good answer',
   'askAi.bad': 'Bad answer',
+  'askAi.feedback.title': 'What was wrong?',
+  'askAi.feedback.reason.wrong': 'Wrong',
+  'askAi.feedback.reason.notAsked': 'Did not do what I asked',
+  'askAi.feedback.reason.tooLong': 'Too long',
+  'askAi.feedback.reason.other': 'Other',
+  'askAi.feedback.note': 'Add a note (optional)',
+  'askAi.feedback.send': 'Send feedback',
+  'askAi.feedback.privacy':
+    'The reason and the note go to PostHog with this chat. Keep personal data out of the note.',
+  'askAi.feedback.thanks': 'Thanks. This helps to make Ask AI better.',
+  'askAi.feedback.failed': 'Your feedback did not arrive. Try again.',
   'askAi.showMe': 'Show this control in the app',
   'askAi.announce.answering': 'Ask AI is answering.',
   'askAi.announce.asking': 'Ask AI is waiting for your answer.',
@@ -7479,8 +7720,10 @@ const en: Record<string, string> = {
   'askAi.announce.condensing': 'Ask AI is condensing the earlier messages.',
   'askAi.notice.refusal': 'Ask AI cannot answer this question. Ask it in another way.',
   'askAi.notice.truncated': 'The answer stopped before its end. Ask again for a shorter answer.',
-  'askAi.notice.resting':
-    'Ask AI reached its limit for today. Ask again tomorrow, or search the docs.',
+  'askAi.notice.unfinished':
+    'Ask AI stopped before it wrote an answer. Ask for one change at a time.',
+  'askAi.notice.resting': 'Ask AI reached its limit for today.',
+  'askAi.notice.dailyLimit': 'You reached your limit of questions for today.',
   'askAi.notice.rateLimited':
     'You asked many questions in the last hour. Wait a few minutes, then ask again.',
   'askAi.notice.tooLong': 'This chat is too long. Start a new chat.',
@@ -7500,8 +7743,10 @@ const en: Record<string, string> = {
   'askAi.did.check': 'checked the drawer',
   'askAi.did.plan': 'planned it',
   'askAi.did.yours': 'read your layout',
+  'askAi.did.settings': 'read your printer settings',
   'askAi.did.design': 'read your design',
   'askAi.did.baseplate': 'read your baseplate',
+  'askAi.did.photo': 'traced your photo',
   'askAi.did.change': 'prepared changes',
   'askAi.count.failed_one': '{count} failed',
   'askAi.count.failed_other': '{count} failed',
@@ -7527,8 +7772,10 @@ const en: Record<string, string> = {
   'askAi.step.readDesign': 'Reading your design',
   'askAi.step.readBaseplate': 'Reading your baseplate settings',
   'askAi.step.readCutouts': 'Reading the pockets of your design',
+  'askAi.step.readPhotoOutlines': 'Tracing the tools in your photo',
   'askAi.step.proposeChanges': 'Preparing changes to your layout',
   'askAi.step.proposeBaseplateChanges': 'Preparing changes to your baseplate',
+  'askAi.step.proposeAppearanceChanges': 'Preparing changes to the appearance',
   'askAi.step.proposeDesignChanges': 'Preparing changes to your design',
   'askAi.step.proposeCutoutChanges': 'Preparing changes to your pockets',
   'askAi.step.notShared': 'Not shared',
@@ -7536,6 +7783,7 @@ const en: Record<string, string> = {
   'askAi.read.layouts': 'Your saved layouts ({count})',
   'askAi.read.layout': 'Your layout “{name}”',
   'askAi.read.noLayout': 'A layout that you do not have',
+  'askAi.read.preview': 'The preview “{name}” on screen',
   'askAi.read.settings': 'Your printer settings',
   'askAi.read.designs': 'Your saved designs ({count})',
   'askAi.read.design': 'Your design “{name}”',
@@ -7552,7 +7800,7 @@ const en: Record<string, string> = {
   'askAi.request.unavailable': 'This browser could not read it.',
   'askAi.request.whatItShares': 'What it shares',
   'askAi.request.readNote':
-    'If you allow it, this goes to Anthropic, which runs the AI model. Later answers in this chat use it too, until you start a new chat.',
+    'If you allow it, this goes to Anthropic, which runs the AI model. Later answers in this chat use it too, until you start a new chat. Your permission also covers your other layouts, designs and settings, when an answer needs them.',
   'askAi.request.privacy': 'Your data and privacy',
   'askAi.request.allowChat': 'Allow for this chat',
   'askAi.request.allowAlways': 'Always allow',
@@ -7593,6 +7841,16 @@ const en: Record<string, string> = {
   'askAi.change.baseplateOnly':
     'These changes are for the baseplate page. Switch to {tool} to apply them.',
   'askAi.change.previewing': 'The baseplate shows these changes until you choose.',
+  'askAi.change.refusedAppearance': 'These changes do not fit the settings now: {reason}',
+  'askAi.appearance.previewing': 'The app shows these changes until you choose.',
+  'askAi.appearance.backgroundWhere':
+    'The background shows behind the 3D preview in Bins and Baseplate.',
+  'askAi.appearance.densityAtApply': 'The UI density changes when you apply.',
+  'askAi.change.previewingLayout': 'The grid shows these changes until you choose.',
+  'askAi.change.previewingLayers':
+    'The grid shows these changes one layer at a time. Switch layers to see them all.',
+  'askAi.change.previewingNewLayer':
+    'The grid shows the changes of one layer at a time. It shows a new layer only after you apply the change.',
   'askAi.change.designerOnly':
     'These changes are for the bin designer. Switch to {tool} to apply them.',
   'askAi.change.openDesigner': 'Open the design in {tool}, then ask again.',
@@ -7647,13 +7905,17 @@ const en: Record<string, string> = {
   'askAi.change.category': 'category “{name}”',
   'askAi.change.items': 'holds {items}',
   'askAi.change.noItems': 'holds nothing',
+  'askAi.change.design': 'linked design “{name}”',
+  'askAi.change.noDesign': 'no linked design',
   'askAi.change.moveBin': 'Move “{label}” to {x}, {y}',
   'askAi.change.moveBinLayer': 'Move “{label}” to {x}, {y} on layer {layer}',
   'askAi.change.stashBin': 'Put “{label}” in the stash',
   'askAi.change.deleteBin': 'Delete “{label}”',
   'askAi.change.addCategory': 'Add the category “{name}”',
   'askAi.change.addLayer': 'Add a layer',
+  'askAi.change.setGridSize': 'Resize the grid to {width} × {depth}',
   'askAi.change.group.size': '{width} × {depth} × {height}u',
+  'askAi.change.group.repeated': '{name} × {count}',
   'askAi.change.group.categories_one': '{count} category',
   'askAi.change.group.categories_other': '{count} categories',
   'askAi.change.group.layers_one': '{count} layer',
@@ -7667,6 +7929,8 @@ const en: Record<string, string> = {
   'askAi.change.group.stashed_other': '{count} bins to the stash',
   'askAi.change.group.deleted_one': '{count} bin deleted',
   'askAi.change.group.deleted_other': '{count} bins deleted',
+  'askAi.change.group.grid': 'Grid resized',
+  'askAi.change.group.gridSize': '{fromWidth} × {fromDepth} → {width} × {depth}',
   'askAi.plan.grid': '{width} × {depth} units',
   'askAi.plan.empty': 'empty drawer',
   'askAi.plan.bins_one': '{count} bin',
@@ -7698,8 +7962,17 @@ const en: Record<string, string> = {
   'askAi.handoff.applied': 'Applied the changes from Ask AI. One Undo reverts them.',
   'askAi.handoff.failed': 'The changes could not apply. Your layout did not change.',
   'askAi.handoff.close': 'Close',
-  'askAi.labsOffer.turnOn': 'Turn on Ask AI',
-  'askAi.labsOffer.on': 'Ask AI is on. Open it from the Ask AI button at the top of the page.',
+  'askAi.proposal.title': 'Changes from an assistant',
+  'askAi.proposal.noLayout':
+    'The layout that these changes are for is not on this device yet. Wait for sync to finish, then review the proposal again.',
+  'askAi.proposal.applied': 'Applied the changes from the assistant. One Undo reverts them.',
+  'askAi.proposal.designTitle': 'Changes to {name} from an assistant',
+  'askAi.proposal.opening': 'Opening the design…',
+  'askAi.proposal.noDesign':
+    'This bin design is not on this device yet. Wait for sync to finish, then review the proposal again.',
+  'askAi.proposal.designRefused': 'These changes do not fit the design now: {reason}',
+  'askAi.proposal.designApplied':
+    'Applied the changes from the assistant to the design. One Undo reverts them.',
 };
 
 export default en;

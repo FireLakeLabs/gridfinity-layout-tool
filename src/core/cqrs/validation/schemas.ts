@@ -9,6 +9,8 @@
  */
 
 import * as z from 'zod';
+import { WALL_TAPER_PROFILES } from '@/core/types';
+import { DESIGNER_CONSTRAINTS } from '@/shared/constants/bin';
 import { CONSTRAINTS } from '@/core/constants';
 import { binItemsSchema } from './binItems';
 import {
@@ -125,10 +127,15 @@ const binPartialSchema = z
     linkedDesignId: z.string().nullable(),
     extendToMargin: z.boolean(),
     marginTaper: z.object({
-      profile: z.enum(['chamfer', 'fillet']),
+      profile: z.enum(WALL_TAPER_PROFILES),
       bandHeight: z.number().min(0),
       enabled: z.boolean().optional(),
       flare: z.number().min(0).optional(),
+      angleDeg: z
+        .number()
+        .min(DESIGNER_CONSTRAINTS.MIN_DRAFT_ANGLE)
+        .max(DESIGNER_CONSTRAINTS.MAX_DRAFT_ANGLE)
+        .optional(),
     }),
     // `null` clears the field (see `BinUpdates`); the shape mirrors OverhangConfig.
     overhang: z
@@ -367,7 +374,7 @@ const baseplateParamsSchema = z.object({
     })
     .optional(),
   splitOverride: z.object({ cols: splitChunkSizes, rows: splitChunkSizes }).optional(),
-  // Paired with `api/lib/baseplateValidation.ts`, which is deliberately no
+  // Paired with `api/_lib/baseplateValidation.ts`, which is deliberately no
   // tighter than this: a value the client accepts but the server rejects fails
   // the whole cloud sync rather than the one field.
   screwHoles: z

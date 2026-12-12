@@ -3,9 +3,9 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { sidebar } from '../apps/docs/.vitepress/navigation';
 import { UI_TAG, resolveUiLabel } from '../apps/docs/.vitepress/uiLabels';
-import { CORPUS_PATH, labelsPath } from '../api/lib/docsAsk/corpus';
-import type { AskCorpus, AskLabels } from '../api/lib/docsAsk/corpus';
-import { HEADING, plainText } from '../api/lib/docsAsk/search';
+import { CORPUS_PATH, labelsPath } from '../api/_lib/docsAsk/corpus';
+import type { AskCorpus, AskLabels } from '../api/_lib/docsAsk/corpus';
+import { HEADING, plainText } from '../api/_lib/docsAsk/search';
 import { pageMarkdown, pageUrl, sidebarLinks } from './build-docs-llms';
 import type { DocsContext } from './build-docs-llms';
 
@@ -24,7 +24,7 @@ export function capabilityMap(
 ): string {
   const lines = [
     'Docs page map. Each entry is one page: its link for read_page, its title and what it covers,',
-    'then its sections, each with the anchor that links to it.',
+    'then its sections, each as the anchor that links to it: the heading in lowercase, with hyphens.',
   ];
   for (const group of sidebar) {
     const links = sidebarLinks(group.items ?? []).filter((link) => ctx.pages.has(link));
@@ -41,7 +41,7 @@ export function capabilityMap(
           (m): m is RegExpExecArray => m !== null && m[1].length >= 2 && m[1].length <= MAP_DEPTH
         )
         .filter((m) => !NAV_HEADINGS.has(plainText(m[2])))
-        .map((m) => `${plainText(m[2])} #${m[3]}`);
+        .map((m) => `#${m[3]}`);
       lines.push(
         `- ${link} | ${textField(page.data, 'title')}: ${textField(page.data, 'description')}`,
         ...(sections.length > 0 ? [`  Sections: ${sections.join('; ')}`] : [])

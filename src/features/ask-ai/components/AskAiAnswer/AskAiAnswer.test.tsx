@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { Exchange } from '@/agent/client/session';
 import { useHistoryStore } from '@/core/cqrs/undo/historyStore';
 import { createTestLayout } from '@/test/testUtils';
@@ -40,11 +40,38 @@ const props = {
   onShowMe: vi.fn(),
   onAnswer: vi.fn(),
   onRetry: vi.fn(),
-  onFeedback: vi.fn(),
+  onFeedback: vi.fn(() => Promise.resolve(true)),
   onOpenPlan: vi.fn(),
 };
 
 describe('AskAiAnswer', () => {
+  it('names the one call that the browser prepares, and no single one of several', () => {
+    const loading = { pending: {}, messages: [], calls: [], state: 'loading' as const };
+    const step = (id: string, key: string) => ({
+      id,
+      kind: 'yours' as const,
+      state: 'waiting' as const,
+      label: key,
+      key,
+    });
+    const asking = (steps: Exchange['steps']) =>
+      exchange({ text: '', status: 'asking', request: loading, steps });
+    const { rerender } = render(
+      <AskAiAnswer {...props} exchange={asking([step('p', 'readPhotoOutlines')])} />
+    );
+    expect(screen.getByText('Tracing the tools in your photo')).toBeInTheDocument();
+    expect(screen.queryByText('Reading your data in this browser…')).not.toBeInTheDocument();
+
+    rerender(
+      <AskAiAnswer
+        {...props}
+        exchange={asking([step('p', 'readPhotoOutlines'), step('c', 'readCutouts')])}
+      />
+    );
+    expect(screen.getByText('Reading your data in this browser…')).toBeInTheDocument();
+    expect(screen.queryByText('Tracing the tools in your photo')).not.toBeInTheDocument();
+  });
+
   it('turns a label with a target into a button that shows it', () => {
     const onShowMe = vi.fn();
     render(
@@ -75,6 +102,25 @@ describe('AskAiAnswer', () => {
     expect(screen.queryByText('Reading Layouts › Half grid')).not.toBeInTheDocument();
     fireEvent.click(line);
     expect(screen.getByText('Reading Layouts › Half grid')).toBeInTheDocument();
+  });
+
+  it('shows the row of a stored change set in a tab that has no decision for it', () => {
+    useAskAiDecisions.setState({ decisions: {} });
+    const steps = [
+      { id: 'a', kind: 'change' as const, state: 'done' as const, label: 'Spice drawer' },
+      { id: 'b', kind: 'change' as const, state: 'done' as const, label: 'Deeper floor' },
+      { id: 'c', kind: 'change' as const, state: 'done' as const, label: 'Refused set' },
+    ];
+    const decided = [
+      { ...steps[0], decided: 'applied' as const },
+      { ...steps[1], decided: 'declined' as const },
+      steps[2],
+    ];
+    render(<AskAiAnswer {...props} exchange={exchange({ steps: decided, applied: true })} />);
+    expect(screen.getByRole('region', { name: 'Applied' })).toHaveTextContent('Spice drawer');
+    expect(screen.getByRole('region', { name: 'Not applied' })).toHaveTextContent('Deeper floor');
+    expect(screen.getAllByRole('region')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
   });
 
   it('leaves an Applied row with Undo while the set is the top undo step', () => {
@@ -113,6 +159,134 @@ describe('AskAiAnswer', () => {
       <AskAiAnswer {...props} exchange={exchange({ text: '', status: 'error', notice: 'busy' })} />
     );
     expect(screen.getByText('Ask AI is busy. Try again in a minute.')).toBeInTheDocument();
+  });
+
+  it('puts Retry in the notice that asks for it, one time', () => {
+    const onRetry = vi.fn();
+    render(
+      <AskAiAnswer
+        {...props}
+        onRetry={onRetry}
+        exchange={exchange({ text: '', status: 'error', notice: 'failed' })}
+      />
+    );
+    const notice = screen.getByText(/Ask AI did not answer/).closest('[data-notice]');
+    expect(notice).toHaveAttribute('data-notice', 'failed');
+    const retry = within(notice as HTMLElement).getByRole('button', { name: 'Retry' });
+    expect(retry).toHaveTextContent('Retry');
+    expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);
+    fireEvent.click(retry);
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it('keeps Retry out of a notice that it cannot help', () => {
+    render(
+      <AskAiAnswer
+        {...props}
+        exchange={exchange({ text: '', status: 'error', notice: 'tooLong' })}
+      />
+    );
+    const notice = screen.getByText(/This chat is too long/).closest('[data-notice]');
+    expect(within(notice as HTMLElement).queryByRole('button')).toBeNull();
+  });
+
+  it('tells a maker who used the day so, and offers Retry only when the panel gives it', () => {
+    const limited = exchange({ text: '', status: 'error', notice: 'dailyLimit' });
+    const { rerender } = render(<AskAiAnswer {...props} exchange={limited} onRetry={undefined} />);
+    expect(screen.getByText('You reached your limit of questions for today.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    // The next day, the same question can go again.
+    rerender(<AskAiAnswer {...props} exchange={limited} />);
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('shows Retry on a good answer as an icon with its name', () => {
+    render(<AskAiAnswer {...props} exchange={exchange({ status: 'done' })} />);
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    expect(retry).toHaveAttribute('title', 'Retry');
+    expect(retry).not.toHaveTextContent('Retry');
+  });
+
+  it('keeps a 44 px target under a finger for each dense action', () => {
+    const coarse = ['pointer-coarse:min-h-[44px]', 'pointer-coarse:min-w-[44px]'];
+    const { unmount } = render(
+      <AskAiAnswer {...props} exchange={exchange({ status: 'done', traceId: 't1' })} />
+    );
+    for (const name of ['Copy', 'Retry', 'Good answer', 'Bad answer']) {
+      expect(screen.getByRole('button', { name })).toHaveClass(...coarse);
+    }
+    unmount();
+    render(
+      <AskAiAnswer
+        {...props}
+        exchange={exchange({ text: '', status: 'error', notice: 'failed' })}
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Retry' })).toHaveClass(...coarse);
+  });
+
+  it('wraps the header cells of a table as it wraps the body cells, so a long name fits the dock', () => {
+    const table = '| Setting | Value |\n| --- | --- |\n| Height | 3u |';
+    const { container } = render(
+      <AskAiAnswer {...props} exchange={exchange({ text: table, status: 'done' })} />
+    );
+    const body = container.querySelector('table')?.parentElement;
+    expect(body?.className).toContain('[&_th]:[overflow-wrap:anywhere]');
+    expect(body?.className).toContain('[&_td]:[overflow-wrap:anywhere]');
+  });
+
+  it('asks why after a thumbs down, sends the reason on the same answer, and stops after a thumbs up', async () => {
+    const onFeedback = vi.fn(() => Promise.resolve(true));
+    const rated = (feedback: 1 | -1 | null) => (
+      <AskAiAnswer
+        {...props}
+        onFeedback={onFeedback}
+        exchange={exchange({ status: 'done', traceId: 't1', feedback })}
+      />
+    );
+    const { rerender } = render(rated(null));
+    expect(screen.queryByRole('heading', { name: 'What was wrong?' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Bad answer' }));
+    expect(onFeedback).toHaveBeenLastCalledWith(-1);
+    rerender(rated(-1));
+    expect(screen.getByRole('heading', { name: 'What was wrong?' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Too long' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }));
+    expect(onFeedback).toHaveBeenLastCalledWith(-1, { reason: 'too_long' });
+    expect(await screen.findByRole('status')).toHaveTextContent('Thanks.');
+    fireEvent.click(screen.getByRole('button', { name: 'Good answer' }));
+    expect(onFeedback).toHaveBeenLastCalledWith(1);
+    rerender(rated(1));
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Bad answer' }));
+    rerender(rated(-1));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('heading', { name: 'What was wrong?' })).toBeNull();
+  });
+
+  it('asks nothing about an answer that has no thumbs down, such as one asked again', () => {
+    const rated = (feedback: 1 | -1 | null) => (
+      <AskAiAnswer {...props} exchange={exchange({ status: 'done', traceId: 't1', feedback })} />
+    );
+    const { rerender } = render(rated(null));
+    fireEvent.click(screen.getByRole('button', { name: 'Bad answer' }));
+    rerender(rated(-1));
+    expect(screen.getByRole('heading', { name: 'What was wrong?' })).toBeInTheDocument();
+    rerender(rated(null));
+    expect(screen.queryByRole('heading', { name: 'What was wrong?' })).toBeNull();
+  });
+
+  it('shows no thumbs when a thumb would reach nobody', () => {
+    render(
+      <AskAiAnswer
+        {...props}
+        canRate={false}
+        exchange={exchange({ status: 'done', traceId: 't1' })}
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Good answer' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Bad answer' })).toBeNull();
   });
 
   it('offers no Retry once applied changes can get no answer', () => {

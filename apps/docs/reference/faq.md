@@ -25,6 +25,7 @@ sources:
   - src/shared/scanReview/components/ScanCaptureFlow/ScanCaptureFlow.tsx
   - src/features/drawer-shape/components/PenShapeDialog/useOutlineImport.ts
   - src/features/community/components/PrintDialog/PrintPhotoPicker.tsx
+  - apps/docs/.vitepress/theme/askAi/commands.ts
 ---
 
 # FAQ
@@ -51,9 +52,11 @@ Yes. Ask AI answers from these docs and links the sections that it used. In a wi
 
 A chat has no limit on the number of questions. Under the question field, a bar shows how full the chat is. When it is almost full, Ask AI condenses the earlier messages into a short summary and keeps your last four questions as they are. To see the earlier messages again, click **Show** on the line that says that they were condensed.
 
+Ask AI has three commands. Type `/` at the start of a question to see them. `/new` starts a new chat, `/compact` condenses the earlier messages now, and `/help` shows what Ask AI can do.
+
 Ask AI can also plan a drawer. Give it the drawer size, and the answer ends with the empty drawer at the grid that fits. Click **Open this drawer** to open it in the layout editor. Tell it what goes in the drawer too, and it places bins in the plan. It can read your saved layouts and printer settings too, but only when you allow it. It can split a baseplate for your printer and estimate the filament and time for bins.
 
-Where Ask AI in the app is available, you can turn it on in [Labs](../settings/labs#ask-ai-in-the-app) to use it beside your work.
+The app has Ask AI too, beside your work in each tool. [Ask AI in the app](../getting-started/ask-ai) tells what it can do there.
 
 ## Your data
 
@@ -148,6 +151,10 @@ It splits into pieces that fit. The Layout Tool splits a bin or a baseplate that
 ### Which file format do I export: STL, 3MF or STEP?
 
 STL for a one-color print, 3MF for more than one color, and STEP to edit the part in a CAD program. A 3MF file sends each color zone to the slicer as a separate filament. STL holds no color, and STEP cannot carry an imported STL shape. See [File formats](../printing/file-formats).
+
+### Which filament do I print with?
+
+PLA for most drawers, and PETG where it gets warm, such as a garage or a car. The Layout Tool sets no filament in its files, and its estimates use PLA. See [Choose a filament](../printing/slicers#choose-a-filament).
 
 ### How do I export all the bins of a layout at once?
 

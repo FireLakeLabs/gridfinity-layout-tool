@@ -4,6 +4,10 @@
  * pill into ragged fragments; equal grid cells keep every option the same
  * shape and the rows aligned.
  *
+ * `columns` is a ceiling: the grid drops to fewer columns when the widest
+ * label would not fit its cell on one line, so a longer locale gains rows
+ * instead of wrapping.
+ *
  * Carries the same radio semantics as SegmentedControl (radiogroup, roving
  * tabindex, arrow keys and Home/End move selection and focus) so swapping one
  * for the other is invisible to assistive tech and tests. Re-picking the
@@ -11,9 +15,12 @@
  * push history entries, so a redundant onChange is a redundant undo step.
  */
 
-import { useRef } from 'react';
+import { useCallback, useRef } from 'react';
 import type { KeyboardEvent } from 'react';
-import { Button } from '@/design-system';
+import { Button, useSegmentFit } from '@/design-system';
+import type { SegmentMeasurement } from '@/design-system';
+import { COLUMN_CLASS, fitColumns } from './fitColumns';
+import type { ColumnCount } from './fitColumns';
 import { getSegmentClass } from '@/shared/components/segmentedControlClasses';
 import { cn } from '@/design-system/cn';
 
@@ -41,6 +48,12 @@ export function SegmentGrid<T extends string>({
 }: SegmentGridProps<T>) {
   const buttonRefs = useRef(new Map<T, HTMLButtonElement>());
   const enabled = options.filter((o) => !o.disabled);
+  const fit = useCallback(
+    (measurement: SegmentMeasurement) => fitColumns(measurement, columns),
+    [columns]
+  );
+  const { groupRef, probeRef, layout: fitted } = useSegmentFit<ColumnCount>(columns, fit);
+  const columnCount = Math.min(fitted, columns) as ColumnCount;
 
   const pick = (next: T) => {
     if (next === value) return;
@@ -79,13 +92,31 @@ export function SegmentGrid<T extends string>({
 
   return (
     <div
+      ref={groupRef}
       role="radiogroup"
       aria-label={ariaLabel}
       className={cn(
-        'grid gap-0.5 rounded-lg border border-stroke-subtle bg-surface p-0.5',
-        columns === 3 ? 'grid-cols-3' : 'grid-cols-2'
+        'relative grid gap-0.5 rounded-lg border border-stroke-subtle bg-surface p-0.5',
+        COLUMN_CLASS[columnCount]
       )}
     >
+      {/* Zero-size overflow-hidden wrapper: the probe's natural width must not
+          reach an ancestor's scrollable overflow. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none invisible absolute top-0 left-0 h-0 w-0 overflow-hidden"
+      >
+        <div ref={probeRef} data-measure="" className="inline-flex w-max whitespace-nowrap">
+          {options.map((option) => (
+            <span
+              key={option.value}
+              className={cn('shrink-0 whitespace-nowrap', getSegmentClass(false))}
+            >
+              {option.label}
+            </span>
+          ))}
+        </div>
+      </div>
       {options.map((option) => {
         const selected = value === option.value;
         return (
@@ -105,7 +136,7 @@ export function SegmentGrid<T extends string>({
             title={option.title}
             onKeyDown={handleKeyDown}
             onClick={() => pick(option.value)}
-            className={getSegmentClass(selected)}
+            className={cn('whitespace-nowrap', getSegmentClass(selected))}
           >
             {option.label}
           </Button>

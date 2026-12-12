@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { __resetForTests, endPulls, holdPulls, pullNow } from './poller';
+import { __resetForTests, endPulls, holdPulls, pullFresh, pullNow } from './poller';
 import { useSessionStore } from './session/useSession';
 import { useSyncStatusStore } from './status';
 import { __resetForTests as resetFirewallChallenge } from './firewallChallenge';
@@ -86,6 +86,7 @@ beforeEach(() => {
     folders: baseplates as unknown as FolderAdapter,
     cutoutItems: baseplates as unknown as SyncAdapters['cutoutItems'],
     cutoutFolders: baseplates as unknown as SyncAdapters['cutoutFolders'],
+    settings: baseplates as unknown as SyncAdapters['settings'],
   };
 });
 
@@ -295,6 +296,47 @@ describe('gated kinds: the cutout library', () => {
     const headers = (fetchMock.mock.calls.at(-1)?.[1] as RequestInit | undefined)?.headers;
     expect(headers).not.toHaveProperty('If-Modified-Since', '3');
     outboxEntries.list = [];
+  });
+});
+
+describe('gated kinds: settings', () => {
+  let settings: MockAdapter;
+
+  beforeEach(() => {
+    settings = makeMockAdapter();
+    adapters = { ...adapters, settings: settings as unknown as SyncAdapters['settings'] };
+  });
+
+  it('pulls the account copy once listed, and leaves it alone while left out', async () => {
+    fetchMock.mockResolvedValueOnce(
+      manifestResponse({ layouts: {}, designs: {}, indexUpdatedAt: 1 })
+    );
+    await pullNow(adapters);
+    expect(settings.list).not.toHaveBeenCalled();
+
+    fetchMock
+      .mockResolvedValueOnce(
+        manifestResponse({
+          layouts: {},
+          designs: {},
+          settings: { print: { modifiedAt: 700, sizeBytes: 20 } },
+          indexUpdatedAt: 2,
+        })
+      )
+      .mockResolvedValueOnce(
+        envelopeResponse(
+          { settings: { splitMode: 'gridLines' }, modifiedAt: 700, schemaVersion: 1 },
+          { modifiedAt: 700, sizeBytes: 20 }
+        )
+      );
+    await pullNow(adapters);
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/sync/settings/print', undefined);
+    expect(settings.applyRemote).toHaveBeenCalledWith({
+      id: 'print',
+      payload: { splitMode: 'gridLines' },
+      modifiedAt: 700,
+      schemaVersion: 1,
+    });
   });
 });
 
@@ -710,5 +752,33 @@ describe('envelope fetch failure', () => {
 
     expect(manifestHeaders(2)['If-Modified-Since']).toBe('1000');
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('pullFresh', () => {
+  it('starts its pull after the pull in flight ends', async () => {
+    let endFirst: (response: Response) => void = () => undefined;
+    fetchMock.mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        endFirst = resolve;
+      })
+    );
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 304 }));
+
+    const first = pullNow(adapters);
+    const fresh = pullFresh(adapters);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    endFirst(new Response(null, { status: 304 }));
+    expect((await first).status).toBe('not-modified');
+    expect((await fresh).status).toBe('not-modified');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('pulls at once with no pull in flight', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 304 }));
+    expect((await pullFresh(adapters)).status).toBe('not-modified');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

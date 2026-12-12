@@ -16,15 +16,8 @@ import {
 import type { ExportFileFormat, ExportFileNameConfig } from '@/shared/types/bin';
 import { getLinkedBins } from '@/features/design-linking';
 import { useLayoutExport } from './useLayoutExport';
-
-function sanitizeName(name: string): string {
-  const cleaned = name
-    .trim()
-    .replace(/[^a-z0-9-_ ]+/gi, '')
-    .replace(/\s+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  return cleaned || 'layout';
-}
+import { layoutZipBaseName } from './layoutExportFiles';
+import { AppSplitModeControl } from '@/shared/components/AppSplitModeControl';
 
 interface LayoutExportDialogProps {
   readonly open: boolean;
@@ -51,8 +44,8 @@ export function LayoutExportDialog({ open, onClose }: LayoutExportDialogProps) {
 
   const zipBaseName =
     config.style === 'custom' && config.customName.trim()
-      ? sanitizeName(config.customName)
-      : sanitizeName(layoutName);
+      ? layoutZipBaseName(config.customName)
+      : layoutZipBaseName(layoutName);
 
   // The name the ZIP downloaded under: the name field stays editable while the
   // export runs, so the current config can name a file that was never saved.
@@ -103,6 +96,7 @@ export function LayoutExportDialog({ open, onClose }: LayoutExportDialogProps) {
       exportProgress={exportProgress}
       sectionTitle={t('layoutExport.title')}
       sectionDescription={t('layoutExport.description')}
+      extras={<AppSplitModeControl />}
       warningBanner={
         skipped > 0
           ? { message: t('layoutExport.skippedNotice', { total: totalCount, skipped }) }

@@ -1,0 +1,757 @@
+/**
+ * The loop runs against scripted stream rounds, since CI holds no API key and
+ * a test must not spend credits. Each round is the event stream and the final
+ * message that the SDK's stream would give.
+ */
+import Anthropic from '@anthropic-ai/sdk';
+import { describe, expect, it, vi } from 'vitest';
+import { EFFORT, MODEL, doorEffort, runAgent, withDelta } from './agent.js';
+import type {
+  AgentEvent,
+  AgentOptions,
+  AgentProgress,
+  PartialUsage,
+  RoundBudget,
+} from './agent.js';
+import type { AskCorpus } from './corpus.js';
+import { LAST_ROUND_NOTE, SYSTEM_PROMPT } from './prompt.js';
+import { requestTokens } from './size.js';
+import { costUsd } from './spend.js';
+import { createToolRunner, toolDefinitions } from './tools.js';
+import { z } from 'zod';
+import type { ClientTool } from './clientTools.js';
+
+const corpus: AskCorpus = {
+  version: 'test',
+  map: 'the page map',
+  pages: {
+    '/layouts/layers': {
+      group: 'Layouts',
+      title: 'Work in layers',
+      url: 'https://gridfinitylayouttool.com/docs/layouts/layers',
+      markdown: '# Work in layers {#layers}\n\nLayers stack bins.',
+      labels: [],
+    },
+  },
+};
+
+interface Round {
+  readonly events: unknown[];
+  readonly content: unknown[];
+  readonly stopReason: string;
+  readonly usage?: typeof usage;
+}
+
+const usage = {
+  input_tokens: 1000,
+  output_tokens: 100,
+  cache_read_input_tokens: 0,
+  cache_creation_input_tokens: 0,
+};
+const readCall = {
+  type: 'tool_use',
+  id: 'toolu_1',
+  name: 'read_page',
+  input: { link: '/layouts/layers' },
+};
+const toolRound: Round = {
+  events: [{ type: 'content_block_start', index: 0, content_block: readCall }],
+  content: [readCall],
+  stopReason: 'tool_use',
+};
+const answerRound: Round = {
+  events: [
+    {
+      type: 'content_block_delta',
+      index: 0,
+      delta: { type: 'thinking_delta', thinking: 'The page says.' },
+    },
+    {
+      type: 'content_block_delta',
+      index: 1,
+      delta: { type: 'text_delta', text: 'Layers stack bins.' },
+    },
+  ],
+  content: [{ type: 'text', text: 'Layers stack bins.' }],
+  stopReason: 'end_turn',
+};
+
+function scripted(rounds: (Round | Error)[]) {
+  const calls: Anthropic.Beta.MessageCreateParamsStreaming[] = [];
+  let next = 0;
+  const stream = vi.fn((params: Anthropic.Beta.MessageCreateParamsStreaming) => {
+    calls.push(structuredClone(params));
+    const round = rounds[next++];
+    if (round === undefined) throw new Error('no round left');
+    if (round instanceof Error) {
+      return {
+        async *[Symbol.asyncIterator]() {
+          yield* [];
+          throw round;
+        },
+        finalMessage: () => Promise.reject(round),
+      };
+    }
+    return {
+      async *[Symbol.asyncIterator]() {
+        yield* round.events;
+      },
+      finalMessage: () =>
+        Promise.resolve({
+          id: `msg_${next}`,
+          model: MODEL,
+          usage: round.usage ?? usage,
+          content: round.content,
+          stop_reason: round.stopReason,
+        }),
+    };
+  });
+  const client = { beta: { messages: { stream } } } as unknown as Anthropic;
+  return { client, calls };
+}
+
+function budget(open: () => boolean = () => true) {
+  return {
+    reserve: vi.fn(async (_inputTokens?: number) => open()),
+    charge: vi.fn(async (_usd: number) => {}),
+    release: vi.fn(async () => {}),
+  } satisfies RoundBudget;
+}
+
+function options(
+  client: Anthropic,
+  events: AgentEvent[],
+  roundBudget: RoundBudget = budget(),
+  progress: AgentProgress = { generations: [], steps: [], links: [] }
+): AgentOptions {
+  return {
+    client,
+    corpus,
+    tools: toolDefinitions(corpus),
+    messages: [{ role: 'user', content: 'How do layers work?' }],
+    locale: 'en',
+    run: createToolRunner(corpus, () => ({}), {}, 'https://gridfinitylayouttool.com'),
+    send: (event) => events.push(event),
+    budget: roundBudget,
+    progress,
+    signal: new AbortController().signal,
+  };
+}
+
+describe('runAgent', () => {
+  const layoutTool: ClientTool = {
+    kind: 'read',
+    label: () => 'Reading your layout',
+    step: { key: 'readLayout' },
+    output: z.object({}),
+    format: () => '',
+  };
+  const browserCall = { type: 'tool_use', id: 'toolu_b', name: 'read_my_layout', input: {} };
+
+  it('runs the server calls of a round, then waits for its browser calls', async () => {
+    const mixed: Round = {
+      events: [
+        { type: 'content_block_start', index: 0, content_block: readCall },
+        { type: 'content_block_start', index: 1, content_block: browserCall },
+      ],
+      content: [readCall, browserCall],
+      stopReason: 'tool_use',
+    };
+    const { client, calls } = scripted([mixed]);
+    const events: AgentEvent[] = [];
+    const result = await runAgent({
+      ...options(client, events),
+      clientTools: new Map([['read_my_layout', layoutTool]]),
+    });
+    expect(calls).toHaveLength(1);
+    expect(result.pending).toEqual({
+      calls: [{ id: 'toolu_b', name: 'read_my_layout', input: {} }],
+      rounds: 1,
+    });
+    const steps = events
+      .filter((e) => e.type === 'step')
+      .map((e) => e.type === 'step' && [e.id, e.state]);
+    expect(steps).toEqual([
+      ['toolu_1', 'running'],
+      ['toolu_b', 'running'],
+      ['toolu_1', 'done'],
+      ['toolu_b', 'waiting'],
+    ]);
+    // A browser call returns the reader's data, so a trace gets no result for it.
+    const [server, browser] = result.generations[0]?.toolCalls ?? [];
+    expect(server?.result?.isError).toBe(false);
+    expect(browser).toEqual({ name: 'read_my_layout', input: {} });
+  });
+
+  it('answers browser calls past the read limit itself and asks the reader nothing', async () => {
+    const asks: Round = {
+      events: [{ type: 'content_block_start', index: 0, content_block: browserCall }],
+      content: [browserCall],
+      stopReason: 'tool_use',
+    };
+    const { client, calls } = scripted([asks, answerRound]);
+    const events: AgentEvent[] = [];
+    const result = await runAgent({
+      ...options(client, events),
+      clientTools: new Map([['read_my_layout', layoutTool]]),
+      clientResults: 16,
+    });
+    expect(result.pending).toBeNull();
+    expect(calls[1]?.messages.at(-1)).toMatchObject({
+      content: [{ tool_use_id: 'toolu_b', is_error: true }],
+    });
+    expect(events).toContainEqual(expect.objectContaining({ id: 'toolu_b', state: 'error' }));
+    expect(result.generations[0]?.toolCalls).toEqual([{ name: 'read_my_layout', input: {} }]);
+  });
+
+  it('counts the rounds of a turn across a resume', async () => {
+    const { client, calls } = scripted([answerRound]);
+    const result = await runAgent({ ...options(client, []), firstRound: 5 });
+    expect(calls[0]?.tool_choice).toEqual({ type: 'none' });
+    expect(result.pending).toBeNull();
+    const none = scripted([]);
+    expect((await runAgent({ ...options(none.client, []), firstRound: 6 })).answer).toBe('');
+    expect(none.calls).toHaveLength(0);
+  });
+
+  it('sends a plan after its step, with the handle that the model reads', async () => {
+    const planCall = {
+      type: 'tool_use',
+      id: 'toolu_plan',
+      name: 'plan_layout',
+      input: {
+        grid: { width: 3, depth: 2 },
+        bins: [{ label: 'M3', width: 1, depth: 1, height: 3 }],
+      },
+    };
+    const planRound: Round = {
+      events: [{ type: 'content_block_start', index: 0, content_block: planCall }],
+      content: [planCall],
+      stopReason: 'tool_use',
+    };
+    const { client, calls } = scripted([planRound, answerRound]);
+    const events: AgentEvent[] = [];
+    await runAgent(options(client, events));
+
+    const kinds = events.map((e) => (e.type === 'step' ? `step:${e.state}` : e.type));
+    expect(kinds.slice(0, 4)).toEqual(['step:running', 'message', 'step:done', 'plan']);
+    const plan = events.find((e) => e.type === 'plan');
+    const result = calls[1]?.messages.at(-1)?.content;
+    expect(JSON.stringify(result)).toContain(
+      `Plan handle: ${plan?.type === 'plan' ? plan.plan.handle : '?'}.`
+    );
+  });
+
+  it('runs a tool, sends the steps, and answers in the next round', async () => {
+    const { client, calls } = scripted([toolRound, answerRound]);
+    const events: AgentEvent[] = [];
+    const held = budget();
+    const result = await runAgent(options(client, events, held));
+
+    expect(events.map((e) => (e.type === 'step' ? `step:${e.state}:${e.label}` : e.type))).toEqual([
+      'step:running:Opening a page',
+      'message',
+      'step:done:Reading Layouts › Work in layers',
+      'thinking',
+      'text',
+      'message',
+    ]);
+    // A panel that translates labels gets each one as a key and its values.
+    expect(events.filter((e) => e.type === 'step')).toMatchObject([
+      { key: 'placeholder.read' },
+      { key: 'readPage', vars: { group: 'Layouts', title: 'Work in layers' } },
+    ]);
+    expect(result).toMatchObject({
+      answer: 'Layers stack bins.',
+      steps: ['Reading Layouts › Work in layers'],
+      links: ['/layouts/layers'],
+      stopReason: 'end_turn',
+    });
+    expect(result.generations.map((g) => g.toolCalls)).toEqual([
+      [
+        {
+          name: 'read_page',
+          input: { link: '/layouts/layers' },
+          result: { content: expect.stringContaining('Layers') as string, isError: false },
+        },
+      ],
+      [],
+    ]);
+    expect(held.charge).toHaveBeenCalledTimes(2);
+    expect(held.reserve).toHaveBeenCalledTimes(2);
+    expect(held.release).toHaveBeenCalledTimes(2);
+    // Each round holds money for the request that it sends, which grows with each tool result.
+    const sizes = held.reserve.mock.calls.map(([tokens]) => tokens ?? 0);
+    expect(sizes[0]).toBeGreaterThan(0);
+    expect(sizes[1]).toBeGreaterThan(sizes[0] ?? 0);
+    expect(calls[1]?.messages.at(-1)).toEqual({
+      role: 'user',
+      content: [
+        {
+          type: 'tool_result',
+          tool_use_id: 'toolu_1',
+          content: corpus.pages['/layouts/layers']?.markdown,
+        },
+      ],
+    });
+  });
+
+  it('sends back no call from before a fallback, and runs only the calls after it', async () => {
+    const declined = { ...readCall, id: 'toolu_0' };
+    const fallbackRound: Round = {
+      events: [
+        { type: 'content_block_start', index: 1, content_block: declined },
+        { type: 'content_block_start', index: 3, content_block: readCall },
+      ],
+      content: [
+        { type: 'thinking', thinking: 'first model', signature: 'sig' },
+        declined,
+        { type: 'fallback', from: { model: MODEL }, to: { model: 'claude-sonnet-5' } },
+        readCall,
+      ],
+      stopReason: 'tool_use',
+    };
+    const { client, calls } = scripted([fallbackRound, answerRound]);
+    const events: AgentEvent[] = [];
+    await runAgent(options(client, events));
+    const finalStep = (id: string) =>
+      events.filter((e) => e.type === 'step' && e.id === id).at(-1) as { state: string };
+    expect(finalStep('toolu_0').state).toBe('error');
+    expect(finalStep('toolu_1').state).toBe('done');
+    const sentBack = calls[1]?.messages.at(-2);
+    expect(sentBack?.role).toBe('assistant');
+    expect((sentBack?.content as { type: string }[]).map((block) => block.type)).toEqual([
+      'fallback',
+      'tool_use',
+    ]);
+    expect(calls[1]?.messages.at(-1)).toMatchObject({
+      content: [{ type: 'tool_result', tool_use_id: 'toolu_1' }],
+    });
+  });
+
+  it('stops a turn when the last round reported more than the size budget leaves', async () => {
+    const big = { ...usage, cache_read_input_tokens: 149_000, output_tokens: 900 };
+    const { client, calls } = scripted([{ ...toolRound, usage: big }, answerRound]);
+    const events: AgentEvent[] = [];
+    await runAgent({ ...options(client, events), sizeBudget: 150_000 });
+    expect(calls).toHaveLength(1);
+    expect(events.at(-1)).toEqual({ type: 'notice', code: 'tooLong' });
+  });
+
+  it('starts from the size that the handler counted for the chat', async () => {
+    const { client, calls } = scripted([answerRound]);
+    const events: AgentEvent[] = [];
+    await runAgent({ ...options(client, events), sizeBudget: 150_000, sizeFloor: 150_001 });
+    expect(calls).toHaveLength(0);
+    expect(events.at(-1)).toEqual({ type: 'notice', code: 'tooLong' });
+  });
+
+  it('stops a turn before a round that would pass the size budget', async () => {
+    const { client, calls } = scripted([toolRound, answerRound]);
+    const events: AgentEvent[] = [];
+    const first = requestTokens(corpus, toolDefinitions(corpus), [
+      { role: 'user', content: 'How do layers work?' },
+    ]);
+    const result = await runAgent({ ...options(client, events), sizeBudget: first + 50 });
+    expect(calls).toHaveLength(1);
+    expect(events.at(-1)).toEqual({ type: 'notice', code: 'tooLong' });
+    expect(result.answer).toBe('');
+  });
+
+  it('asks with the cache, the fallback and the thinking binding', async () => {
+    const { client, calls } = scripted([answerRound]);
+    await runAgent(options(client, []));
+    expect(calls[0]).toMatchObject({
+      model: MODEL,
+      fallbacks: 'default',
+      cache_control: { type: 'ephemeral' },
+      thinking: {
+        type: 'adaptive',
+        display: 'summarized',
+        block_binding: { prefix_mismatch_behavior: 'drop_block' },
+      },
+      system: [
+        { type: 'text', text: SYSTEM_PROMPT },
+        { type: 'text', text: 'the page map', cache_control: { type: 'ephemeral', ttl: '1h' } },
+      ],
+    });
+    expect(calls[0]?.cache_control).toEqual({ type: 'ephemeral' });
+    expect(calls[0]?.system).toEqual([
+      { type: 'text', text: SYSTEM_PROMPT },
+      { type: 'text', text: 'the page map', cache_control: { type: 'ephemeral', ttl: '1h' } },
+    ]);
+    expect(calls[0]?.betas).toEqual([
+      'thinking-binding-controls-2026-08-01',
+      'server-side-fallback-2026-07-01',
+    ]);
+    expect(calls[0]?.tool_choice).toBeUndefined();
+    expect(calls[0]?.output_config).toEqual({ effort: EFFORT });
+  });
+
+  // Text before a tool call is the model's narration, not its answer.
+  it('never sends the text that comes before a tool call in its round', async () => {
+    const narrated: Round = {
+      events: [
+        {
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'text_delta', text: 'The reader wants the design read first.' },
+        },
+        { type: 'content_block_start', index: 1, content_block: readCall },
+      ],
+      content: [{ type: 'text', text: 'The reader wants the design read first.' }, readCall],
+      stopReason: 'tool_use',
+    };
+    const { client } = scripted([narrated, answerRound]);
+    const events: AgentEvent[] = [];
+    await runAgent(options(client, events));
+    const texts = events.flatMap((event) => (event.type === 'text' ? [event.text] : []));
+    expect(texts.join('')).toBe('Layers stack bins.');
+  });
+
+  it('streams a long answer once it passes the held start', async () => {
+    const long = 'Layers stack bins. '.repeat(40);
+    const halves = [long.slice(0, 300), long.slice(300)];
+    const streamed: Round = {
+      events: halves.map((text) => ({
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'text_delta', text },
+      })),
+      content: [{ type: 'text', text: long }],
+      stopReason: 'end_turn',
+    };
+    const { client } = scripted([streamed]);
+    const events: AgentEvent[] = [];
+    await runAgent(options(client, events));
+    const texts = events.flatMap((event) => (event.type === 'text' ? [event.text] : []));
+    expect(texts).toEqual(halves);
+  });
+
+  it('thinks harder at the app door, where changes get decided', () => {
+    expect(doorEffort('docs')).toBe(EFFORT);
+    expect(doorEffort('app')).toBe('high');
+  });
+
+  it('asks Sonnet 5.5 at medium effort when no caller sets them', async () => {
+    const { client, calls } = scripted([answerRound]);
+    await runAgent(options(client, []));
+    expect(calls[0]).toMatchObject({
+      model: 'claude-sonnet-5-5',
+      output_config: { effort: 'medium' },
+    });
+  });
+
+  it('asks on the model and effort that a caller sets', async () => {
+    const { client, calls } = scripted([answerRound]);
+    await runAgent({ ...options(client, []), model: 'claude-opus-5-5', effort: 'low' });
+    expect(calls[0]).toMatchObject({
+      model: 'claude-opus-5-5',
+      output_config: { effort: 'low' },
+    });
+  });
+
+  it('stops on a refusal and runs no tool from that round', async () => {
+    const { client, calls } = scripted([{ ...toolRound, stopReason: 'refusal' }]);
+    const events: AgentEvent[] = [];
+    const result = await runAgent(options(client, events));
+    expect(events.at(-1)).toEqual({ type: 'notice', code: 'refusal' });
+    expect(result.steps).toEqual([]);
+    expect(calls).toHaveLength(1);
+  });
+
+  it('never runs a tool call cut off at max_tokens', async () => {
+    const { client } = scripted([{ ...toolRound, stopReason: 'max_tokens' }]);
+    const events: AgentEvent[] = [];
+    expect((await runAgent(options(client, events))).steps).toEqual([]);
+    expect(events.at(-1)).toEqual({ type: 'notice', code: 'truncated' });
+  });
+
+  it('keeps no narration as the answer when a turn stops on a tool-call round', async () => {
+    const narration = { type: 'text', text: 'The reader wants the design read first.' };
+    const { client } = scripted([
+      { ...toolRound, content: [narration, readCall], stopReason: 'max_tokens' },
+    ]);
+    const result = await runAgent(options(client, []));
+    expect(result.answer).toBe('');
+    expect(result.generations[0]?.text).toBe(narration.text);
+  });
+
+  it('forbids tools in the last round, so a long search still answers', async () => {
+    const { client, calls } = scripted([
+      toolRound,
+      toolRound,
+      toolRound,
+      toolRound,
+      toolRound,
+      answerRound,
+    ]);
+    await runAgent(options(client, []));
+    expect(calls).toHaveLength(6);
+    expect(calls[4]?.tool_choice).toBeUndefined();
+    expect(calls[5]?.tool_choice).toEqual({ type: 'none' });
+  });
+
+  it('tells the last round, after the results that it reads, that no tool runs and it must answer', async () => {
+    const { client, calls } = scripted([
+      toolRound,
+      toolRound,
+      toolRound,
+      toolRound,
+      toolRound,
+      answerRound,
+    ]);
+    await runAgent(options(client, []));
+    const note = { role: 'system', content: LAST_ROUND_NOTE };
+    expect(calls[4]?.messages).not.toContainEqual(note);
+    expect(calls[5]?.messages.at(-2)).toMatchObject({
+      role: 'user',
+      content: [{ type: 'tool_result' }],
+    });
+    expect(calls[5]?.messages.at(-1)).toEqual(note);
+  });
+
+  it('says that no answer came when the last round ends on thinking alone', async () => {
+    const thinkingOnly: Round = {
+      events: [
+        {
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'thinking_delta', thinking: 'One more arrangement.' },
+        },
+      ],
+      content: [{ type: 'thinking', thinking: 'One more arrangement.', signature: 's' }],
+      stopReason: 'end_turn',
+    };
+    const { client } = scripted([
+      toolRound,
+      toolRound,
+      toolRound,
+      toolRound,
+      toolRound,
+      thinkingOnly,
+    ]);
+    const events: AgentEvent[] = [];
+    const result = await runAgent(options(client, events));
+    expect(result.answer).toBe('');
+    expect(events.at(-1)).toEqual({ type: 'notice', code: 'unfinished' });
+  });
+
+  it('sends no unfinished notice with an answer, or with a stop that has its own notice', async () => {
+    const answered = scripted([answerRound]);
+    const answeredEvents: AgentEvent[] = [];
+    await runAgent(options(answered.client, answeredEvents));
+    const cut = scripted([{ ...answerRound, content: [], stopReason: 'max_tokens' }]);
+    const cutEvents: AgentEvent[] = [];
+    await runAgent(options(cut.client, cutEvents));
+    const codes = [...answeredEvents, ...cutEvents].flatMap((e) =>
+      e.type === 'notice' ? [e.code] : []
+    );
+    expect(codes).toEqual(['truncated']);
+  });
+
+  it('tries a round again after a dropped stream', async () => {
+    const { client, calls } = scripted([new Error('socket hang up'), answerRound]);
+    expect((await runAgent(options(client, []))).answer).toBe('Layers stack bins.');
+    expect(calls).toHaveLength(2);
+  });
+
+  it('holds money for each try of a round, and rests when the cap refuses the next try', async () => {
+    const { client, calls } = scripted([new Error('socket hang up'), answerRound]);
+    const events: AgentEvent[] = [];
+    let tries = 0;
+    const held = budget(() => tries++ < 1);
+    await runAgent(options(client, events, held));
+    expect(calls).toHaveLength(1);
+    expect(held.reserve).toHaveBeenCalledTimes(2);
+    expect(held.charge).toHaveBeenCalledTimes(1);
+    expect(held.release).toHaveBeenCalledTimes(1);
+    expect(events.at(-1)).toEqual({
+      type: 'notice',
+      code: 'resting',
+      backAt: expect.stringMatching(/T00:00:00\.000Z$/) as unknown,
+    });
+  });
+
+  it('stops between rounds once the day reaches the cap', async () => {
+    const { client, calls } = scripted([toolRound, answerRound]);
+    const events: AgentEvent[] = [];
+    let rounds = 0;
+    await runAgent(
+      options(
+        client,
+        events,
+        budget(() => rounds++ < 1)
+      )
+    );
+    expect(calls).toHaveLength(1);
+    expect(events.at(-1)).toEqual({
+      type: 'notice',
+      code: 'resting',
+      backAt: expect.stringMatching(/T00:00:00\.000Z$/) as unknown,
+    });
+  });
+
+  // What a first round of `options` can cost: its input and every output token it may write.
+  const firstRoundEstimate = (): number =>
+    costUsd(MODEL, {
+      input_tokens: requestTokens(corpus, toolDefinitions(corpus), [
+        { role: 'user', content: 'How do layers work?' },
+      ]),
+      output_tokens: 16_000,
+    });
+  const failing = (error: Error) =>
+    ({
+      beta: {
+        messages: {
+          stream: () => ({
+            async *[Symbol.asyncIterator]() {
+              yield* [];
+              throw error;
+            },
+            finalMessage: () => Promise.reject(error),
+          }),
+        },
+      },
+    }) as unknown as Anthropic;
+
+  it('charges the estimate for a round that the reader stops before its stream starts', async () => {
+    const held = budget();
+    const stopped = new Anthropic.APIUserAbortError();
+    await expect(runAgent(options(failing(stopped), [], held))).rejects.toThrow();
+    expect(held.charge).toHaveBeenCalledTimes(1);
+    expect(held.charge.mock.calls[0]?.[0]).toBeGreaterThanOrEqual(firstRoundEstimate());
+  });
+
+  it('charges nothing for a round that the API refused before it started', async () => {
+    const held = budget();
+    const refused = new Anthropic.APIError(
+      529,
+      { type: 'overloaded_error' },
+      'Overloaded',
+      new Headers()
+    );
+    await expect(runAgent(options(failing(refused), [], held))).rejects.toThrow();
+    expect(held.charge).not.toHaveBeenCalled();
+  });
+
+  it('charges at least the estimate for a round that fails after the stream started', async () => {
+    const started = {
+      type: 'message_start',
+      message: { model: MODEL, usage: { ...usage, output_tokens: 0 } },
+    };
+    const delta = {
+      type: 'message_delta',
+      delta: {},
+      usage: { output_tokens: 40, input_tokens: 1500, cache_read_input_tokens: null },
+    };
+    const client = {
+      beta: {
+        messages: {
+          stream: () => ({
+            async *[Symbol.asyncIterator]() {
+              yield* [started, delta];
+              throw new Anthropic.APIConnectionError({ message: 'reset' });
+            },
+            finalMessage: () => Promise.reject(new Error('never')),
+          }),
+        },
+      },
+    } as unknown as Anthropic;
+    const held = budget();
+    await expect(runAgent(options(client, [], held))).rejects.toThrow('reset');
+    expect(held.charge).toHaveBeenCalledTimes(1);
+    expect(held.charge.mock.calls[0]?.[0]).toBeGreaterThanOrEqual(firstRoundEstimate());
+    expect(held.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not try a round again once the reader has seen part of it', async () => {
+    // Past the held start, so the reader saw it.
+    const seen = 'Layers stack bins. '.repeat(20);
+    const partly: Round = {
+      ...answerRound,
+      events: [
+        { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: seen } },
+      ],
+    };
+    const { client, calls } = scripted([partly, answerRound]);
+    const stream = client.beta.messages.stream as unknown as ReturnType<typeof vi.fn>;
+    stream.mockImplementationOnce(() => ({
+      async *[Symbol.asyncIterator]() {
+        yield* partly.events;
+        throw new Error('socket hang up');
+      },
+      finalMessage: () => Promise.reject(new Error('never')),
+    }));
+    await expect(runAgent(options(client, []))).rejects.toThrow('socket hang up');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('tries a round again when the reader saw only its held start', async () => {
+    const partly: Round = { ...answerRound, events: answerRound.events.slice(1) };
+    const { client, calls } = scripted([partly, answerRound]);
+    const stream = client.beta.messages.stream as unknown as ReturnType<typeof vi.fn>;
+    stream.mockImplementationOnce(() => ({
+      async *[Symbol.asyncIterator]() {
+        yield* partly.events;
+        throw new Error('socket hang up');
+      },
+      finalMessage: () => Promise.reject(new Error('never')),
+    }));
+    const events: AgentEvent[] = [];
+    await runAgent(options(client, events));
+    expect(calls).toHaveLength(1);
+    expect(events.flatMap((event) => (event.type === 'text' ? [event.text] : [])).join('')).toBe(
+      'Layers stack bins.'
+    );
+  });
+
+  it('keeps the finished rounds of an answer that fails later', async () => {
+    const { client } = scripted([
+      toolRound,
+      new Error('first'),
+      new Error('second'),
+      new Error('third'),
+    ]);
+    const progress: AgentProgress = { generations: [], steps: [], links: [] };
+    await expect(runAgent(options(client, [], budget(), progress))).rejects.toThrow('third');
+    expect(progress.generations).toHaveLength(1);
+    expect(progress.steps).toEqual(['Reading Layouts › Work in layers']);
+  });
+});
+
+describe('withDelta', () => {
+  it('keeps the cache write split of message_start, which a delta does not carry', () => {
+    const split = { ephemeral_1h_input_tokens: 27_000, ephemeral_5m_input_tokens: 2_000 };
+    const start: PartialUsage = {
+      model: MODEL,
+      input_tokens: 10,
+      output_tokens: 1,
+      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: 29_000,
+      cache_creation: split,
+      fallback_credit: null,
+      inference_geo: null,
+      iterations: null,
+      output_tokens_details: null,
+      server_tool_use: null,
+      service_tier: null,
+      speed: null,
+    };
+    const merged = withDelta(start, {
+      input_tokens: 12,
+      output_tokens: 400,
+      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: 29_000,
+      fallback_credit: null,
+      iterations: null,
+      output_tokens_details: null,
+      server_tool_use: null,
+    });
+    expect(merged?.cache_creation).toEqual(split);
+    expect(merged?.input_tokens).toBe(12);
+    expect(costUsd(MODEL, merged ?? start)).toBeCloseTo(
+      costUsd(MODEL, { ...start, input_tokens: 12 })
+    );
+  });
+});

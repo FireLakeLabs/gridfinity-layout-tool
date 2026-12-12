@@ -1,10 +1,10 @@
-import { ErrorCode, isValidShareId, MAX_NAME_LENGTH } from '../../lib/shared.js';
-import { validateDesignerShare, sanitizeTags } from '../../lib/designerValidation.js';
-import { meshRefHashes } from '../../lib/designerCutoutValidation.js';
-import { validateAssemblyContent } from '../../lib/assemblyValidation.js';
-import { validateImportedMeshContent } from '../../lib/importedMeshValidation.js';
-import { sanitizeString } from '../../lib/validation.js';
-import { createSyncResourceHandler, type SyncResourceConfig } from '../lib/resourceHandler.js';
+import { ErrorCode, isValidDesignId, isValidShareId, MAX_NAME_LENGTH } from '../../_lib/shared.js';
+import { validateDesignerShare, sanitizeTags } from '../../_lib/designerValidation.js';
+import { meshRefHashes } from '../../_lib/designerCutoutValidation.js';
+import { validateAssemblyContent } from '../../_lib/assemblyValidation.js';
+import { validateImportedMeshContent } from '../../_lib/importedMeshValidation.js';
+import { sanitizeString } from '../../_lib/validation.js';
+import { createSyncResourceHandler, type SyncResourceConfig } from '../_lib/resourceHandler.js';
 
 /**
  * A version-1 envelope predates the server keeping `params.overhang`, so a
@@ -294,7 +294,7 @@ export const resource: SyncResourceConfig<DesignEnvelope> = {
   // Locally-minted design ids plus the share formats (UUID, base36
   // timestamp, 12-char alphanumeric) so ids round-trip with the share
   // feature without renaming.
-  isValidId: (id) => /^design_\d+_[a-z0-9]{6}$/.test(id) || isValidShareId(id),
+  isValidId: isValidDesignId,
   invalidIdError: 'Invalid design id',
   deletedError: 'Design was deleted on another device. Save again to restore.',
   buildPut: (design, modifiedAt, _id, body) => {

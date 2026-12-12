@@ -46,9 +46,24 @@ describe('stepSentence', () => {
     ).toBe('Read your layout, read your design, read your baseplate');
   });
 
+  it('names a read of the printer settings apart from a read of the layout', () => {
+    const read = (key: string): Step => ({ ...step('yours'), id: key, key });
+    expect(stepSentence([read('readSettings')], english, 'en')).toBe('Read your printer settings');
+    expect(stepSentence([read('readLayout'), read('readSettings')], english, 'en')).toBe(
+      'Read your layout, read your printer settings'
+    );
+  });
+
   it('names a read of the pockets as a read of the design', () => {
     const read = (key: string): Step => ({ ...step('yours'), id: key, key });
     expect(stepSentence([read('readCutouts')], english, 'en')).toBe('Read your design');
+  });
+
+  it('names a trace of a photo apart from the reads of saved data', () => {
+    const read = (key: string): Step => ({ ...step('yours'), id: key, key });
+    expect(stepSentence([read('readPhotoOutlines'), read('readCutouts')], english, 'en')).toBe(
+      'Traced your photo, read your design'
+    );
   });
 
   it('counts the steps that failed, and says nothing without steps', () => {

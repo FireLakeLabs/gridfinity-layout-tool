@@ -1,22 +1,22 @@
 import type { CheckFinding } from '@/agent/contract';
 import { BREAKPOINTS } from '@/core/constants';
-import { isOk } from '@/core/result';
 import { useLayoutStore } from '@/core/store';
 import { CheckUnavailable } from '@/features/ask-ai/adapter';
-import type { AskAiAdapter } from '@/features/ask-ai/adapter';
+import type { AskAiAdapter, AskAiSituation } from '@/features/ask-ai/adapter';
 import { useDesignerStore } from '@/features/bin-designer/store';
 import type { DesignerState } from '@/features/bin-designer/types/designerState';
 import type { BinParams } from '@/features/bin-designer/types';
 import { cutoutInterior } from '@/features/bin-designer/utils/binDimensions';
-import { checkLidCompatibility } from '@/features/bin-designer/utils/lidCompatibility';
+import { checkDesignOnBed } from '@/features/bin-designer/utils/designChecks';
+import {
+  designerStartupOver,
+  onDesignerStartupEnd,
+} from '@/features/bin-designer/utils/designerStartup';
 import { isPartialMask } from '@/shared/utils/cellMask';
-import { validateBinParams } from '@/features/bin-designer/utils/validation';
-import { getAllFeatureStatuses } from '@/shared/constraints/engine';
-import { binBedFit, binNeedsSplit } from '@/shared/utils/binSplitFit';
-import { slantedBinFitsBed } from '@/shared/utils/slantPlan';
 import type { DesignCallData } from '@/features/ask-ai/utils/designCalls';
 import type * as CutoutChanges from './cutoutChanges';
-import { holdPocketOutlines, pocketFindings } from './pocketFindings';
+import { pocketFindings } from '@/features/bin-designer/utils/pocketFindings';
+import { holdPocketOutlines } from './pocketFindings';
 import type * as DesignerChanges from './designerChanges';
 
 // The design changes load with the first one, so Bins loads without them.
@@ -34,44 +34,14 @@ export const PROPOSE_CUTOUT_CHANGES = 'propose_cutout_changes';
 // A clear that comes before the code loads cancels the preview that waits for it.
 let previewToken = 0;
 
-const SAFE_KEY = /[^A-Za-z0-9_.-]/g;
-
-/**
- * The designer's own checks of the open bin: its ranges, features that the
- * other settings rule out, the lid when it has one, and the fit on the bed.
- */
+/** The designer's checks of the open bin, on the bed of the open layout, as the designer's own split uses it. */
 export function checkDesign(params: BinParams): CheckFinding[] {
-  const findings: CheckFinding[] = [];
-  const valid = validateBinParams(params);
-  if (!isOk(valid)) {
-    const key = (valid.error.field ?? valid.error.code).replace(SAFE_KEY, '').slice(0, 64);
-    findings.push({ code: 'sizeOutOfRange', severity: 'problem', ...(key ? { key } : {}) });
-  }
-  for (const status of getAllFeatureStatuses(params).values()) {
-    if (status.enabled && !status.available) {
-      findings.push({ code: 'featureUnavailable', severity: 'warning', key: status.feature });
-    }
-  }
-  if (params.lid.enabled) {
-    for (const issue of checkLidCompatibility(params)) {
-      findings.push({
-        code: 'lidIssue',
-        severity: issue.severity === 'blocker' ? 'problem' : 'warning',
-        key: issue.id,
-      });
-    }
-  }
-  // The bin prints on the open layout's bed, as the designer's own split does.
   const { layout } = useLayoutStore.getState();
-  const bedWidth = layout.printBedSize;
-  const bedDepth = layout.printBedDepth ?? layout.printBedSize;
-  const fit = binBedFit(params, bedWidth, bedDepth);
-  if (!slantedBinFitsBed(params, bedWidth, bedDepth) || fit.keptWhole) {
-    findings.push({ code: 'partOverBed', severity: 'problem', mm: bedWidth });
-  } else if (binNeedsSplit(params, fit)) {
-    findings.push({ code: 'needsSplit', severity: 'warning', mm: bedWidth });
-  }
-  return findings.slice(0, 30);
+  return checkDesignOnBed(
+    params,
+    layout.printBedSize,
+    layout.printBedDepth ?? layout.printBedSize
+  ).slice(0, 30);
 }
 
 /** The part of the bin designer on screen, as the page value that the server words. */
@@ -88,8 +58,53 @@ export function designerPlace(
   return `app/designer/${ui.activeCategory}`;
 }
 
+function designerSituation(): AskAiSituation {
+  const { itemKind, params, generation, wasmStatus } = useDesignerStore.getState();
+  if (itemKind !== 'bin') return 'other';
+  // An engine that did not load fails each bin, so no setting of this bin is the cause.
+  const engineDown =
+    wasmStatus === 'loading' || wasmStatus === 'unsupported' || wasmStatus === 'error';
+  if (generation.status === 'error' && !engineDown) return 'failed';
+  return params.base.solid && params.cutouts.length > 0 ? 'pockets' : 'default';
+}
+
+const NEVER_STARTED_MS = 20_000;
+
+/**
+ * A designer that opens for the first time loads its design after it mounts,
+ * and that load ends a preview and names another design than a change
+ * prepared before it. So the wait ends with that load, however slow, with a
+ * design open or with none. The time limit is only for a designer that never
+ * starts its load, such as one whose code did not arrive.
+ */
+function designerSettled(): Promise<void> {
+  if (useDesignerStore.getState().currentDesignId !== null || designerStartupOver()) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    const stops: (() => void)[] = [];
+    const done = (): void => {
+      for (const stop of stops.splice(0)) stop();
+      resolve();
+    };
+    const timer = setTimeout(done, NEVER_STARTED_MS);
+    stops.push(
+      () => clearTimeout(timer),
+      useDesignerStore.subscribe((state) => {
+        if (state.currentDesignId !== null) done();
+      }),
+      onDesignerStartupEnd(done)
+    );
+  });
+}
+
 export const designerAdapter: AskAiAdapter = {
   place: () => designerPlace(useDesignerStore.getState()),
+  settled: designerSettled,
+  situation: {
+    subscribe: (listener) => useDesignerStore.subscribe(listener),
+    get: designerSituation,
+  },
   prepareChange: async (call) =>
     call.name === PROPOSE_CUTOUT_CHANGES
       ? (await loadCutouts()).prepareCutoutCall(call)

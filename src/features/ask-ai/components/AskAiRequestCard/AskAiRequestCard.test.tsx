@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ReaderRequest } from '@/agent/client/session';
-import { useLayoutStore } from '@/core/store';
-import { layoutId } from '@/core/types';
+import { useLayoutStore, useSelectionStore } from '@/core/store';
+import { layerId, layoutId } from '@/core/types';
 import { createTestLayout, resetAllStores } from '@/test/testUtils';
+import { KEEP_IN_VIEW } from '../../hooks/useChatScroll';
 import { useAskAiDecisions } from '../../store/askAiDecisions';
 import { useAskAiPrefs } from '../../store/askAiPrefs';
 import { AskAiRequestCard } from './AskAiRequestCard';
+import { PROPOSE_APPEARANCE_CHANGES } from '@/agent/contract';
+import { useSettingsStore } from '@/core/store';
+import { prepareAppearanceCall } from '../../utils/appearanceCalls';
 
 const request = (calls: ReaderRequest['calls']): ReaderRequest => ({
   pending: {},
@@ -42,6 +46,10 @@ describe('AskAiRequestCard', () => {
     );
     expect(screen.getByText('Ask AI wants to read your saved data')).toBeInTheDocument();
     expect(screen.getByText('Layout "Desk".')).toBeInTheDocument();
+    // The card names one item, and an allow covers each later read too.
+    expect(
+      screen.getByText(/Your permission also covers your other layouts, designs and settings/)
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
     expect(onAnswer).toHaveBeenCalledWith({ reads: false });
   });
@@ -228,6 +236,29 @@ describe('AskAiRequestCard', () => {
     ).toBeInTheDocument();
   });
 
+  it('applies appearance changes from any tool, with the rows of Settings', () => {
+    useSettingsStore.getState().updateSetting('theme', 'dark');
+    const look = request([
+      prepareAppearanceCall({
+        id: 'toolu_a',
+        name: PROPOSE_APPEARANCE_CHANGES,
+        input: { summary: 'Use the light theme', set: [{ path: 'theme', value: 'light' }] },
+      }),
+    ]);
+    for (const toolMode of ['layout', 'designer', 'baseplate'] as const) {
+      const onAnswer = vi.fn();
+      const { unmount } = render(
+        <AskAiRequestCard request={look} onAnswer={onAnswer} toolMode={toolMode} />
+      );
+      expect(screen.getByText('Use the light theme')).toBeInTheDocument();
+      expect(screen.getByText('Appearance')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      expect(onAnswer).toHaveBeenCalledWith({ changes: true });
+      unmount();
+    }
+    useSettingsStore.getState().resetSettingKeys(['theme']);
+  });
+
   it('says what Apply does on the first change card, until the first Apply', () => {
     const change = request([
       {
@@ -280,8 +311,6 @@ describe('AskAiRequestCard', () => {
   });
 
   it('shows the map first, then the set grouped by kind with no places, and one Undo for all', () => {
-    const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
     const add = (label: string) => ({
       op: 'addBin',
       layer: { id: 'layer1' },
@@ -314,9 +343,20 @@ describe('AskAiRequestCard', () => {
     expect(card).toHaveTextContent('Paprika, Cumin');
     expect(card).not.toHaveTextContent(/at \d/);
     expect(card).toHaveTextContent('New');
-    expect(card).toHaveTextContent('Already there');
+    expect(card).not.toHaveTextContent('Already there');
     expect(card).toHaveTextContent('Nothing changes until you press Apply.');
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', behavior: 'smooth' });
+  });
+
+  it('asks the chat to keep it whole in view, only while it asks', () => {
+    const read = request([
+      { id: 'r', title: 'Your layout “Desk”', preview: 'Layout.', data: {}, unavailable: false },
+    ]);
+    const { container, rerender } = render(<AskAiRequestCard request={read} onAnswer={vi.fn()} />);
+    expect(container.querySelector(`[${KEEP_IN_VIEW}]`)).toBe(
+      screen.getByRole('group', { name: 'Ask AI wants to read your saved data' })
+    );
+    rerender(<AskAiRequestCard request={{ ...read, state: 'sending' }} onAnswer={vi.fn()} />);
+    expect(container.querySelector(`[${KEEP_IN_VIEW}]`)).toBeNull();
   });
 
   it("remembers Don't apply, so the card leaves a Not applied row", () => {
@@ -365,6 +405,43 @@ describe('AskAiRequestCard', () => {
     expect(
       screen.getByText('These changes are for the layout editor. Switch to Layout to apply them.')
     ).toBeInTheDocument();
+  });
+
+  it('says that the grid shows a layout change, in the layout editor and only while the card asks', () => {
+    const line = 'The grid shows these changes until you choose.';
+    const addBin: ReaderRequest['calls'][number] = {
+      id: 'c',
+      kind: 'change',
+      title: 'Add a bin',
+      preview: null,
+      data: {
+        input: {
+          summary: 'Add a bin',
+          ops: [
+            { op: 'addBin', layer: { id: 'layer1' }, x: 0, y: 0, width: 1, depth: 1, height: 3 },
+          ],
+        },
+        layoutId: 'desk',
+      },
+      unavailable: false,
+    };
+    useSelectionStore.setState({ activeLayerId: layerId('layer1') });
+    const { rerender } = render(
+      <AskAiRequestCard request={request([addBin])} onAnswer={vi.fn()} toolMode="layout" />
+    );
+    expect(screen.getByText(line)).toBeInTheDocument();
+    rerender(
+      <AskAiRequestCard
+        request={{ ...request([addBin]), state: 'sending' }}
+        onAnswer={vi.fn()}
+        toolMode="layout"
+      />
+    );
+    expect(screen.queryByText(line)).toBeNull();
+    rerender(
+      <AskAiRequestCard request={request([addBin])} onAnswer={vi.fn()} toolMode="designer" />
+    );
+    expect(screen.queryByText(line)).toBeNull();
   });
 
   it('waits for the layout that the changes are for before Apply', () => {
@@ -422,6 +499,49 @@ describe('AskAiRequestCard', () => {
     expect(screen.queryByText('Add a bin')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Allow for this chat' }));
     expect(onAnswer).toHaveBeenCalledWith({ reads: true });
+  });
+
+  describe('a read that the app answered at once', () => {
+    const trace = {
+      id: 'p',
+      title: 'The tools in your photo (2)',
+      preview: 'A trace.',
+      data: {},
+      unavailable: false,
+      settled: {},
+    };
+
+    it('shows no card while the answer goes back', () => {
+      const onAnswer = vi.fn();
+      const asking = request([trace]);
+      const { container, rerender } = render(
+        <AskAiRequestCard request={asking} onAnswer={onAnswer} />
+      );
+      expect(container).toBeEmptyDOMElement();
+      rerender(<AskAiRequestCard request={{ ...asking, state: 'sending' }} onAnswer={onAnswer} />);
+      expect(container).toBeEmptyDOMElement();
+      expect(onAnswer).not.toHaveBeenCalled();
+    });
+
+    it('is not in the list that the reader allows', () => {
+      render(
+        <AskAiRequestCard
+          request={request([
+            trace,
+            {
+              id: 'r',
+              title: 'Your layout “Desk”',
+              preview: 'Layout.',
+              data: {},
+              unavailable: false,
+            },
+          ])}
+          onAnswer={vi.fn()}
+        />
+      );
+      expect(screen.getByText('Your layout “Desk”')).toBeInTheDocument();
+      expect(screen.queryByText('The tools in your photo (2)')).not.toBeInTheDocument();
+    });
   });
 
   describe('a request that reads data and proposes changes', () => {

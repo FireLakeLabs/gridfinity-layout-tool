@@ -1,0 +1,368 @@
+import type { DesignRules, SettingShape } from '@/agent/changes/designChanges';
+import { valueAt } from '@/agent/changes/settingsPatch';
+import { isErr, isOk } from '@/core/result';
+import { DESIGNER_CONSTRAINTS, fitsFootprint } from '@/features/bin-designer/constants/gridfinity';
+import { migrateParams } from '@/features/bin-designer/constants/paramMigration';
+import { withSyncedWallDraft } from '@/shared/utils/wallDraft';
+import type { BinParams } from '@/features/bin-designer/types';
+import { TEXT_MAX_LENGTH } from '@/features/bin-designer/types/text';
+import { validateCompartmentGrid } from '@/features/bin-designer/utils/compartments';
+import { validateImportedBinParams } from '@/features/bin-designer/utils/importedParams';
+import type { Translate } from '@/features/bin-designer/utils/importedParams';
+import {
+  paramsAfterSet,
+  paramsWithStyle,
+  regridCompartments,
+  withStoreSyncs,
+} from '@/features/bin-designer/utils/paramWrite';
+import {
+  validateBinParams,
+  validateCompartmentSizes,
+} from '@/features/bin-designer/utils/validation';
+import { cutoutWallHeightMm, maxCutoutTopOffsetMm } from '@/features/bin-designer/utils/cutoutFill';
+import { BIN_SCHEMA_KEYS } from '@/shared/schema/binSchemaKeys';
+import { validateMask } from '@/shared/utils/cellMask';
+import { GRID_PITCH_MM_MAX, GRID_PITCH_MM_MIN } from '@/shared/utils/drawerOutline';
+import { HEIGHT_UNIT_MM_MAX, HEIGHT_UNIT_MM_MIN } from './linkedParams';
+
+type Settings = Record<string, unknown>;
+type Problem = { readonly path: string | null; readonly reason: string } | null;
+
+const asParams = (settings: Settings): BinParams => settings as unknown as BinParams;
+
+/**
+ * The first list of texts that is not a list of texts within the length that
+ * cloud sync takes. A path into a list that is not there makes an object.
+ */
+function badTexts(params: BinParams): string | null {
+  const lists: readonly (readonly [string, unknown])[] = [
+    ['compartments.compartmentTexts', params.compartments.compartmentTexts],
+    ['label.rowTexts', params.label.rowTexts],
+  ];
+  const bad = lists.find(
+    ([, texts]) =>
+      texts !== undefined &&
+      (!Array.isArray(texts) ||
+        texts.some((text) => typeof text !== 'string' || text.length > TEXT_MAX_LENGTH))
+  );
+  return bad?.[0] ?? null;
+}
+
+function checkDesign(params: BinParams, t: Translate): Problem {
+  const imported = validateImportedBinParams(params, t);
+  if (!imported.valid) return { path: null, reason: imported.errors.join(' ') };
+  const ranged = validateBinParams(params);
+  if (!isOk(ranged)) return { path: ranged.error.field ?? null, reason: ranged.error.message };
+  const grid = params.compartments;
+  const sizes = validateCompartmentSizes(
+    params.width,
+    params.depth,
+    params.wallThickness,
+    grid.cols,
+    grid.rows,
+    grid.thickness,
+    params.gridUnitMm,
+    params.gridUnitMmY
+  );
+  if (isErr(sizes)) return { path: 'compartments', reason: sizes.error.message };
+  if (validateCompartmentGrid(grid).length > 0) {
+    return {
+      path: 'compartments',
+      reason: 'Each compartment must be one connected group of cells.',
+    };
+  }
+  if (params.cellMask && validateMask(params.cellMask) !== null) {
+    return { path: 'cellMask', reason: 'The custom shape must be one connected outline.' };
+  }
+  const texts = badTexts(params);
+  return texts === null
+    ? null
+    : {
+        path: texts,
+        reason: `This is a list of texts, each of at most ${TEXT_MAX_LENGTH} characters.`,
+      };
+}
+
+const within = (value: unknown, min: number, max: number, whole: boolean): boolean =>
+  typeof value === 'number' &&
+  Number.isFinite(value) &&
+  value >= min &&
+  value <= max &&
+  (!whole || Number.isInteger(value));
+
+const {
+  MIN_SLOT_PITCH,
+  MAX_SLOT_PITCH,
+  MIN_HANDLE_COUNT,
+  MAX_HANDLE_COUNT,
+  MIN_SCOOP_RADIUS,
+  MAX_SCOOP_HEIGHT,
+} = DESIGNER_CONSTRAINTS;
+
+// Numbers that the designer's controls bound but its checks do not. A slot
+// pitch divides the bin's length, which the grid unit scales, so a tiny pitch
+// or a huge unit would build billions of slots.
+const RANGES: readonly (readonly [string, number, number, 'mm' | 'whole'])[] = [
+  // The layout store's clamps, which the designer's controls share, not the sidebar's narrower range.
+  ['gridUnitMm', GRID_PITCH_MM_MIN, GRID_PITCH_MM_MAX, 'mm'],
+  ['gridUnitMmY', GRID_PITCH_MM_MIN, GRID_PITCH_MM_MAX, 'mm'],
+  ['heightUnitMm', HEIGHT_UNIT_MM_MIN, HEIGHT_UNIT_MM_MAX, 'mm'],
+  ['slotConfig.x.pitch', MIN_SLOT_PITCH, MAX_SLOT_PITCH, 'mm'],
+  ['slotConfig.y.pitch', MIN_SLOT_PITCH, MAX_SLOT_PITCH, 'mm'],
+  ['handles.count', MIN_HANDLE_COUNT, MAX_HANDLE_COUNT, 'whole'],
+  ['scoop.autoMaxHeight', MIN_SCOOP_RADIUS, MAX_SCOOP_HEIGHT, 'mm'],
+];
+
+/**
+ * The numbers that size what the write builds: the footprint, which a custom
+ * shape is resized to, the height, which the cutout depths and the lid
+ * follow, and the compartment grid. Checked before the write, so an untrusted
+ * number never sizes an allocation.
+ */
+function checkLimits(params: BinParams): { path: string; reason: string } | null {
+  const { MIN_DIMENSION, MAX_DIMENSION, MAX_HEIGHT, MAX_COMPARTMENT_GRID } = DESIGNER_CONSTRAINTS;
+  for (const key of ['width', 'depth'] as const) {
+    if (!within(params[key], MIN_DIMENSION, MAX_DIMENSION, false)) {
+      return {
+        path: key,
+        reason: `${key} goes from ${MIN_DIMENSION} to ${MAX_DIMENSION} grid units.`,
+      };
+    }
+  }
+  if (!fitsFootprint(params.width, params.depth)) {
+    return {
+      path: 'width',
+      reason: `width × depth is at most ${DESIGNER_CONSTRAINTS.MAX_FOOTPRINT} square grid units.`,
+    };
+  }
+  // The least height depends on the base, which the designer's own checks know.
+  if (!within(params.height, Number.MIN_VALUE, MAX_HEIGHT, false)) {
+    return { path: 'height', reason: `height is above 0 and at most ${MAX_HEIGHT} height units.` };
+  }
+  for (const key of ['cols', 'rows'] as const) {
+    if (!within(params.compartments[key], 1, MAX_COMPARTMENT_GRID, true)) {
+      return {
+        path: `compartments.${key}`,
+        reason: `compartments.${key} is a whole number from 1 to ${MAX_COMPARTMENT_GRID}.`,
+      };
+    }
+  }
+  for (const [path, min, max, unit] of RANGES) {
+    const value = valueAt(params, path);
+    if (value !== undefined && !within(value, min, max, unit === 'whole')) {
+      const range =
+        unit === 'whole' ? `a whole number from ${min} to ${max}` : `from ${min} to ${max} mm`;
+      return { path, reason: `${path} is ${range}.` };
+    }
+  }
+  return null;
+}
+
+type DefName = keyof typeof BIN_SCHEMA_KEYS;
+const SIDES = ['front', 'back', 'left', 'right'] as const;
+const TEXT_STYLES = ['style', 'allWallsStyle', 'lidStyle', 'floorStyle', 'insideStyle'] as const;
+
+/**
+ * The type of each object setting that a change may set, by its path with `*`
+ * for a list index, as the bin design schema has it. A path that is not here,
+ * such as a map of colors, takes any key.
+ */
+export const OBJECT_DEFS: ReadonlyMap<string, DefName> = new Map<string, DefName>([
+  ['base', 'BaseConfig'],
+  ['base.trayBottom', 'TrayBottomConfig'],
+  ['base.trayBottom.clickRails', 'SideFlags'],
+  ['base.trayBottom.retentionMagnet', 'LidMagnetConfig'],
+  ['compartments', 'CompartmentConfig'],
+  ['compartments.stash.*', 'StashedCompartment'],
+  ['scoop', 'ScoopConfig'],
+  ['label', 'LabelTabConfig'],
+  ['label.textStyle', 'TextStyleOverride'],
+  ['label.textStyle.offset', 'TextOffset'],
+  ['walls', 'WallConfig'],
+  ...[...SIDES, 'interior'].map((side): [string, DefName] => [`walls.${side}`, 'WallCutout']),
+  ['handles', 'HandleConfig'],
+  ...SIDES.map((side): [string, DefName] => [`handles.${side}`, 'HandleSide']),
+  ['slide', 'SlideConfig'],
+  ['slotConfig', 'SlotConfig'],
+  ['slotConfig.x', 'AxisSlotConfig'],
+  ['slotConfig.y', 'AxisSlotConfig'],
+  ['slotConfig.customGrid', 'CompartmentGrid'],
+  ['dividerPieces', 'DividerPieceConfig'],
+  ['cutoutConfig', 'CutoutConfig'],
+  ['cutoutConfig.spacing', 'CutoutSpacing'],
+  ['wallPattern', 'WallPatternConfig'],
+  ['wallPattern.sides', 'WallPatternSides'],
+  ['floorPattern', 'FloorPatternConfig'],
+  ['splitConnectors', 'SplitConnectorConfig'],
+  ['featureColors', 'FeatureColorConfig'],
+  ['featureColors.lip', 'LipColorConfig'],
+  ['featureColors.lidLip', 'LipColorConfig'],
+  ['featureColors.topAccent', 'AccentBandConfig'],
+  ['featureColors.bottomAccent', 'AccentBandConfig'],
+  ['textDefaults', 'TextStyleDefaults'],
+  ['textDefaults.offset', 'TextOffset'],
+  ['surfaceText', 'SurfaceTextConfig'],
+  ...[...TEXT_STYLES, ...SIDES.map((side) => `wallStyles.${side}`)].flatMap(
+    (style): [string, DefName][] => [
+      [`surfaceText.${style}`, 'TextStyleOverride'],
+      [`surfaceText.${style}.offset`, 'TextOffset'],
+    ]
+  ),
+  ['lid', 'LidConfig'],
+  ['lid.clickRails', 'SideFlags'],
+  ['lid.retentionMagnet', 'LidMagnetConfig'],
+  ['lid.tray', 'LidTrayConfig'],
+  ['lid.grip', 'LidGripConfig'],
+  ['lid.grip.sides', 'SideFlags'],
+  ['lid.slide', 'LidSlideConfig'],
+  ['lid.hinge', 'LidHingeConfig'],
+  ['knifeRest', 'KnifeRestConfig'],
+  ['wallLabelSlots', 'WallLabelSlotsConfig'],
+  ['wallLabelSlots.sides', 'WallPatternSides'],
+  ['overhang', 'OverhangConfig'],
+  ['overhang.taper', 'WallTaperConfig'],
+  ['overhang.taper.angleDeg', 'WallTaperSides'],
+  ['slant', 'SlantConfig'],
+  ['pullTab', 'PullTabConfig'],
+]);
+
+/** The maps inside the object settings, whose keys are entries such as wall sides. */
+export const OPEN_MAPS: ReadonlySet<string> = new Set([
+  'featureColors.lip.cells',
+  'featureColors.lidLip.cells',
+  'surfaceText.walls',
+  'surfaceText.wallStyles',
+  'surfaceText.wallFaces',
+]);
+
+/** The lists inside the object settings. Each other key holds one plain value. */
+export const LIST_FIELDS: ReadonlySet<string> = new Set([
+  ...[
+    'cells',
+    'compartmentTexts',
+    'labelPlateWidths',
+    'labelIcons',
+    'compartmentColors',
+    'compartmentColorScopes',
+    'floorRaises',
+    'drawnUnitCells',
+    'stash',
+    'backgroundIds',
+  ].map((key) => `compartments.${key}`),
+  'compartments.stash.*.cells',
+  'slotConfig.customGrid.cells',
+  'label.rowTexts',
+  'pullTab.walls',
+  'scoop.sides',
+]);
+
+// Lists that other checks own: the cutout editor's lid cutouts, and the divider
+// overrides that the panel builds. A whole lid or grid may carry them as they are.
+const OWNED: ReadonlySet<string> = new Set(['lid.cutouts', 'compartments.dividerOverrides']);
+
+/** The keys that take null, by object type, sorted. A key of any other object takes none. */
+const NULLABLE: Partial<Readonly<Record<DefName, readonly string[]>>> = {
+  HandleSide: ['cornerRadius', 'height', 'width'],
+  LidGripConfig: ['heightMm'],
+  WallConfig: ['cornerRadiusBottom', 'cornerRadiusTop'],
+  WallCutout: ['cornerRadiusBottom', 'cornerRadiusTop', 'depthMm', 'widthMm'],
+};
+
+/** Object settings that also take one plain value, such as a single lip color. */
+export const OR_VALUE: ReadonlySet<string> = new Set(['featureColors.lip', 'featureColors.lidLip']);
+
+function shapeOf(path: string): SettingShape | null {
+  const at = path.replace(/\.\d+(?=\.|$)/g, '.*');
+  const def = OBJECT_DEFS.get(at);
+  if (def !== undefined) {
+    const nullable = NULLABLE[def] ?? [];
+    return { kind: 'object', keys: BIN_SCHEMA_KEYS[def], nullable, orValue: OR_VALUE.has(at) };
+  }
+  if (LIST_FIELDS.has(at)) return { kind: 'list' };
+  if (OWNED.has(at)) return null;
+  const parent = at.slice(0, Math.max(0, at.lastIndexOf('.')));
+  if (at.endsWith('.*')) return LIST_FIELDS.has(parent) ? { kind: 'value' } : null;
+  return OBJECT_DEFS.has(parent) && !OPEN_MAPS.has(at) ? { kind: 'value' } : null;
+}
+
+/** A new number of columns or rows builds a fresh grid, as the grid buttons do. */
+function withGrid(params: BinParams, patch: Partial<BinParams>): Partial<BinParams> {
+  const next = patch.compartments;
+  const now = params.compartments;
+  if (next === undefined || (next.cols === now.cols && next.rows === now.rows)) return patch;
+  // The write runs only after checkLimits, but a grid out of range must never build here either.
+  const max = DESIGNER_CONSTRAINTS.MAX_COMPARTMENT_GRID;
+  if (!within(next.cols, 1, max, true) || !within(next.rows, 1, max, true)) {
+    throw new RangeError('The compartment grid is out of range.');
+  }
+  const { compartments } = regridCompartments(
+    {
+      ...next,
+      cols: now.cols,
+      rows: now.rows,
+      cells: now.cells,
+      compartmentTexts: now.compartmentTexts,
+    },
+    next.cols,
+    next.rows
+  );
+  return { ...patch, compartments };
+}
+
+/** The paths that name the cutout fill. */
+export const FILL_PATHS: ReadonlySet<string> = new Set(['cutoutConfig', 'cutoutConfig.topOffset']);
+
+/**
+ * The fill that a change names, kept over the fill that a new size holds, in
+ * the range of the fill control. The control writes `topOffset` with
+ * `updateCutoutConfig`, which holds no fill, so a size change and then a fill
+ * change end with the fill as set. A whole `cutoutConfig` names the fill only
+ * when it moves it.
+ */
+function namedFill(
+  base: BinParams,
+  set: BinParams,
+  patch: Settings,
+  named: readonly string[]
+): number | null {
+  const fill = (patch.cutoutConfig as Partial<BinParams['cutoutConfig']> | undefined)?.topOffset;
+  if (typeof fill !== 'number') return null;
+  const names =
+    named.includes('cutoutConfig.topOffset') ||
+    (named.includes('cutoutConfig') && fill !== base.cutoutConfig.topOffset);
+  if (!names) return null;
+  return Math.min(Math.max(0, fill), maxCutoutTopOffsetMm(cutoutWallHeightMm(set)));
+}
+
+/**
+ * The bin designer's own rules for a design change: its migration, its
+ * checks with the limits that cloud sync holds, and its write with the
+ * syncs that every store write runs. The app and the answer eval share them.
+ */
+export function designRules(options: {
+  readonly defaults: () => Settings;
+  /** Words the designer's errors in English, which the model reads. */
+  readonly t: Translate;
+}): DesignRules {
+  return {
+    migrate: (params) => migrateParams(params) as unknown as Settings,
+    derive: (params) => withSyncedWallDraft(asParams(params)) as unknown as Settings,
+    check: (params) => checkDesign(asParams(params), options.t),
+    defaults: options.defaults,
+    limits: (params) => checkLimits(asParams(params)),
+    shape: shapeOf,
+    write: (params, patch, named = []) => {
+      const base = asParams(params);
+      const merged = paramsAfterSet(base, withGrid(base, patch));
+      // A new style goes through the style picker's own switch, which sets base.solid with it.
+      const set =
+        merged.style === base.style
+          ? merged
+          : paramsWithStyle({ ...merged, style: base.style }, merged.style);
+      const fill = namedFill(base, set, patch, named);
+      const written =
+        fill === null ? set : { ...set, cutoutConfig: { ...set.cutoutConfig, topOffset: fill } };
+      return withStoreSyncs(written) as unknown as Settings;
+    },
+  };
+}

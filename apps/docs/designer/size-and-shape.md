@@ -32,9 +32,11 @@ The <Ui k="binDesigner.dimensions" /> section holds three steppers. A new design
 
 | Control                  | Unit                     | Range     |
 | ------------------------ | ------------------------ | --------- |
-| <Ui k="common.width" />  | grid units (42 mm each)  | 0.5 to 16 |
-| <Ui k="common.depth" />  | grid units (42 mm each)  | 0.5 to 16 |
+| <Ui k="common.width" />  | grid units (42 mm each)  | 0.5 to 50 |
+| <Ui k="common.depth" />  | grid units (42 mm each)  | 0.5 to 50 |
 | <Ui k="common.height" /> | height units (7 mm each) | 2 to 50   |
+
+A bin can be up to 50 grid units (2100 mm) on a side, and at most 1024 square units in all, such as 32 × 32 or 50 × 20. At a width of 50, the depth stops at 20. A wall pattern, a floor pattern or a custom shape needs 16 units or less on each side, so while one is on, width and depth stop at 16.
 
 A spacer can go down to 1 height unit. Built it the wrong way round? The arrow button between the width and depth fields swaps the two values.
 
@@ -115,6 +117,13 @@ For a drawer with curved sides, <Ui k="binDesigner.overhang.taper.title" /> angl
 - Pick the profile: <Ui k="binDesigner.overhang.taper.profileChamfer" /> or <Ui k="binDesigner.overhang.taper.profileFillet" />.
 - Set <Ui k="binDesigner.overhang.taper.bandHeight" />: how far up the wall the taper goes.
 - Set <Ui k="binDesigner.overhang.taper.sidesHeading" />: the width the taper adds at the rim, up to 42 mm.
+
+For a case or drawer with angled walls, pick <Ui k="binDesigner.overhang.taper.profileDraft" />. It leans the wall in a straight line from the base to the rim, at an angle that you set:
+
+- Set <Ui k="binDesigner.overhang.taper.draftSidesHeading" />: the angle of each side, from 0 to 45 degrees in steps of 0.1. For a wall at 92 degrees to the floor, set 2.
+- The angle stays the same when you change the height of the bin. The width at the rim changes with the height.
+
+The width at the rim is also 42 mm at most. On a tall bin, this limit can stop a side below the angle that you set. A note then shows the largest angle that the bin can have.
 
 ::: warning
 Turn off overhang before you add pull tabs, label slots or lip notches. These features do not work with an overhang.

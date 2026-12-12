@@ -13,6 +13,7 @@ const show = (
   const onOffer = vi.fn();
   const onKeep = vi.fn();
   const onRetry = vi.fn();
+  const onAsk = vi.fn();
   const view = render(
     <ServerTraceStatus
       state={{ ...SHARPEN_OFF, ...state }}
@@ -23,9 +24,10 @@ const show = (
       onOffer={onOffer}
       onKeep={onKeep}
       onRetry={onRetry}
+      onAsk={onAsk}
     />
   );
-  return { ...view, onSwitch, onOffer, onKeep, onRetry };
+  return { ...view, onSwitch, onOffer, onKeep, onRetry, onAsk };
 };
 
 afterEach(() => vi.useRealTimers());
@@ -52,6 +54,41 @@ describe('ServerTraceStatus', () => {
     expect(screen.getAllByText(text)).not.toHaveLength(0);
   });
 
+  it('says that GPU tracing is paused until its UTC day, with no button', () => {
+    const rest = { reason: 'paused', until: Date.parse('2027-01-01T00:00:00Z') } as const;
+    show({ stage: 'resting', rest });
+    expect(
+      screen.getAllByText('GPU tracing is paused until January 1. This device traced your photo.')
+    ).not.toHaveLength(0);
+    expect(screen.queryByRole('button')).toBeNull();
+    show({ stage: 'resting', rest, noTool: true });
+    expect(screen.getAllByText('GPU tracing is paused until January 1.')).not.toHaveLength(0);
+  });
+
+  it("says when the day's limit opens again, in local time", () => {
+    const until = Date.parse('2026-12-12T00:00:00Z');
+    const time = new Intl.DateTimeFormat('en', { timeStyle: 'short' }).format(until);
+    show({ stage: 'resting', rest: { reason: 'full', until } });
+    expect(
+      screen.getAllByText(
+        `GPU tracing reached today's limit and is back at ${time}. This device traced your photo.`
+      )
+    ).not.toHaveLength(0);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('lets the reader try a server that is not answering again', () => {
+    const { onRetry } = show({
+      stage: 'resting',
+      rest: { reason: 'unavailable', until: Date.now() + 600_000 },
+    });
+    expect(
+      screen.getAllByText("Our GPU server isn't answering. This device traced your photo.")
+    ).not.toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
   it('counts the seconds while a GPU starts', () => {
     vi.useFakeTimers();
     show({ stage: 'starting', waitingSince: Date.now() });
@@ -71,11 +108,10 @@ describe('ServerTraceStatus', () => {
     ).toBeInTheDocument();
   });
 
-  it('offers the server with Always, Just this one and Not now', () => {
+  it('offers the server with what it gives, what it sends, and three answers', () => {
     const { onOffer } = show({ stage: 'offer' });
-    expect(
-      screen.getByRole('group', { name: 'Sharpen this trace on our GPU server?' })
-    ).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Get a sharper trace' })).toBeInTheDocument();
+    expect(screen.getByText(/finds more tools/)).toBeInTheDocument();
     expect(screen.getByText(/keeps no copy/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Always' }));
@@ -119,13 +155,50 @@ describe('ServerTraceStatus', () => {
   });
 
   it.each([
-    [4, 'Sharpened on our GPU server · 4 more tools found'],
-    [1, 'Sharpened on our GPU server · 1 more tool found'],
-    [-2, 'Sharpened on our GPU server · 2 tools fewer'],
-    [0, 'Sharpened on our GPU server'],
+    [4, '· 4 more tools found'],
+    [1, '· 1 more tool found'],
+    [-2, '· 2 tools fewer'],
   ])('says how the tools changed, %i', (gained, text) => {
     show({ stage: 'done' }, { onServer: true, gained });
     expect(screen.getByText(text, { selector: '[aria-hidden]' })).toBeInTheDocument();
+    expect(
+      screen.getByText(`Sharpened on our GPU server ${text}`, { selector: '.sr-only' })
+    ).toBeInTheDocument();
+  });
+
+  it('says nothing of a change when the count is the same', () => {
+    show({ stage: 'done' }, { onServer: true, gained: 0 });
+    expect(screen.queryByText(/more tool|fewer/)).toBeNull();
+  });
+
+  it.each([
+    ['sending', ['current', 'next', 'next']],
+    ['starting', ['current', 'next', 'next']],
+    ['finding', ['done', 'current', 'next']],
+    ['tracing', ['done', 'done', 'current']],
+  ] as const)('marks the step the server is on: %s', (stage, steps) => {
+    const { container } = show({ stage });
+    const shown = [...container.querySelectorAll('[data-step]')];
+    expect(shown.map((step) => step.textContent)).toEqual([
+      'Send photo',
+      'Find tools',
+      'Trace edges',
+    ]);
+    expect(shown.map((step) => step.getAttribute('data-step'))).toEqual(steps);
+  });
+
+  it('shows no steps once the server is done or failed', () => {
+    for (const stage of ['done', 'busy', 'device'] as const) {
+      const { container, unmount } = show({ stage });
+      expect(container.querySelector('[data-step]')).toBeNull();
+      unmount();
+    }
+  });
+
+  it('brings the server back for a photo the reader let it go for', () => {
+    const { onAsk } = show({ stage: 'off', askable: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Sharpen on our GPU server' }));
+    expect(onAsk).toHaveBeenCalledTimes(1);
   });
 
   it('switches to the other side, and does nothing for the side on screen', () => {
@@ -145,16 +218,5 @@ describe('ServerTraceStatus', () => {
     expect(screen.queryByRole('radiogroup', { name: 'Trace to use' })).toBeNull();
     show({ stage: 'finding' }, { canSwitch: true });
     expect(screen.queryByRole('radiogroup', { name: 'Trace to use' })).toBeNull();
-  });
-
-  it('keeps a press on it from reaching the photo under it', () => {
-    const onPhoto = vi.fn();
-    render(
-      <div onPointerDown={onPhoto}>
-        <ServerTraceStatus state={{ ...SHARPEN_OFF, stage: 'finding' }} onServer={false} />
-      </div>
-    );
-    fireEvent.pointerDown(screen.getByText('Finding tools…', { selector: '[aria-hidden]' }));
-    expect(onPhoto).not.toHaveBeenCalled();
   });
 });

@@ -1,11 +1,21 @@
 import { useEffect } from 'react';
-import { isRealLayoutId } from '@/core/constants';
+import { STAGING_ID, isRealLayoutId } from '@/core/constants';
 import { useLayoutStore } from '@/core/store';
 import { useSelectionStore } from '@/core/store/selection';
 import { CheckUnavailable } from '@/features/ask-ai/adapter';
-import type { AskAiAdapter } from '@/features/ask-ai/adapter';
+import type { AskAiAdapter, AskAiSituation } from '@/features/ask-ai/adapter';
 import type { AskAiMode } from '@/features/ask-ai/utils/askAiMode';
 import { lazyAdapter } from './lazyAdapter';
+import { lazyCalls } from './lazyCalls';
+
+function layoutSituation(): AskAiSituation {
+  const { activeLayoutId, layout } = useLayoutStore.getState();
+  if (!isRealLayoutId(activeLayoutId)) return 'other';
+  if (layout.bins.length === 0) return 'empty';
+  return layout.bins.some((bin) => bin.layerId === STAGING_ID) ? 'stash' : 'default';
+}
+
+const layoutPreview = lazyCalls(() => import('./layoutPreview'));
 
 const layoutAdapter: AskAiAdapter = {
   place: () =>
@@ -15,8 +25,15 @@ const layoutAdapter: AskAiAdapter = {
   check: async () => {
     const { activeLayoutId, layout } = useLayoutStore.getState();
     if (!isRealLayoutId(activeLayoutId)) throw new CheckUnavailable();
-    const { checkLayout } = await import('@/agent/reader/layoutChecks');
-    return checkLayout(layout);
+    const { checkLayoutOnScreen } = await import('./layoutCheck');
+    return checkLayoutOnScreen(layout);
+  },
+  preview: (call) => layoutPreview.call((module) => module.showLayoutPreview(call)),
+  // Inside the call when the ghosts show: Apply writes the layout in its next line.
+  clearPreview: () => layoutPreview.callIfStarted((module) => module.endLayoutPreview()),
+  situation: {
+    subscribe: (listener) => useLayoutStore.subscribe(listener),
+    get: layoutSituation,
   },
 };
 
@@ -32,13 +49,17 @@ const designerAdapter = lazyAdapter(
   'app/designer'
 );
 
+export function adapterOf(mode: AskAiMode): AskAiAdapter {
+  if (mode === 'layout') return layoutAdapter;
+  if (mode === 'baseplate') return baseplateAdapter;
+  return designerAdapter;
+}
+
 /** The adapter of the tool on screen. The designer's starts to load when the designer opens. */
 export function useAskAiAdapter(mode: AskAiMode): AskAiAdapter {
   useEffect(() => {
     if (mode === 'designer') void designerAdapter.ready?.();
     if (mode === 'baseplate') void baseplateAdapter.ready?.();
   }, [mode]);
-  if (mode === 'layout') return layoutAdapter;
-  if (mode === 'baseplate') return baseplateAdapter;
-  return designerAdapter;
+  return adapterOf(mode);
 }

@@ -36,7 +36,9 @@ Kept on purpose, although Vercel-shaped, because the app or its tests depend on 
 
 - `vercel.json`: redirects, headers and rewrites. `scripts/check-docker-parity.test.ts` holds the Docker nginx config to it.
 - `api/`: the server. It is written against Vercel's function runtime and Blob store.
-- The `@vercel/*` packages and `VercelAnalytics.tsx`. Dropping them rewrites the lockfile, which upstream changes constantly.
+- The remaining `@vercel/*` runtime packages.
+
+Upstream’s six factory workflows live in `.github/upstream-workflows/` for the workflow tests. Keep them outside Actions because they require upstream’s GitHub App and credentials.
 
 ## Designer database
 

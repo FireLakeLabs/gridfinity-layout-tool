@@ -1,7 +1,9 @@
 import type { ProposeChangesInput } from '@/agent/contract';
+import { STAGING_ID } from '@/core/constants';
 import type { Layout } from '@/core/types';
 import type { TFunction } from '@/i18n';
 import { opNames } from './changePreview';
+import type { DesignNames } from './changePreview';
 
 /** What a change set does, by kind, as the card sums it up: no places, only what changes. */
 export type ChangeGroup =
@@ -23,6 +25,11 @@ export type ChangeGroup =
     }
   | { readonly kind: 'layer'; readonly count: number }
   | {
+      readonly kind: 'grid';
+      readonly from: { readonly width: number; readonly depth: number };
+      readonly to: { readonly width: number; readonly depth: number };
+    }
+  | {
       readonly kind: 'update';
       readonly count: number;
       readonly items: readonly { readonly name: string; readonly values: string }[];
@@ -42,9 +49,17 @@ export type ChangeGroup =
 
 type NamedKind = 'stash' | 'delete';
 
+function counted(names: readonly string[], t: TFunction): string[] {
+  const counts = new Map<string, number>();
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return [...counts].map(([name, count]) =>
+    count === 1 ? name : t('askAi.change.group.repeated', { name, count: String(count) })
+  );
+}
+
 /**
- * The set's ops grouped by kind, in this order: added bins by size, layers,
- * categories, moves, updates, the stash, deletes. `after` is the layout that
+ * The set's ops grouped by kind, in this order: the grid, added bins by size,
+ * layers, categories, moves, updates, the stash, deletes. `after` is the layout that
  * the set makes, for the colors of new categories; null when it does not apply.
  */
 export function changeGroups(
@@ -52,9 +67,10 @@ export function changeGroups(
   layout: Layout,
   after: Layout | null,
   t: TFunction,
-  locale: string
+  locale: string,
+  designs?: DesignNames
 ): ChangeGroup[] {
-  const on = opNames(input, layout, t, locale);
+  const on = opNames(input, layout, t, locale, designs);
   const added = new Map<
     string,
     {
@@ -73,6 +89,7 @@ export function changeGroups(
   const keyOf = (target: { id: string } | { ref: string }): string =>
     'id' in target ? `id:${target.id}` : `ref:${target.ref}`;
   let layers = 0;
+  let grid: { width: number; depth: number } | null = null;
   const known = new Set(layout.categories.map((category) => category.id));
   const colorOf = (name: string): string | null =>
     after?.categories.find((category) => !known.has(category.id) && category.name === name)
@@ -97,13 +114,13 @@ export function changeGroups(
         const group = added.get(key) ?? { count: 0, size, details, names: [], contents: [] };
         group.count++;
         const label = op.label?.trim() ?? '';
-        if (label) group.names.push(label);
+        // A bin shows on one line: its contents line names it.
         if (op.items && op.items.length > 0) {
           group.contents.push({
             name: label || t('askAi.change.aBin'),
             holds: on.items(op.items),
           });
-        }
+        } else if (label) group.names.push(label);
         added.set(key, group);
         break;
       }
@@ -112,6 +129,9 @@ export function changeGroups(
         break;
       case 'addLayer':
         layers++;
+        break;
+      case 'setGridSize':
+        grid = { width: op.width, depth: op.depth };
         break;
       case 'moveBin': {
         const label = on.label(op.bin);
@@ -146,10 +166,42 @@ export function changeGroups(
     on.note(op);
   }
 
-  const groups: ChangeGroup[] = [...added.values()].map((group) => ({
-    kind: 'add',
-    ...group,
-  }));
+  // A resize stashes the bins that no longer fit with no op of their own, so the layout after the set
+  // names them, by their last label. An earlier op on the same bin does not hide where it ends.
+  if (grid !== null && after !== null) {
+    const ends = new Map(after.bins.map((bin) => [bin.id, bin]));
+    for (const bin of layout.bins) {
+      const end = ends.get(bin.id);
+      if (bin.layerId === STAGING_ID || end?.layerId !== STAGING_ID) continue;
+      fates.set(`id:${bin.id}`, { kind: 'stash', details: [], label: end.label.trim() });
+    }
+  }
+
+  const groups: ChangeGroup[] = [];
+  if (grid !== null) {
+    groups.push({
+      kind: 'grid',
+      from: { width: layout.drawer.width, depth: layout.drawer.depth },
+      to: grid,
+    });
+  }
+  for (const group of added.values()) {
+    const held = new Map<string, { names: string[]; holds: string }>();
+    for (const bin of group.contents) {
+      const same = held.get(`${bin.name}\n${bin.holds}`) ?? { names: [], holds: bin.holds };
+      same.names.push(bin.name);
+      held.set(`${bin.name}\n${bin.holds}`, same);
+    }
+    groups.push({
+      kind: 'add',
+      ...group,
+      names: counted(group.names, t),
+      contents: [...held.values()].map((same) => ({
+        name: counted(same.names, t)[0],
+        holds: same.holds,
+      })),
+    });
+  }
   if (layers > 0) groups.push({ kind: 'layer', count: layers });
   if (categories.length > 0) {
     groups.push({ kind: 'category', count: categories.length, categories });
@@ -171,13 +223,18 @@ export function changeGroups(
     if (fate.label) group.names.push(fate.label);
     moves.set(key, group);
   }
-  for (const group of moves.values()) groups.push({ kind: 'move', ...group });
+  for (const group of moves.values()) {
+    groups.push({ kind: 'move', ...group, names: counted(group.names, t) });
+  }
   // A bin that the set deletes shows as deleted only.
   const items = [...updates]
     .filter(([key]) => fates.get(key)?.kind !== 'delete')
     .map(([, update]) => ({ name: update.name, values: on.values.format(update.values) }));
   if (items.length > 0) groups.push({ kind: 'update', count: items.length, items });
-  if (named.stash.count > 0) groups.push({ kind: 'stash', ...named.stash });
-  if (named.delete.count > 0) groups.push({ kind: 'delete', ...named.delete });
+  for (const kind of ['stash', 'delete'] as const) {
+    if (named[kind].count > 0) {
+      groups.push({ kind, count: named[kind].count, names: counted(named[kind].names, t) });
+    }
+  }
   return groups;
 }

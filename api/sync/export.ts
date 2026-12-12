@@ -1,29 +1,30 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { Zip, ZipDeflate, strToU8 } from 'fflate';
-import { serverError } from '../lib/shared.js';
-import { logger } from '../lib/logger.js';
-import { getJson } from '../lib/blobStore.js';
+import { serverError } from '../_lib/shared.js';
+import { logger } from '../_lib/logger.js';
+import { getJson } from '../_lib/blobStore.js';
 import {
   getIndex,
   getIndexUpdatedAt,
   type IndexEntry,
   type SyncItemKind,
-} from '../lib/userIndex.js';
-import { readCommunityDesignBlob } from '../lib/communityStore.js';
-import { listHeldMeshes, type HeldMesh } from '../lib/meshIndex.js';
-import { communityPublishedKey } from '../lib/redisKeys.js';
-import { requireSyncContext } from './lib/requireSyncContext.js';
+} from '../_lib/userIndex.js';
+import { readCommunityDesignBlob } from '../_lib/communityStore.js';
+import { listHeldMeshes, type HeldMesh } from '../_lib/meshIndex.js';
+import { communityPublishedKey } from '../_lib/redisKeys.js';
+import { requireSyncContext } from './_lib/requireSyncContext.js';
 
 /**
  * GET /api/sync/export
  *
  * Stream a ZIP of the user's live data:
  *
- *   manifest.json        : { layouts, designs, baseplates, designVersions, folders, cutoutItems, cutoutFolders: { [id]: IndexEntry }, community: [id], indexUpdatedAt, exportedAt }
+ *   manifest.json        : { layouts, designs, baseplates, designVersions, folders, cutoutItems, cutoutFolders, settings: { [id]: IndexEntry }, community: [id], indexUpdatedAt, exportedAt }
  *   layouts/{id}.json    : full envelope for each non-tombstoned layout
  *   designs/{id}.json    : full envelope for each non-tombstoned design
  *   baseplates/{id}.json : full envelope for each non-tombstoned baseplate
  *   cutoutItems/{id}.json, cutoutFolders/{id}.json : the cutout library
+ *   settings/{id}.json   : the settings that follow the account
  *   community/{id}.json  : full record for each design the user published to
  *                          the community showcase (server-side user data that
  *                          may exist nowhere locally)
@@ -47,6 +48,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       foldersIndex,
       cutoutItemsIndex,
       cutoutFoldersIndex,
+      settingsIndex,
       indexUpdatedAt,
       publishedIds,
       meshes,
@@ -58,6 +60,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       getIndex(redis, session.userId, 'folders'),
       getIndex(redis, session.userId, 'cutoutItems'),
       getIndex(redis, session.userId, 'cutoutFolders'),
+      getIndex(redis, session.userId, 'settings'),
       getIndexUpdatedAt(redis, session.userId),
       redis.smembers(communityPublishedKey(session.userId)),
       listHeldMeshes(redis, session.userId),
@@ -71,6 +74,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     const liveFolders = filterLive(foldersIndex);
     const liveCutoutItems = filterLive(cutoutItemsIndex);
     const liveCutoutFolders = filterLive(cutoutFoldersIndex);
+    const liveSettings = filterLive(settingsIndex);
 
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader(
@@ -92,6 +96,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
               folders: liveFolders,
               cutoutItems: liveCutoutItems,
               cutoutFolders: liveCutoutFolders,
+              settings: liveSettings,
               community: communityIds,
               meshes: Object.fromEntries(
                 [...meshes].map(([hash, { sizeBytes }]) => [hash, { sizeBytes }])
@@ -113,6 +118,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
         streamEnvelopes(addFile, session.userId, 'folders', Object.keys(liveFolders)),
         streamEnvelopes(addFile, session.userId, 'cutoutItems', Object.keys(liveCutoutItems)),
         streamEnvelopes(addFile, session.userId, 'cutoutFolders', Object.keys(liveCutoutFolders)),
+        streamEnvelopes(addFile, session.userId, 'settings', Object.keys(liveSettings)),
         streamCommunityRecords(addFile, communityIds),
         streamMeshFiles(addFile, meshes),
       ]);

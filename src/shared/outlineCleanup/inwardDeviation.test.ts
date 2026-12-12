@@ -1,7 +1,13 @@
-import { startThreadTimer } from '@/test/threadTime';
 import { describe, it, expect } from 'vitest';
 import type { PathPoint } from '@/shared/types/bin';
-import { inwardDeviation, islandsApart } from './inwardDeviation';
+import {
+  GaugeOverworked,
+  InwardGauge,
+  inwardDeviation,
+  islandsApart,
+  type CleanedRings,
+  type GaugeWork,
+} from './inwardDeviation';
 import type { Region } from './mirror';
 import type { Pt } from './runs';
 import { timeBudget } from '@/test/timeBudget';
@@ -37,6 +43,20 @@ function denseBox(x0: number, y0: number, x1: number, y1: number): Pt[] {
       y: a.y + ((b.y - a.y) * k) / n,
     }));
   });
+}
+
+/**
+ * The work of one measure, which time follows, so that a busy runner fails no speed check.
+ * Past `most` it stops, so that a check of a path gone slow fails at once.
+ */
+function spentOn(cleaned: CleanedRings, original: Region, most = Infinity): number {
+  const work: GaugeWork = { spent: 0, most };
+  try {
+    new InwardGauge(original, work).measure(cleaned);
+  } catch (error) {
+    if (!(error instanceof GaugeOverworked)) throw error;
+  }
+  return work.spent;
 }
 
 describe('inwardDeviation', () => {
@@ -268,9 +288,9 @@ describe('inwardDeviation, with islands that the cleaned pocket drops', () => {
     'measures a pocket that drops the islands about as fast as one that keeps them',
     () => {
       const time = (cleaned: typeof kept) => {
-        const elapsed = startThreadTimer();
+        const start = performance.now();
         inwardDeviation(cleaned, original);
-        return elapsed();
+        return performance.now() - start;
       };
       time(kept);
       const keeping = Math.min(time(kept), time(kept));
@@ -342,9 +362,9 @@ describe('inwardDeviation, with islands that the cleaned pocket shrinks', () => 
     'measures them about as fast as islands that it keeps',
     () => {
       const time = (cleaned: typeof kept) => {
-        const elapsed = startThreadTimer();
+        const start = performance.now();
         inwardDeviation(cleaned, original);
-        return elapsed();
+        return performance.now() - start;
       };
       time(kept);
       const keeping = Math.min(time(kept), time(kept));
@@ -357,17 +377,6 @@ describe('inwardDeviation, with islands that the cleaned pocket shrinks', () => 
 
 describe('inwardDeviation, with the slow cases of its grid', () => {
   const rings = (ring: Pt[]) => ring.map((p) => corner(p.x, p.y));
-  // The best of three runs after a warm-up: one run on a shared CI runner can stall.
-  const timeOf = (cleaned: { path: PathPoint[]; holes: PathPoint[][] }, original: Region) => {
-    inwardDeviation(cleaned, original);
-    let best = Infinity;
-    for (let run = 0; run < 3; run++) {
-      const elapsed = startThreadTimer();
-      inwardDeviation(cleaned, original);
-      best = Math.min(best, elapsed());
-    }
-    return best;
-  };
 
   // Dense round islands make the cells small, and a long edge at a slant crosses many of them.
   it(
@@ -405,9 +414,9 @@ describe('inwardDeviation, with the slow cases of its grid', () => {
       };
       const square = pocketAt(0);
       const slanted = pocketAt(45);
-      expect(timeOf(slanted.cleaned, slanted.original)).toBeLessThan(
-        4 * timeOf(square.cleaned, square.original) + 50
-      );
+      // Guards against boxing each whole edge rather than its pieces.
+      const most = 2 * spentOn(square.cleaned, square.original);
+      expect(spentOn(slanted.cleaned, slanted.original, most)).toBeLessThan(most);
     },
     timeBudget(30_000)
   );
@@ -445,7 +454,9 @@ describe('inwardDeviation, with the slow cases of its grid', () => {
       const kept = { path: rings(outline), holes: [rings(box(15, 15, 65, 45))] };
       const shrunk = { path: rings(outline), holes: [rings(box(20, 20, 60, 40))] };
       expect(inwardDeviation(shrunk, original)).toBeLessThan(1e-9);
-      expect(timeOf(shrunk, original)).toBeLessThan(4 * timeOf(kept, original) + 50);
+      // Guards against searching out to the edge rather than stopping deep outside.
+      const most = 5 * spentOn(kept, original);
+      expect(spentOn(shrunk, original, most)).toBeLessThan(most);
     },
     timeBudget(30_000)
   );
@@ -478,11 +489,6 @@ describe('inwardDeviation, with a shortfall on one side and islands that it drop
       return fineBox(x, y, x + 3, y + 3);
     }),
   };
-  const timeOf = (cleaned: { path: PathPoint[]; holes: PathPoint[][] }) => {
-    const elapsed = startThreadTimer();
-    const shortfall = inwardDeviation(cleaned, original);
-    return { elapsed: elapsed(), shortfall };
-  };
 
   it(
     'reads the shortfall, and measures as fast as with none',
@@ -503,12 +509,10 @@ describe('inwardDeviation, with a shortfall on one side and islands that it drop
         holes: [],
       };
       const whole = { path: rings(fineBox(0, 0, 150, 60)), holes: [] };
-      inwardDeviation(whole, original);
-      inwardDeviation(notched, original);
-      const baseline = timeOf(whole);
-      const measured = timeOf(notched);
-      expect(measured.shortfall).toBeCloseTo(3, 6);
-      expect(measured.elapsed).toBeLessThan(4 * baseline.elapsed + 50);
+      expect(inwardDeviation(notched, original)).toBeCloseTo(3, 6);
+      // Guards against the shortfall ending the dropped islands' early stop.
+      const most = 3 * spentOn(whole, original);
+      expect(spentOn(notched, original, most)).toBeLessThan(most);
     },
     timeBudget(30_000)
   );
@@ -542,5 +546,63 @@ describe('islandsApart', () => {
     ],
   ])('refuses an island that %s', (_name, holes) => {
     expect(islandsApart({ outline, holes })).toBe(false);
+  });
+});
+
+describe('the work of a gauge', () => {
+  const original: Region = { outline: denseBox(0, 0, 40, 30), holes: [denseBox(10, 10, 20, 20)] };
+  const cleaned = { path: box(-0.2, -0.2, 40.2, 30.2), holes: [box(10.2, 10.2, 19.8, 19.8)] };
+  const spentOn = (run: (work: GaugeWork) => void): number => {
+    const work: GaugeWork = { spent: 0, most: Infinity };
+    run(work);
+    return work.spent;
+  };
+  const measure = (work: GaugeWork) => new InwardGauge(original, work).measure(cleaned);
+
+  it('counts the same work on each run, and more for a second measure', () => {
+    const once = spentOn(measure);
+    expect(once).toBeGreaterThan(0);
+    expect(spentOn(measure)).toBe(once);
+    const twice = spentOn((work) => {
+      const gauge = new InwardGauge(original, work);
+      gauge.measure(cleaned);
+      gauge.measure(cleaned);
+    });
+    expect(twice).toBe(2 * once);
+  });
+
+  it('stops a measure when its work passes the most, within one cell of it', () => {
+    const most = Math.floor(spentOn(measure) / 2);
+    const work: GaugeWork = { spent: 0, most };
+    expect(() => measure(work)).toThrow(GaugeOverworked);
+    expect(work.spent).toBeGreaterThan(most);
+    // One read charges its cell and the edges in it.
+    expect(work.spent).toBeLessThan(most + 100);
+  });
+
+  it('charges a cell with no edge in it, so a long search costs what it takes', () => {
+    const dense: Region = { outline: denseBox(0, 0, 40, 30), holes: [] };
+    const spent = (inset: number) =>
+      spentOn((work) =>
+        new InwardGauge(dense, work).measure({
+          path: box(inset, inset, 40 - inset, 30 - inset),
+          holes: [],
+        })
+      );
+    // Each point of the original searches 12 mm of empty cells for the nearest edge.
+    expect(spent(12)).toBeGreaterThan(4 * spent(0.2));
+  });
+
+  it('charges the test of the islands to the same work', () => {
+    const apart = spentOn((work) => islandsApart(original, work));
+    expect(apart).toBeGreaterThan(0);
+    const work: GaugeWork = { spent: 0, most: apart - 1 };
+    expect(() => islandsApart(original, work)).toThrow(GaugeOverworked);
+  });
+
+  it('measures the same with a count as with none', () => {
+    const work: GaugeWork = { spent: 0, most: Infinity };
+    const tight = { path: box(0.3, 0, 40, 30), holes: [] };
+    expect(new InwardGauge(original, work).measure(tight)).toBe(inwardDeviation(tight, original));
   });
 });

@@ -12,6 +12,24 @@ export class CheckUnavailable extends Error {
 }
 
 /**
+ * How the tool stands, as far as the starters of a new chat go. `other` is a
+ * tool with nothing that Ask AI can check, so no starter runs /check there.
+ */
+export type AskAiSituation =
+  | 'default'
+  | 'other'
+  | 'empty'
+  | 'stash'
+  | 'pockets'
+  | 'split'
+  | 'failed';
+
+export interface SituationSource {
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly get: () => AskAiSituation;
+}
+
+/**
  * What one tool of the app gives Ask AI. The shell holds one adapter for each
  * tool, because only the shell may import the tools' features, and it loads
  * each one with its tool.
@@ -21,6 +39,8 @@ export interface AskAiAdapter {
   ready?(): Promise<void>;
   /** The tool's own adapter once its code has loaded, for a tool whose adapter loads apart. */
   loaded?(): AskAiAdapter | null;
+  /** Resolves once the tool holds the work that it shows, for a tool that loads its work after it opens. */
+  settled?(): Promise<void>;
   /** The page value for the part of the tool on screen now, which the server words. */
   place(): string;
   /** The design that the bin designer shows, for read_my_design; null in the other tools. */
@@ -30,6 +50,7 @@ export interface AskAiAdapter {
   clearPreview?(): void;
   /** The tool's own checks, for /check. */
   check?(): Promise<readonly CheckFinding[]>;
+  situation?: SituationSource;
   /** Prepares a change of the tool's own kind for its card, or null for a call it does not take. */
   prepareChange?(call: BrowserCall): Promise<PreparedCall | null>;
   /** Applies a change of the tool's own kind that the reader approved, as the data for the model. */

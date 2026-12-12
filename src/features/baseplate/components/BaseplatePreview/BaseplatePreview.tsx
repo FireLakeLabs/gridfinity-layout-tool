@@ -42,6 +42,7 @@ import { SpaceMouseController } from '@/shared/spacemouse/components/SpaceMouseC
 import { DimensionLabels } from './DimensionLabels';
 import { useBaseplatePresetTransition } from './useBaseplatePresetTransition';
 import { BaseplatePreviewControls } from './BaseplatePreviewControls';
+import { BaseplatePreviewError } from './BaseplatePreviewError';
 import { overlayStatusText } from './overlayStatusText';
 import { useGenerationElapsed } from './useGenerationElapsed';
 import { useBaseplateKeyboard } from '../../hooks/useBaseplateKeyboard';
@@ -53,6 +54,7 @@ import {
   WebGLContextLossGuard,
 } from '@/shared/webgl';
 import { setPreviewCanvas, setPreviewContext, clearPreviewCanvas } from '../../utils/thumbnail';
+import { PreviewBackgroundScope } from '@/shared/components/preview/usePreviewColors';
 
 /**
  * Publishes the live renderer/scene/camera to the thumbnail-capture util.
@@ -89,7 +91,15 @@ interface BaseplatePreviewProps {
   outline?: DrawerOutline;
 }
 
-export function BaseplatePreview({
+export function BaseplatePreview(props: BaseplatePreviewProps) {
+  return (
+    <PreviewBackgroundScope value>
+      <BaseplatePreviewView {...props} />
+    </PreviewBackgroundScope>
+  );
+}
+
+function BaseplatePreviewView({
   width,
   depth,
   gridUnitMm,
@@ -279,7 +289,7 @@ export function BaseplatePreview({
 
   return (
     <div
-      className="relative h-full w-full touch-manipulation"
+      className="@container relative h-full w-full touch-manipulation"
       role="img"
       aria-label={t('baseplate.title')}
     >
@@ -491,24 +501,7 @@ export function BaseplatePreview({
         onToggleXray={toggleXray}
       />
 
-      {hasError && (
-        <div className="absolute inset-0 flex items-center justify-center" role="alert">
-          <div className="mx-4 max-w-sm rounded-lg border border-red-200 bg-red-50 px-5 py-4 text-center shadow-lg dark:border-red-800 dark:bg-red-950">
-            <p className="text-sm font-medium text-red-800 dark:text-red-200">
-              {wasmStatus === 'unsupported'
-                ? t('baseplate.wasmUnsupported')
-                : wasmStatus === 'error'
-                  ? t('baseplate.wasmLoadFailed')
-                  : t('baseplate.generationFailed')}
-            </p>
-            <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-              {wasmStatus === 'unsupported'
-                ? t('baseplate.wasmUnsupportedHint')
-                : t('baseplate.errorRetryHint')}
-            </p>
-          </div>
-        </div>
-      )}
+      {hasError && <BaseplatePreviewError wasmStatus={wasmStatus} />}
 
       {/* Bottom-center status chip. Pairs with the desaturated mesh tint so the
           two preview signals reinforce each other (geometry says "draft," chip

@@ -4,8 +4,10 @@
  */
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { SkillsClient } from '@modelcontextprotocol/client/ext/skills';
+import { Client as LegacyClient } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport as LegacyTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -16,19 +18,22 @@ const mocks = vi.hoisted(() => ({
   events: [] as { event: string; properties: Record<string, unknown> }[],
 }));
 
-vi.mock('./lib/serverEvents.js', () => ({
+vi.mock('./_lib/serverEvents.js', () => ({
   captureServerEvent: (event: string, _id: string, properties: Record<string, unknown>) =>
     mocks.events.push({ event, properties }),
   withRequestMetrics: (_route: string, handler: unknown) => handler,
 }));
 
-vi.mock('./lib/rateLimit.js', () => ({
+vi.mock('./_lib/rateLimit.js', () => ({
   checkRateLimit: () => Promise.resolve({ allowed: mocks.allowed, retryAfterSeconds: 30 }),
   getClientIP: () => '203.0.113.9',
   getRedis: () => ({
     multi: () => {
       const chain = {
-        incr: () => chain,
+        incrby: (_key: string, uses: number) => {
+          mocks.count += uses - 1;
+          return chain;
+        },
         expire: () => chain,
         exec: () =>
           mocks.redisFails
@@ -84,18 +89,35 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 async function connect(): Promise<Client> {
-  const client = new Client({ name: 'test-client', version: '1.0.0' });
+  const client = new Client(
+    { name: 'test-client', version: '1.0.0' },
+    { versionNegotiation: { mode: 'auto' } }
+  );
   await client.connect(new StreamableHTTPClientTransport(url));
   return client;
 }
 
+// The v1 SDK client: it opens with `initialize` and speaks 2025-11-25.
+async function connectLegacy(): Promise<LegacyClient> {
+  const client = new LegacyClient({ name: 'legacy-client', version: '1.0.0' });
+  await client.connect(new LegacyTransport(url));
+  return client;
+}
+
 describe('the MCP server', () => {
-  it('lists the five compute tools, each read-only, with instructions', async () => {
+  it('lists the tools, each read-only, with instructions', async () => {
     const client = await connect();
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([
+      'baseplate_setup',
       'bin_size_for',
+      'check_layout',
+      'design_bin',
+      'design_bins',
+      'docs_read',
+      'docs_search',
       'drawer_fit',
+      'plan_drawers',
       'plan_layout',
       'print_estimate',
       'split_plan',
@@ -157,7 +179,140 @@ describe('the MCP server', () => {
     expect(mocks.events.map((e) => [e.event, e.properties.tool, e.properties.outcome])).toEqual([
       ['mcp_tool_called', 'drawer_fit', 'ok'],
       ['mcp_tool_called', 'split_plan', 'input_error'],
-      ['mcp_tool_called', 'unknown', 'tool_error'],
+      ['mcp_tool_called', 'unknown', 'protocol_error'],
+    ]);
+    expect(mocks.events[0].properties).toMatchObject({
+      client: 'test-client/1.0.0',
+      protocol: '2026-07-28',
+    });
+  });
+
+  it('serves the Agent Skill over HTTP, with files that pass the digest check', async () => {
+    const client = await connect();
+    const skills = new SkillsClient(client);
+    const { skills: entries } = await skills.list();
+    expect(entries.map((entry) => entry.frontmatter.name)).toEqual(['gridfinity-layout-tool']);
+    expect((await skills.read(entries[0])).verified).toBe(true);
+    await client.close();
+  });
+
+  it('answers server/discover with the 2026-07-28 revision', async () => {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        'Mcp-Protocol-Version': '2026-07-28',
+        'Mcp-Method': 'server/discover',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'server/discover',
+        params: {
+          _meta: {
+            'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+            'io.modelcontextprotocol/clientCapabilities': {},
+          },
+        },
+      }),
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      result: { supportedVersions: string[]; ttlMs: number; cacheScope: string };
+    };
+    expect(body.result.supportedVersions).toEqual(['2026-07-28']);
+    expect(body.result).toMatchObject({ ttlMs: 3_600_000, cacheScope: 'public' });
+  });
+
+  const modern = (method: string, params: Record<string, unknown> = {}): Promise<Response> =>
+    fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        'Mcp-Protocol-Version': '2026-07-28',
+        'Mcp-Method': method,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method,
+        params: {
+          ...params,
+          _meta: {
+            'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+            'io.modelcontextprotocol/clientCapabilities': {},
+          },
+        },
+      }),
+      signal: AbortSignal.timeout(5_000),
+    });
+
+  it('tells a client that its lists do not change', async () => {
+    const response = await modern('server/discover');
+    const body = (await response.json()) as { result: { capabilities: unknown } };
+    expect(body.result.capabilities).toMatchObject({
+      tools: { listChanged: false },
+      resources: { listChanged: false },
+      prompts: { listChanged: false },
+    });
+
+    const legacy = await connectLegacy();
+    expect(legacy.getServerCapabilities()).toMatchObject({
+      tools: { listChanged: false },
+      resources: { listChanged: false },
+      prompts: { listChanged: false },
+    });
+    await legacy.close();
+  });
+
+  it('ends a subscriptions/listen request at once, with nothing to wait for', async () => {
+    const response = await modern('subscriptions/listen', {
+      notifications: {
+        toolsListChanged: true,
+        promptsListChanged: true,
+        resourcesListChanged: true,
+      },
+    });
+    expect(response.status).toBe(200);
+    const frames = (await response.text())
+      .split('\n')
+      .filter((line) => line.startsWith('data: '))
+      .map((line) => JSON.parse(line.slice('data: '.length)) as Record<string, unknown>);
+    expect(frames).toHaveLength(2);
+    expect(frames[0]).toMatchObject({
+      method: 'notifications/subscriptions/acknowledged',
+      params: { notifications: {} },
+    });
+    expect(frames[1]).toMatchObject({ id: 1, result: { resultType: 'complete' } });
+  });
+
+  it('counts a design_bins call once for each design against the daily cap', async () => {
+    const client = await connect();
+    const before = mocks.count;
+    await client.callTool({
+      name: 'design_bins',
+      arguments: { designs: [{ name: 'A' }, { name: 'B' }, { name: 'C' }] },
+    });
+    expect(mocks.count - before).toBe(3);
+  });
+
+  // Hosted clients move to a new revision on their own schedule.
+  it('serves a 2025-era client that opens with initialize', async () => {
+    const client = await connectLegacy();
+    expect(client.getServerVersion()?.name).toBe('gridfinity-layout-tool');
+    expect(client.getInstructions()).toContain('plan_layout');
+    const { tools } = await client.listTools();
+    expect(tools).toHaveLength(12);
+    const fit = await client.callTool({
+      name: 'drawer_fit',
+      arguments: { widthMm: 300, depthMm: 200 },
+    });
+    expect(JSON.stringify(fit.content)).toContain('?drawer=300x200');
+    await client.close();
+    expect(mocks.events.map((e) => [e.properties.tool, e.properties.outcome])).toEqual([
+      ['drawer_fit', 'ok'],
     ]);
     expect(mocks.events[0].properties).toMatchObject({ client: 'node', protocol: '2025-11-25' });
   });

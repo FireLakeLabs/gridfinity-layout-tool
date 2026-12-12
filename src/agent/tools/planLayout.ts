@@ -1,16 +1,23 @@
-import { CATEGORY_COLOR_PALETTE } from '@/core/constants';
+import { CATEGORY_COLOR_PALETTE, STAGING_ID } from '@/core/constants';
 import { getUserMessage, isOk } from '@/core/result';
-import type { LayerId, Layout } from '@/core/types';
+import { effectiveGridUnitMmY } from '@/core/types';
+import type { BinId, LayerId, Layout } from '@/core/types';
 import { buildPlanLayout } from '@/shared/plan/buildPlanLayout';
 import type { StashReason } from '@/shared/plan/buildPlanLayout';
 import { planDesigns } from '@/shared/plan/planDesignLinks';
 import { PLAN_LINK_MAX_CHARS, planLinkUrl } from '@/shared/plan/planLink';
 import type { PlanInput } from '@/shared/plan/planInput';
+import { binSplitChunkUnits } from '@/shared/utils/binSplitFit';
+import { resolveBinOverhang } from '@/shared/utils/drawerMargin';
+import { resolveRestingStack } from '@/shared/utils/restingStack';
+import { getSplitPositions } from '@/shared/utils/splitPositions';
 import type { PlanView } from '../contract/planLayout';
+import type { PlanLayoutData } from '../contract/results';
 import type { PlanLayoutOutput, ToolContext } from '../contract/tool';
 
-const REASONS: Readonly<Record<StashReason, string>> = {
+export const STASH_REASONS: Readonly<Record<StashReason, string>> = {
   'too-tall': 'taller than the drawer',
+  'stack-too-tall': 'its stack would be higher than the drawer',
   'no-room': 'no room left on its layer',
   'no-support': 'no spot where bins on the layer below hold it fully and evenly',
 };
@@ -26,6 +33,7 @@ export function planHandle(input: PlanInput): string {
 }
 
 const units = (value: number): string => String(value);
+const round = (value: number): number => Math.round(value * 100) / 100;
 
 /** The largest empty rectangle on a layer, in grid units, from the row histograms of free cells. */
 function largestFree(layout: Layout, on: LayerId, step: number): { width: number; depth: number } {
@@ -58,8 +66,46 @@ function largestFree(layout: Layout, on: LayerId, step: number): { width: number
   return { width: best.width * step, depth: best.depth * step };
 }
 
-export function runPlanLayout(input: PlanInput, context: ToolContext): PlanLayoutOutput {
-  const built = buildPlanLayout(input);
+// A bin that names a design is left out: the design can keep the bin whole, and only the app holds it.
+function binsInPieces(
+  layout: Layout,
+  designs: ReadonlyMap<BinId, unknown>
+): PlanLayoutData['printInPieces'] {
+  const kinds = new Map<string, PlanLayoutData['printInPieces'][number]>();
+  for (const bin of layout.bins) {
+    if (bin.layerId === STAGING_ID || designs.has(bin.id)) continue;
+    const chunk = binSplitChunkUnits(
+      {
+        width: bin.width,
+        depth: bin.depth,
+        gridUnitMm: layout.gridUnitMm,
+        gridUnitMmY: effectiveGridUnitMmY(layout),
+        overhang: resolveBinOverhang(bin, layout.drawer, layout.baseplateParams) ?? undefined,
+      },
+      layout.printBedSize,
+      layout.printBedDepth
+    );
+    const across = getSplitPositions(bin.width, chunk.width).length + 1;
+    const along = getSplitPositions(bin.depth, chunk.depth).length + 1;
+    if (across * along === 1) continue;
+    const key = JSON.stringify([bin.label, bin.width, bin.depth]);
+    kinds.set(key, {
+      label: bin.label,
+      width: bin.width,
+      depth: bin.depth,
+      count: (kinds.get(key)?.count ?? 0) + 1,
+      pieces: across * along,
+      pieceSize: { width: bin.width / across, depth: bin.depth / along },
+    });
+  }
+  return [...kinds.values()];
+}
+
+export function runPlanLayout(
+  input: PlanInput,
+  context: ToolContext,
+  built: ReturnType<typeof buildPlanLayout> = buildPlanLayout(input)
+): PlanLayoutOutput {
   if (!isOk(built)) return { isError: true, content: getUserMessage(built.error), plan: null };
   const url = planLinkUrl(context.origin, input);
   if (!isOk(url)) {
@@ -124,15 +170,48 @@ export function runPlanLayout(input: PlanInput, context: ToolContext): PlanLayou
     );
   }
   const free = largestFree(layout, layerOne, half ? 0.5 : 1);
+  const totalCells = layout.drawer.width * layout.drawer.depth;
   lines.push(
-    `Free on layer 1: ${units(layout.drawer.width * layout.drawer.depth - usedCells)} of ${units(layout.drawer.width * layout.drawer.depth)} grid cells${free.width > 0 ? `; the largest free area is ${units(free.width)} x ${units(free.depth)} units` : ''}.`
+    `Free on layer 1: ${units(totalCells - usedCells)} of ${units(totalCells)} grid cells${free.width > 0 ? `; the largest free area is ${units(free.width)} x ${units(free.depth)} units` : ''}.`
   );
-  if (stashed.length > 0) {
+  const stack = {
+    tallest: round(resolveRestingStack(layout.bins, layout.layers).tallest),
+    drawer: layout.drawer.height,
+    drawerHeightGiven: input.grid?.height !== undefined || input.drawer?.height !== undefined,
+  };
+  if (placed.length > 0) {
     lines.push(
-      `In the stash, not placed: ${stashed.map((bin) => `${bin.label} (${REASONS[bin.reason]})`).join('; ')}.`
+      `The tallest stack is ${stack.tallest} of ${stack.drawer} height units${stack.drawerHeightGiven ? '' : '. The call gives no drawer height, so the plan uses the default. Give the height to check the stacks against the drawer'}.`
     );
   }
-  const designBins = planDesigns(input.bins).size;
+  if (stashed.length > 0) {
+    lines.push(
+      `In the stash, not placed: ${stashed.map((bin) => `${bin.label} (${STASH_REASONS[bin.reason]})`).join('; ')}.`
+    );
+  }
+  const bedMm = {
+    width: layout.printBedSize,
+    depth: layout.printBedDepth ?? layout.printBedSize,
+  };
+  const linked = planDesigns(input.bins);
+  const printInPieces = binsInPieces(layout, linked);
+  if (printInPieces.length > 0) {
+    lines.push(
+      `Larger than the ${bedMm.width} x ${bedMm.depth} mm print bed: ${printInPieces
+        .map(
+          (bin) =>
+            `${bin.count > 1 ? `${bin.count} x ` : ''}${bin.label} (${units(bin.width)} x ${units(bin.depth)} units, in ${bin.pieces} pieces of ${units(round(bin.pieceSize.width))} x ${units(round(bin.pieceSize.depth))})`
+        )
+        .join('; ')}. The print list of the app cuts each one into these equal pieces.`
+    );
+  } else if (input.bed !== undefined && placed.length > linked.size) {
+    lines.push(
+      linked.size > 0
+        ? `Each bin that names no design fits the ${bedMm.width} x ${bedMm.depth} mm print bed in one piece. The bins that name a design are not checked.`
+        : `Each bin fits the ${bedMm.width} x ${bedMm.depth} mm print bed in one piece.`
+    );
+  }
+  const designBins = linked.size;
   if (designBins > 0) {
     lines.push(
       `${designBins === 1 ? '1 bin names' : `${designBins} bins name`} one of the reader's designs. The plan opens each one linked to its design where the reader's device holds that design at the bin's size and the layout takes the design at the bin's place, and as a plain bin elsewhere.`
@@ -152,9 +231,35 @@ export function runPlanLayout(input: PlanInput, context: ToolContext): PlanLayou
       layer: bin.layer,
       color: bin.color,
     })),
-    stashed: stashed.map((bin) => ({ label: bin.label, reason: REASONS[bin.reason] })),
+    stashed: stashed.map((bin) => ({ label: bin.label, reason: STASH_REASONS[bin.reason] })),
     ...(designBins > 0 ? { designBins } : {}),
     link: url.value,
   };
-  return { isError: false, content: lines.join('\n'), plan };
+  return {
+    isError: false,
+    content: lines.join('\n'),
+    plan,
+    data: {
+      title: plan.title,
+      grid: plan.grid,
+      bins: [...plan.bins],
+      stashed: [...plan.stashed],
+      halfGrid: half,
+      free: {
+        cells: totalCells - usedCells,
+        totalCells,
+        largest: free.width > 0 ? free : null,
+      },
+      splits: splits.map((split) => ({
+        category: input.categories === undefined ? null : split.category,
+        layer: split.layer,
+        blocks: split.blocks,
+      })),
+      largestFirst: built.value.arrangement === 'largest-first',
+      stack,
+      bedMm,
+      printInPieces,
+      link: plan.link,
+    },
+  };
 }

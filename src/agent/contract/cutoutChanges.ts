@@ -3,6 +3,7 @@ import { TOOL_SET_LIMITS } from '@/shared/types/toolSet';
 import type { ToolFamilyId, ToolUnits } from '@/shared/types/toolSet';
 import { CUTOUT_READER_LIMITS } from './cutoutReader';
 import { isBoundedJson } from './designReader';
+import { PHOTO_TRACE_REF } from './photoOutlines';
 
 /**
  * A browser act of the app door: the model proposes pockets to add, change or
@@ -24,14 +25,30 @@ export const CUTOUT_CHANGE_LIMITS = {
   DEPTH_MM: 500,
   LABEL: 50,
   POLYGON_SIDES: { min: 3, max: 12 },
+  /** The most points of one ring of a drawn pocket, and the most islands in it. */
+  PATH_POINTS: 200,
+  PATH_HOLES: 64,
+  /** The longest SVG path data of a drawn pocket, in characters. */
+  PATH_DATA: 8000,
   /** How far a trapezoid's narrow end may narrow, as a fraction of its width, either way. */
   TAPER: 0.95,
+  CLEARANCE_MM: 5,
+  CHAMFER_MM: 5,
+  LEAN_DEG: 80,
+  FLOOR_MM: 350,
+  OPEN_SIDE_MIN_MM: 1,
+  REPEAT_COUNT: 50,
+  REPEAT_LABELS: 400,
+  REPEAT_PITCH_MM: { min: 1, max: 200 },
   /** The smallest engraved size of a tool set, the type controls' fixed size floor; 0 leaves it off. */
   TOOL_SET_LABEL_MIN_MM: 2,
   /** The widest gap that Auto-arrange's control takes, in mm. */
   ARRANGE_GAP_MAX_MM: 20,
-  /** The bin sizes that the designer takes, in grid units, in half-unit steps. */
-  BIN_UNITS: { min: 0.5, max: 16 },
+  /**
+   * The bin sizes that the designer takes, in grid units, in half-unit steps.
+   * The design rules' check also holds width × depth to the designer's footprint cap.
+   */
+  BIN_UNITS: { min: 0.5, max: 50 },
   /** Less plastic than this between two cuts, or in a wall, prints weak; the pocket checks' floor. */
   WALL_MIN_MM: 1.2,
   /** The thinnest floor under a pocket that the pocket checks pass, and that their fix leaves. */
@@ -44,8 +61,8 @@ export const CUTOUT_CHANGE_LIMITS = {
   /**
    * The most cleanups in one call, and what they may cost in all, as the pockets
    * stood: the mm of their rings as cut, and SMOOTH_POINT_COST for each point.
-   * Each cleanup runs on the reader's main thread; with the rings' edges spread
-   * out, its time follows these two.
+   * Each cleanup runs on the reader's main thread. The rule bounds its work for
+   * each unit of this cost, so the time of one call follows the two.
    */
   SMOOTHS: 8,
   SMOOTH_COST: 1000,
@@ -67,16 +84,194 @@ export const POCKET_FIELDS = [
   'cutDepth',
   'label',
   'taper',
+  'sides',
 ] as const;
 
+/** The options of a pocket that a change sets as the editor's own controls do. */
+export const POCKET_OPTIONS = [
+  'clearance',
+  'chamferWidth',
+  'entryProfile',
+  'cornerRadius',
+  'keepApart',
+  'depthMode',
+  'floorMm',
+  'leanDeg',
+  'repeat',
+  'finger',
+  'cradle',
+  'scoop',
+  'split',
+  'openSides',
+] as const;
+export type PocketOption = (typeof POCKET_OPTIONS)[number];
+
+const repeatCount = z.number().int().min(1).max(CUTOUT_CHANGE_LIMITS.REPEAT_COUNT);
+const repeatMm = mm(
+  CUTOUT_CHANGE_LIMITS.REPEAT_PITCH_MM.max,
+  CUTOUT_CHANGE_LIMITS.REPEAT_PITCH_MM.min
+);
+
+/** The repeat of one pocket, as the Repeat section sets it: rows and columns, or a ring. Null for none. */
+const repeatLabels = z
+  .array(z.string().max(CUTOUT_CHANGE_LIMITS.LABEL))
+  .max(CUTOUT_CHANGE_LIMITS.REPEAT_LABELS)
+  .nullable()
+  .optional();
+
+export const pocketRepeat = z
+  .union([
+    z
+      .object({
+        mode: z.enum(['grid', 'staggered']),
+        cols: repeatCount,
+        rows: repeatCount,
+        pitchX: repeatMm,
+        pitchY: repeatMm,
+        labels: repeatLabels,
+      })
+      .strict(),
+    z
+      .object({
+        mode: z.literal('radial'),
+        count: repeatCount,
+        radius: repeatMm,
+        startAngle: z.number().min(0).max(359).optional(),
+        rotateToCenter: z.boolean().optional(),
+        labels: repeatLabels,
+      })
+      .strict(),
+  ])
+  .nullable();
+
+/** The walls that one pocket opens through, as the open side chips set them. Null for none. */
+export const pocketOpenSides = z
+  .array(
+    z
+      .object({
+        side: z.enum(['front', 'back', 'left', 'right']),
+        widthMm: mm(CUTOUT_CHANGE_LIMITS.SIZE_MM, CUTOUT_CHANGE_LIMITS.OPEN_SIDE_MIN_MM).optional(),
+        tunnel: z.boolean().optional(),
+      })
+      .strict()
+  )
+  .max(4)
+  .nullable();
+
+const splitPoint = z.tuple([
+  z.number().min(-CUTOUT_CHANGE_LIMITS.SIZE_MM).max(CUTOUT_CHANGE_LIMITS.SIZE_MM),
+  z.number().min(-CUTOUT_CHANGE_LIMITS.SIZE_MM).max(CUTOUT_CHANGE_LIMITS.SIZE_MM),
+]);
+
+/** A line across one pocket that cuts side B to its own depth, as the editor's Split pocket draws it. Null for none. */
+export const pocketSplit = z
+  .object({
+    a: splitPoint,
+    b: splitPoint,
+    cutDepth: mm(CUTOUT_CHANGE_LIMITS.DEPTH_MM, CUTOUT_CHANGE_LIMITS.DEPTH_MIN_MM).optional(),
+    floorMm: mm(CUTOUT_CHANGE_LIMITS.FLOOR_MM).optional(),
+  })
+  .strict()
+  .refine((split) => (split.cutDepth === undefined) !== (split.floorMm === undefined), {
+    message: 'Give the depth of side B as cutDepth or as floorMm, not both.',
+  })
+  .nullable();
+
+const scoopMm = mm(CUTOUT_CHANGE_LIMITS.DEPTH_MM);
+
+/** The scoop of one pocket, as the inspector sets it: one radius, or one for each axis of a rectangle. */
+export const pocketScoop = z.union([
+  scoopMm,
+  z
+    .object({
+      w: scoopMm,
+      d: scoopMm,
+      edges: z
+        .object({
+          left: z.boolean().optional(),
+          right: z.boolean().optional(),
+          front: z.boolean().optional(),
+          back: z.boolean().optional(),
+        })
+        .strict()
+        .optional(),
+    })
+    .strict(),
+]);
+
+// The editor's rules hold each option to its pocket: the shape, and the range at its size and depth.
+const pocketOptions = {
+  clearance: mm(CUTOUT_CHANGE_LIMITS.CLEARANCE_MM).optional(),
+  chamferWidth: mm(CUTOUT_CHANGE_LIMITS.CHAMFER_MM).optional(),
+  entryProfile: z.enum(['chamfer', 'round']).optional(),
+  cornerRadius: mm(CUTOUT_CHANGE_LIMITS.SIZE_MM / 2).optional(),
+  keepApart: z.boolean().nullable().optional(),
+  depthMode: z.enum(['fixed', 'floor', 'through']).optional(),
+  floorMm: mm(CUTOUT_CHANGE_LIMITS.FLOOR_MM).optional(),
+  leanDeg: z
+    .number()
+    .int()
+    .min(-CUTOUT_CHANGE_LIMITS.LEAN_DEG)
+    .max(CUTOUT_CHANGE_LIMITS.LEAN_DEG)
+    .optional(),
+  repeat: pocketRepeat.optional(),
+  finger: z.enum(['curved', 'flat']).nullable().optional(),
+  cradle: z.boolean().optional(),
+  scoop: pocketScoop.optional(),
+  openSides: pocketOpenSides.optional(),
+  split: pocketSplit.optional(),
+};
+
 // A pocket id from read_my_cutouts (letters, digits, - and _), or new.<n>, toolSet.<n>,
-// applyFix.<n>, smooth.<n> or an arrange op with its number, then at most one field.
+// applyFix.<n>, smooth.<n>, fingerAccess.<n> or an arrange op with its number, then at most one field.
 export const CUTOUT_CHANGE_PATH =
-  /^((?:new|toolSet|arrange|align|distribute|center|fit|applyFix|smooth)\.[1-9][0-9]?|[A-Za-z0-9_-]{1,64})(\.[A-Za-z]+)?$/;
+  /^((?:new|toolSet|arrange|align|distribute|center|fit|applyFix|smooth|fingerAccess)\.[1-9][0-9]?|[A-Za-z0-9_-]{1,64})(\.[A-Za-z]+)?$/;
 
 /** The cutout editor's arrange tools, which a change runs by name. */
 export const ARRANGE_OPS = ['arrange', 'align', 'distribute', 'center', 'fit'] as const;
 export type ArrangeOpKind = (typeof ARRANGE_OPS)[number];
+
+const isRing = (value: unknown): boolean =>
+  Array.isArray(value) &&
+  value.length <= CUTOUT_CHANGE_LIMITS.PATH_POINTS &&
+  value.every((point) => isBoundedJson(point, 0));
+
+/**
+ * A pocket of shape path within its own bounds: its rings and its path data
+ * are longer than the lists and texts of other values. The pocket schema
+ * checks what they hold.
+ */
+function isBoundedOutline(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const { points, holes, d, ...rest } = value as Record<string, unknown>;
+  return (
+    rest.shape === 'path' &&
+    isBoundedJson(rest, 0) &&
+    (points === undefined || isRing(points)) &&
+    (holes === undefined ||
+      (Array.isArray(holes) &&
+        holes.length <= CUTOUT_CHANGE_LIMITS.PATH_HOLES &&
+        holes.every(isRing))) &&
+    (d === undefined || (typeof d === 'string' && d.length <= CUTOUT_CHANGE_LIMITS.PATH_DATA))
+  );
+}
+
+const isLabelList = (value: unknown): boolean =>
+  Array.isArray(value) &&
+  value.length <= CUTOUT_CHANGE_LIMITS.REPEAT_LABELS &&
+  value.every((name) => typeof name === 'string' && name.length <= CUTOUT_CHANGE_LIMITS.LABEL);
+
+/**
+ * A repeat, or a new pocket with one, within its own bounds: its labels are a
+ * longer list than other values hold.
+ */
+function isBoundedRepeat(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const { labels, repeat, ...rest } = value as Record<string, unknown>;
+  if (labels !== undefined)
+    return repeat === undefined && isLabelList(labels) && isBoundedJson(rest, 0);
+  return isBoundedJson(rest, 0) && isBoundedRepeat(repeat) && !('repeat' in (repeat as object));
+}
 
 export const cutoutChange = z
   .object({
@@ -84,8 +279,10 @@ export const cutoutChange = z
     value: z
       .unknown()
       .refine(
-        (value) => value !== undefined && isBoundedJson(value, 0),
-        'A plain JSON value: finite numbers, short texts, short lists, no __proto__, constructor or prototype key.'
+        (value) =>
+          value !== undefined &&
+          (isBoundedJson(value, 0) || isBoundedOutline(value) || isBoundedRepeat(value)),
+        `A plain JSON value: finite numbers, short texts, short lists, no __proto__, constructor or prototype key. A pocket of shape path takes ${CUTOUT_CHANGE_LIMITS.PATH_POINTS} points in a ring, ${CUTOUT_CHANGE_LIMITS.PATH_HOLES} rings in holes and ${CUTOUT_CHANGE_LIMITS.PATH_DATA} characters in d. The labels of a repeat take ${CUTOUT_CHANGE_LIMITS.REPEAT_LABELS} names.`
       ),
   })
   .strict();
@@ -109,9 +306,51 @@ export const newPocket = z
       .max(CUTOUT_CHANGE_LIMITS.POLYGON_SIDES.max)
       .optional(),
     taper: z.number().min(-CUTOUT_CHANGE_LIMITS.TAPER).max(CUTOUT_CHANGE_LIMITS.TAPER).optional(),
+    ...pocketOptions,
   })
   .strict();
 export type NewPocket = z.infer<typeof newPocket>;
+
+const outlinePoint = z.tuple([
+  z.number().min(-CUTOUT_CHANGE_LIMITS.POSITION_MM).max(CUTOUT_CHANGE_LIMITS.POSITION_MM),
+  z.number().min(-CUTOUT_CHANGE_LIMITS.POSITION_MM).max(CUTOUT_CHANGE_LIMITS.POSITION_MM),
+]);
+const outlineRing = z.array(outlinePoint).min(3).max(CUTOUT_CHANGE_LIMITS.PATH_POINTS);
+
+/**
+ * A new pocket with its own outline, as `new.<n>` takes it with shape path:
+ * an outline of a traced photo by its id, closed rings of points, or the data
+ * of one SVG path. The outline is in mm in its own frame, and x and y place
+ * the lower-left corner of its box.
+ */
+export const newPathPocket = z
+  .object({
+    shape: z.literal('path'),
+    x: mm(CUTOUT_CHANGE_LIMITS.POSITION_MM),
+    y: mm(CUTOUT_CHANGE_LIMITS.POSITION_MM),
+    points: outlineRing.optional(),
+    holes: z.array(outlineRing).max(CUTOUT_CHANGE_LIMITS.PATH_HOLES).optional(),
+    d: z.string().min(1).max(CUTOUT_CHANGE_LIMITS.PATH_DATA).optional(),
+    trace: z.string().regex(PHOTO_TRACE_REF).optional(),
+    lengthMm: mm(CUTOUT_CHANGE_LIMITS.SIZE_MM, CUTOUT_CHANGE_LIMITS.SIZE_MIN_MM).optional(),
+    rotation: z.number().min(0).lt(360).optional(),
+    cutDepth: mm(CUTOUT_CHANGE_LIMITS.DEPTH_MM, CUTOUT_CHANGE_LIMITS.DEPTH_MIN_MM).optional(),
+    label: z.string().max(CUTOUT_CHANGE_LIMITS.LABEL).optional(),
+    ...pocketOptions,
+  })
+  .strict()
+  .refine(
+    (pocket) =>
+      [pocket.trace, pocket.points, pocket.d].filter((way) => way !== undefined).length === 1,
+    { message: 'Give the outline one way: as trace, as points or as d.' }
+  )
+  .refine((pocket) => pocket.holes === undefined || pocket.points !== undefined, {
+    message: 'holes go with points. In d, an island is a sub-path inside the outline.',
+  })
+  .refine((pocket) => pocket.lengthMm === undefined || pocket.trace !== undefined, {
+    message: 'lengthMm goes with trace.',
+  });
+export type NewPathPocket = z.infer<typeof newPathPocket>;
 
 const FAMILIES = ['combinationWrench', 'hexKey'] as const satisfies readonly ToolFamilyId[];
 const UNITS = ['metric', 'sae'] as const satisfies readonly ToolUnits[];
@@ -182,6 +421,9 @@ export const applyFixOp = z
   })
   .strict();
 
+/** The cutout editor's Add finger access on one pocket: a finger cut beside it, where the editor puts it. */
+export const fingerAccessOp = z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) }).strict();
+
 /** The Outline cleanup of one traced or drawn pocket, as its controls set it; mirror stays out. */
 export const smoothOp = z
   .object({
@@ -237,7 +479,7 @@ export const proposeCutoutChangesInput = z
       .min(1)
       .max(CUTOUT_CHANGE_LIMITS.CHANGES)
       .describe(
-        'The changes, in order; a later change sees the earlier ones. "<id>.<field>" sets one field of the pocket with that id from read_my_cutouts: x, y, width, depth and cutDepth in mm, rotation in degrees clockwise (a knife slot takes quarter turns), label, or a trapezoid\'s taper. "<id>" with null removes the pocket. "new.<n>" with a pocket object adds one: shape (rectangle, circle, slot, polygon or trapezoid), x, y, width and depth in mm, and optional rotation, cutDepth, label, sides and taper. A trapezoid\'s width is its wider end and its depth its length; taper narrows its top end (toward +y before any turn) to width × (1 − taper), or its bottom end to width × (1 + taper) when negative, from -0.95 to 0.95, 0.5 when left out. "toolSet.<n>" with a tool set object adds a set of tool pockets where the cutout editor\'s Add a tool set puts it: family (combinationWrench, or hexKey for L-shaped hex keys), units (metric or sae), sizes as the catalog names them (such as "10", "1/2" or "2.5"), and optional clearanceMm, labelSizeMm (0 leaves the engraved sizes off) and fingerChannel. An arrange op runs one of the cutout editor\'s arrange tools on whole groups, with ids from read_my_cutouts: "arrange.<n>" packs the pockets that ids names, or every pocket, with optional gap in mm (2 when left out), staggered (off when left out) and turn (on when left out); "align.<n>" aligns two or more pockets (mode left, centerX, right, top, middleY or bottom); "distribute.<n>" spaces three or more evenly (axis horizontal or vertical); "center.<n>" centers them, or every pocket, in the bin (axis both, x or y); "fit.<n>" packs every pocket into the corner of the floor, as for the smallest bin that holds them, with optional turn (on when left out). Locked pockets stay where they are. "applyFix.<n>" with a pocket id applies the cutout editor\'s own fix for that pocket: kind floor leaves the thinnest floor that prints well, and kind island removes islands too thin to print, as /check names them. Give the kind when a pocket has both. "smooth.<n>" runs the cutout editor\'s Outline cleanup on a traced or drawn pocket (shape path): id, simplify (how far in mm the outline may stray to lose detail, up to 2 in steps of 0.05), and optional curves, straighten and roundInside (mm, up to 5 in steps of 0.5). As the builder cuts them, the cleaned pocket never reaches inside the original, so the pocket never gets tighter. At most 8 cleanups go in one call, and pockets that are long or detailed in all go in more than one call. Cleanups and arrange ops go in separate calls.'
+        'The changes, in order; a later change sees the earlier ones. "<id>.<field>" sets one field of the pocket with that id from read_my_cutouts: x, y, width, depth and cutDepth in mm, rotation in degrees clockwise (a knife slot takes quarter turns), label, a trapezoid\'s taper, or a polygon\'s sides (3 to 12; the polygon keeps its depth and its middle, and its width follows). "<id>" with null removes the pocket. "new.<n>" with a pocket object adds one: shape (rectangle, circle, slot, polygon or trapezoid), x, y, width and depth in mm, and optional rotation, cutDepth, label, sides and taper. "new.<n>" with shape path and trace adds a pocket with the outline of a tool from read_photo_outlines: trace is the id that the read names, such as "3f9a2c.t1", x and y in mm place the lower-left corner of its box, and rotation, cutDepth and label are optional. The outline lies with its long side along x. Give lengthMm, the real length of that side in mm, when the trace has no scale or the reader measured the tool. A trapezoid\'s width is its wider end and its depth its length; taper narrows its top end (toward +y before any turn) to width × (1 − taper), or its bottom end to width × (1 + taper) when negative, from -0.95 to 0.95, 0.5 when left out. "toolSet.<n>" with a tool set object adds a set of tool pockets where the cutout editor\'s Add a tool set puts it: family (combinationWrench, or hexKey for L-shaped hex keys), units (metric or sae), sizes as the catalog names them (such as "10", "1/2" or "2.5"), and optional clearanceMm, labelSizeMm (0 leaves the engraved sizes off) and fingerChannel. An arrange op runs one of the cutout editor\'s arrange tools on whole groups, with ids from read_my_cutouts: "arrange.<n>" packs the pockets that ids names, or every pocket, with optional gap in mm (2 when left out), staggered (off when left out) and turn (on when left out); "align.<n>" aligns two or more pockets (mode left, centerX, right, top, middleY or bottom); "distribute.<n>" spaces three or more evenly (axis horizontal or vertical); "center.<n>" centers them, or every pocket, in the bin (axis both, x or y); "fit.<n>" packs every pocket into the corner of the floor, as for the smallest bin that holds them, with optional turn (on when left out). Locked pockets stay where they are. "applyFix.<n>" with a pocket id applies the cutout editor\'s own fix for that pocket: kind floor leaves the thinnest floor that prints well, and kind island removes islands too thin to print, as /check names them. Give the kind when a pocket has both. "smooth.<n>" runs the cutout editor\'s Outline cleanup on a traced or drawn pocket (shape path): id, simplify (how far in mm the outline may stray to lose detail, up to 2 in steps of 0.05), and optional curves, straighten and roundInside (mm, up to 5 in steps of 0.5). As the builder cuts them, the cleaned pocket never reaches inside the original, so the pocket never gets tighter. At most 8 cleanups go in one call, and pockets that are long or detailed in all go in more than one call. Cleanups and arrange ops go in separate calls.'
       ),
   })
   .strict();
